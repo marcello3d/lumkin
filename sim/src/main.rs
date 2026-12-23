@@ -157,10 +157,10 @@ fn main() {
         // Which story, told first, upsets which other.
         if a.get(2).is_none() { for i in 0..7 { for j in 0..7 { let mut bad = 0; for n in 0..4 { let mut g = Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 7 + n, None)); all[i](&mut g); bad += !all[j](&mut g) as u32; } if bad > 0 { println!("{} after {}: failed {bad} of 4", REGIONS[j + 1].name, REGIONS[i + 1].name); } } }
             for j in 0..7 { let mut bad = vec![]; for n in 0..40 { let mut g = Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 100 + n, None)); if !all[j](&mut g) { bad.push(100 + n); } } println!("{} alone: failed {} of 40 {bad:?}", REGIONS[j + 1].name, bad.len()); } }
-        // All seven in one game, in several orders: the feast must come with the seventh and not before.
+        // All seven in one game, in several orders. With the lamp lit the feast must come with the seventh and not before; without it, not at all, and the good night waits for the lamp.
         if a.get(2).is_none() { let mut r = lumkin_core::math::Rng(77); for turn in 0..60 { let mut o = [0usize, 1, 2, 3, 4, 5, 6]; for i in (1..7).rev() { o.swap(i, r.next() as usize % (i + 1)); }
-            let mut g = Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 7 + turn, None)); let mut feast = vec![]; for k in o { if !all[k](&mut g) { println!("{} not finished in order {o:?}: step {} got {} n {} t {} u {} chest {} place {:?} act {:?} stats {:?} played {} healthy {}", REGIONS[k + 1].name, g.tale(k + 1), g.tales.got[k + 1], g.tales.n[k + 1], g.tales.t[k + 1], g.tales.u[k + 1], g.tales.chests, g.place(), g.act_code_of(), g.stats(), g.played(), g.healthy()); } feast.push(g.tales.feast != 0.); }
-            assert!(feast == [false, false, false, false, false, false, true], "feast at the wrong time: {feast:?}"); assert!((1..8).all(|k| g.tale(k) == 3) && g.healthy()); } println!("60 orders: all seven told, feast with the seventh each time"); }
+            let mut g = Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 7 + turn, None)); let lamp = turn % 2 == 0; if lamp { g.light_lamp(); } let mut feast = vec![]; for k in o { if !all[k](&mut g) { println!("{} not finished in order {o:?}: step {} got {} n {} t {} u {} chest {} place {:?} act {:?} stats {:?} played {} healthy {}", REGIONS[k + 1].name, g.tale(k + 1), g.tales.got[k + 1], g.tales.n[k + 1], g.tales.t[k + 1], g.tales.u[k + 1], g.tales.chests, g.place(), g.act_code_of(), g.stats(), g.played(), g.healthy()); } feast.push(g.tales.feast != 0.); }
+            assert!(feast == [false, false, false, false, false, false, lamp], "feast at the wrong time: {feast:?}"); assert!(g.may_end() == lamp); g.light_lamp(); assert!(g.may_end(), "all told and the lamp lit, but no good night"); assert!((1..8).all(|k| g.tale(k) == 3) && g.healthy()); } println!("60 orders: all seven told, and the good night came only once the lamp was lit too"); }
         return;
     }
     // `near`: what a frame costs beside each neighbour of the wide land, before and after the story, looking all round.
@@ -173,10 +173,14 @@ fn main() {
     if a.get(1).map(|s| s == "paths").unwrap_or(false) { tour::paths(|| Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 7, None)), a[2].parse().unwrap()); return; }
     // Loads real saves, walks a little, saves again, and shows what came through.
     if a.get(1).map(|s| s == "load").unwrap_or(false) {
-        for f in &a[2..] { let b: [u8; lumkin_core::SAVE_LEN] = std::fs::read(f).unwrap().try_into().unwrap();
+        for f in &a[2..] { let raw = std::fs::read(f).unwrap(); let n = lumkin_core::SAVE_LEN;
+            // A copy of the Cardputer's save area holds two numbered slots: take the newer one.
+            let slot = |o: usize| raw.get(o..o + 8 + n).filter(|s| s[..4] == [0x31, 0x4b, 0x4d, 0x4c]).map(|s| (u32::from_le_bytes(s[4..8].try_into().unwrap()), s[8..].to_vec()));
+            let b = if raw.len() == n { Some(raw.clone()) } else { [slot(0), slot(0x1000)].into_iter().flatten().max_by_key(|s| s.0).map(|s| s.1) };
+            let Some(b) = b else { println!("{f}: not a Lumkin save"); continue }; let b: [u8; lumkin_core::SAVE_LEN] = b.try_into().unwrap();
             let mut g = Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 5, Some(&b))); let mut now = None; for n in 0..80 { g.update(0.05, &Input { action: n % 8 == 7, ch: if n % 8 == 7 { b'e' } else { 0 }, ..Default::default() }); now = g.snapshot(); if now.is_some() { break; } } let Some(now) = now else { println!("{f}: never got past the title"); continue }; let same = b.iter().zip(&now).enumerate().filter(|(_, (x, y))| x != y).map(|(k, _)| k).collect::<Vec<_>>();
             g.update(1., &Input::default()); for _ in 0..9 { g.update(0.1, &Input::default()); } g.update(0.1, &Input { jump: true, ..Default::default() }); for _ in 0..60 { g.update(0.05, &Input { y: 1., ..Default::default() }); }
-            let (mut fb, mut zb) = (vec![0u16; W * H], vec![0u16; W * H]); g.render(&mut fb, &mut zb); println!("{:<46} bytes changed by loading: {same:?}; then at {:?}, healthy {}", f.rsplit('/').next().unwrap(), g.place(), g.healthy()); }
+            let (mut fb, mut zb) = (vec![0u16; W * H], vec![0u16; W * H]); g.render(&mut fb, &mut zb); println!("{:<46} bytes changed by loading: {same:?}; then at {:?}, healthy {}, skills and ways {:?}, stage {}, ready for the good night {}", f.rsplit('/').next().unwrap(), g.place(), g.healthy(), g.path_state(), g.stats().0, g.may_end()); }
         return;
     }
     // Draws the same moment again and again, on one thread and on two, and counts the pixels that change each time.

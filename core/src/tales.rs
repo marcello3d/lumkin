@@ -81,6 +81,7 @@ impl Game {
     /// Test hooks: drop a pet of any size somewhere, stories untouched; and how long this game has run, in seconds.
     pub fn drop_at(&mut self, stage: u8, day: f32, x: f32, z: f32) { self.setup(stage, 31, 127, day, x, z); self.mount = false; }
     pub fn act_code_of(&self) -> (u8, f32, f32, u8, u8, u8) { (self.act_code(), self.day, self.pos.y, self.days, self.world.season, self.mount as u8) }
+    pub fn light_lamp(&mut self) { self.lit = true; }
     pub fn worn_out(&mut self) { self.tummy = 0.; self.energy = 0.17; }
     pub fn height(&self) -> f32 { self.pos.y - self.world.floor(self.pos.x, self.pos.z) }
     pub fn played(&self) -> f32 { self.t }

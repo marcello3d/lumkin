@@ -274,4 +274,4 @@ fn play(g: &mut Game) -> bool {
     g.press_e(); g.rest(7.); g.day > 0.04 && g.day < 0.12 && g.healthy()
 }
 /// Plays the whole story the way a child would and says whether it can be finished: grown, and as the smallest pet, which has no wings yet.
-pub fn try_it(g: &mut Game) -> bool { for stage in [1, 3] { g.setup_tale(K, 8.4, -40.); g.stage = stage; if !play(g) { return false; } } g.tale(K) == DONE }
+pub fn try_it(g: &mut Game) -> bool { for stage in [1 + g.done(THISTLE) as u8, 3] { g.setup_tale(K, 8.4, -40.); g.stage = stage; if !play(g) { return false; } } g.tale(K) == DONE }

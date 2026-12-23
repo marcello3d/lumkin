@@ -62,7 +62,7 @@ fn ball(mode: u8, g: &mut Gfx, m: &M, r: V3, c: V3, seg: usize, rings: usize, gl
 pub fn cone(g: &mut Gfx, m: &M, a: f32, b: f32, h: f32, seg: usize, c: V3, glow: f32) { solid(OPAQUE, g, m, a, b, h, seg, c, glow) }
 /// Textured prism (stone, plaster or bark).
 pub fn prism(g: &mut Gfx, m: &M, a: f32, b: f32, h: f32, seg: usize, c: V3, glow: f32, _tex: u8) { solid(TEXTURED + crate::tex::STONE, g, m, a, b, h, seg, c, glow) }
-#[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".rwtext"))]
+// Runs from flash: its 4 KB of fast memory are worth more to the stack.
 #[inline(never)]
 fn solid(mode: u8, g: &mut Gfx, m: &M, a: f32, b: f32, h: f32, seg: usize, c: V3, glow: f32) {
     let mid = m.pt(v3(0., h * 0.5, 0.));
