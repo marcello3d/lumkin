@@ -1,0 +1,35 @@
+//! `tour`: rides Gale along set ways, counts the work in every frame, and holds it against what the old, small isle cost.
+use lumkin_core::{gfx::count, Game, Input, H, W};
+use std::sync::atomic::Ordering::Relaxed;
+
+/// Instructions this program has run so far. Unlike time, it does not care how busy the Mac is.
+#[cfg(target_os = "macos")]
+fn instructions() -> u64 { extern "C" { fn proc_pid_rusage(pid: i32, flavor: i32, buf: *mut u64) -> i32; } let mut b = [0u64; 64]; unsafe { proc_pid_rusage(std::process::id() as i32, 4, b.as_mut_ptr()); } b[31] }
+#[cfg(not(target_os = "macos"))]
+fn instructions() -> u64 { 0 }
+
+pub const WHAT: [&str; 11] = ["triangles", "commands", "ground samples", "flash reads", "cells lit or moved", "ground pixels", "tree pixels", "triangle pixels", "disc pixels", "thousand instr.", "all pixels"];
+pub struct Leg { pub name: String, pub rows: Vec<[u32; 11]> }
+impl Leg {
+    /// The value that a share `q` of all frames stays below.
+    pub fn at(&self, k: usize, q: f32) -> u32 { let mut v: Vec<u32> = self.rows.iter().map(|r| r[k]).collect(); v.sort(); v[((v.len() - 1) as f32 * q) as usize] }
+}
+fn frame(g: &mut Game, i: &Input, fb: &mut [u16], zb: &mut [u16], leg: &mut Leg) {
+    for c in &count::N { c.store(0, Relaxed); }
+    g.update(1. / 30., i); let t = instructions(); g.render(fb, zb); let t = instructions() - t; let n = |k: usize| count::N[k].load(Relaxed);
+    leg.rows.push([g.tris, n(count::CMDS), n(count::SAMPLES), n(count::FLASH), n(count::BAKED), n(count::GROUND), n(count::CARDS), n(count::TRIS), n(count::DISCS), (t / 1000) as u32, n(count::GROUND) + n(count::CARDS) + n(count::TRIS) + n(count::DISCS)]);
+}
+/// Rides through all the points in turn, then stands still and looks all the way round.
+pub fn leg(g: &mut Game, name: &str, day: f32, way: &[(f32, f32)], spin: bool) -> Leg {
+    let (mut fb, mut zb) = (vec![0u16; W * H], vec![0u16; W * H]); let mut l = Leg { name: name.to_string(), rows: vec![] };
+    g.setup(3, 31, 5, day, way[0].0, way[0].1); g.setup_ride(true); for _ in 0..20 { g.update(1. / 30., &Input::default()); g.render(&mut fb, &mut zb); }
+    for &(x, z) in &way[1..] { for _ in 0..900 { let p = g.place(); if (p.0 - x).hypot(p.1 - z) < 1.6 { break; } let i = g.steer(x, z); frame(g, &i, &mut fb, &mut zb, &mut l); } let p = g.place(); if (p.0 - x).hypot(p.1 - z) > 1.7 { println!("BAD: {name} never got to {x} {z}, stuck at {p:?}"); } }
+    if spin { for _ in 0..90 { frame(g, &Input { cam: 1., ..Default::default() }, &mut fb, &mut zb, &mut l); } }
+    l
+}
+pub fn print(l: &Leg) { println!("{:<22}{} frames", l.name, l.rows.len()); for (k, n) in WHAT.iter().enumerate() { println!("    {n:<20} typical {:>7}  busy {:>7}  worst {:>7}", l.at(k, 0.5), l.at(k, 0.95), l.at(k, 1.)); } }
+pub const ROUND: [(f32, f32); 13] = [(2., 9.), (4.6, 10.6), (13.0, 8.0), (16.4, 0.6), (12.4, -9.0), (5.0, -13.6), (-3.4, -14.2), (-15.9, -9.0), (-15.4, 2.6), (-10.9, 13.1), (-2.0, 12.4), (0.5, 3.5), (-3.0, 1.5)];
+pub fn run(mut new: impl FnMut() -> Box<Game>) {
+    let mut all = vec![]; for (n, d) in [("old isle by day", 0.3), ("old isle by night", 0.7)] { let l = leg(&mut new(), n, d, &ROUND, true); print(&l); all.extend(l.rows); }
+    print(&Leg { name: "both".into(), rows: all });
+}

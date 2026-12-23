@@ -1,0 +1,24 @@
+# Builds and what they leave behind
+target/
+build/
+*.pdx/
+__pycache__/
+*.log
+*.elf
+*.dylib
+*.wav
+/device/app.bin
+/shots/
+/tools/py/
+node_modules/
+.wrangler/
+.DS_Store
+# Work in progress, saves and copies of the devices' storage: these stay on this computer
+/wip/
+/backup/
+/saves/
+/pictures/
+/.claude/
+/private-words.txt
+/checkpoint-*/
+/landtool/

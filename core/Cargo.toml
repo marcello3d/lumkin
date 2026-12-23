@@ -1,0 +1,10 @@
+[package]
+name = "lumkin-core"
+version = "0.1.0"
+edition = "2021"
+
+[features]
+# Phones and computers: twice the resolution each way, and ground drawn at every pixel.
+sharp = []
+# Counts the work of each frame, for the simulator's `tour`.
+count = []

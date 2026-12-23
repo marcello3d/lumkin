@@ -1,0 +1,10 @@
+[package]
+name = "lumkin-sim"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+lumkin-core = { path = "../core", features = ["count"] }
+
+[features]
+sharp = ["lumkin-core/sharp"]

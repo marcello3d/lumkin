@@ -1,0 +1,218 @@
+//! Shapes the land while the game is being compiled, and packs it for flash. The plan it follows is in `src/lay.rs`.
+//!
+//! cells.bin: one word for each half metre, in blocks four wide and two deep, so that a block fills one line of the flash cache.
+//!   bits 0-9 height (0 is open sky), 10-13 kind, 14-16 chance, 17-19 openness, 20-25 and 26-31 slope across and along.
+//! far.bin: every two metres, a height in a byte, then a word: two kinds, how much of the second, brightness, slopes.
+//! blocks.bin: for every 8 m, the greatest height nearby and how rugged it is. things.bin, start.bin: what grows, by 8 m blocks.
+//! rim.bin: the edge of the land and of the Sky Well, for drawing the rock below.
+use crate::{lay::*, math::*};
+use std::{fs, path::Path};
+
+const N: usize = 288; const CELL: f32 = 0.5; const LOW: f32 = -2.6; const UNIT: f32 = 8.4 / 255.0;
+const F: usize = 72; const B: usize = 18;
+/// Out to here the old isle is left alone; the rest of the land has eased in by `NEW`.
+const OLD: f32 = 20.5; const NEW: f32 = 29.0;
+const RIM: f32 = 67.2; const RIMS: usize = 120; const WELLS: usize = 24;
+fn spot(i: usize) -> f32 { (i as f32 - (N / 2) as f32) * CELL }
+fn far(x: f32, z: f32, c: V3) -> f32 { let (dx, dz) = (x - c.x, z - c.z); sqrt(dx * dx + dz * dz) }
+fn near_line(x: f32, z: f32, a: V3, b: V3, w: f32) -> bool { let (ex, ez) = (b.x - a.x, b.z - a.z); let k = clamp(((x - a.x) * ex + (z - a.z) * ez) / (ex * ex + ez * ez), 0., 1.); let (dx, dz) = (x - a.x - ex * k, z - a.z - ez * k); dx * dx + dz * dz < w * w }
+fn gauss(x: f32, z: f32, c: V3, r: f32) -> f32 { let (dx, dz) = (x - c.x, z - c.z); if dx * dx + dz * dz > 9.0 * r * r { return 0.0; } expn((dx * dx + dz * dz) / (r * r)) }
+
+// ---- the old isle ----
+fn old_height(x: f32, z: f32) -> f32 {
+    let mut h = 0.22 * sin(x * 0.7 + 1.0) * cos(z * 0.6) + 0.12 * sin(x * 1.3 - z * 1.1) + 0.25;
+    h += 2.7 * gauss(x, z, TOWER, 3.4) + 4.2 * gauss(x, z, HILL, 4.6);
+    h += 0.5 * gauss(x, z, v3(-9.5, 0., 4.0), 2.2) + 0.9 * gauss(x, z, v3(-14.4, 0., 8.4), 6.0) + 0.7 * gauss(x, z, v3(2.0, 0., -17.0), 3.5);
+    // The ring stands on ground that was levelled long ago.
+    h = lerp(h, 0.75, 0.9 * gauss(x, z, RING, 4.2));
+    for &(c, _, r, d) in &POOLS[..2] { h -= d * gauss(x, z, c, r); }
+    h
+}
+fn old_kind(x: f32, z: f32, y: f32) -> u32 {
+    let mut pd = 0.0f32; for &(c, _, r, _) in &POOLS[..2] { pd = pd.max(gauss(x, z, c, r)); }
+    // Paths run between the nest, the ring and the windy hill.
+    let path = (abs(z - 0.9 * sin(x * 0.45) - 1.2) < 0.7 && x > -7.5 && x < 3.2) || near_line(x, z, v3(3.0, 0., 2.0), v3(2.0, 0., 8.6), 0.7) || near_line(x, z, v3(2.0, 0., 8.6), RING, 0.75) || near_line(x, z, v3(3.0, 0., 2.0), v3(11.0, 0., -3.6), 0.7);
+    if pd > 0.24 { SAND } else if path { PATH } else if y > 1.5 { HIGH } else { GRASS }
+}
+/// The coast of the old isle. It still shows where the Sky Well bites into it.
+fn old_edge(a: f32) -> f32 { 21.6 + 1.0 * sin(a * 3.0 + 1.0) + 0.7 * sin(a * 5.0) + 0.35 * sin(a * 11.0) }
+fn on_old(x: f32, z: f32) -> bool { let r = x * x + z * z; r < 300. || r < 600. && { let e = old_edge(atan2(z, x)); r < e * e } }
+
+// ---- the shape of it all ----
+/// Distance from the middle to the rim, in direction `a`.
+fn edge(a: f32) -> f32 { RIM + 1.7 * sin(a * 3.0 + 0.6) + 1.2 * sin(a * 5.0 + 2.0) + 0.7 * sin(a * 9.0) + 0.3 * sin(a * 17.0) }
+/// Radius of the Sky Well in direction `a` from the islet that floats in it.
+fn well(a: f32) -> f32 { 6.9 + 0.3 * sin(a * 3.0 + 1.0) + 0.15 * sin(a * 7.0) }
+fn well_wall(a: f32) -> f32 { let mut r = well(a); while r > 3. && on_old(ISLET.x + r * cos(a), ISLET.z + r * sin(a)) { r -= 0.1; } r }
+/// Is there land here at all?
+fn solid(x: f32, z: f32) -> bool {
+    if on_old(x, z) { return true; }
+    let r = x * x + z * z; if r > 62. * 62. { let e = edge(atan2(z, x)); if r > e * e { return false; } }
+    let (dx, dz) = (x - ISLET.x, z - ISLET.z); let d = dx * dx + dz * dz; d > 60. || { let w = well(atan2(dz, dx)); d > w * w }
+}
+/// The trail winds this many times round Highcrag, from `FOOT` metres out up to the summit.
+const TURNS: f32 = 2.25; const FOOT: f32 = 14.8; const TOP: f32 = 1.7;
+/// Height of the bare cone at `q` metres from its middle.
+fn cone(q: f32) -> f32 { let u = 1.0 - clamp(q.max(TOP) / 16.4, 0., 1.); if u <= 0. { 0. } else { 17.4 * u * (0.25 + 0.75 * sqrt(u)) + 0.35 * smooth(0., 0.1, u) } }
+/// Height of the mountain, and distance from the middle of its trail.
+fn crag(x: f32, z: f32) -> (f32, f32) {
+    let c = REGIONS[CRAG].at; let (dx, dz) = (x - c.x, z - c.z); let q = sqrt(dx * dx + dz * dz); if q > 17.5 { return (0., 99.); }
+    // Angle along the trail, which starts in the south, where the path from the old isle arrives.
+    let a = atan2(dz, dx) + PI * 0.5; let a = a - TAU * floor(a / TAU); let mut best = (99.0f32, 0.0f32);
+    for n in 0..3 { let f = (a + TAU * n as f32) / (TAU * TURNS); if f > 1.0 { break; } let r = FOOT + (TOP - FOOT) * f; let d = abs(q - r); if d < best.0 { best = (d, r); } }
+    // The top of the trail runs on into the level summit.
+    if q < TOP + 0.4 { best = (best.0.min((q - TOP).max(0.)), if q < TOP { TOP } else { best.1.min(q) }); }
+    let crags = (0.55 * sin(x * 1.25 + 0.6) * sin(z * 1.45) + 0.45 * sin(a * 5.0 + q * 0.5)) * smooth(16.0, 10.0, q) * smooth(2.5, 5.0, q);
+    let k = 1.0 - smooth(0.95, 2.1, best.0);
+    (lerp(cone(q) + crags, cone(best.1), k), best.0)
+}
+fn height(x: f32, z: f32) -> f32 {
+    let r = sqrt(x * x + z * z); let old = old_height(x, z); if r <= OLD { return old; }
+    // Broad swells, with the same small bumps as on the old isle.
+    let mut h = 0.95 + 0.55 * sin(x * 0.105 + 1.3) * cos(z * 0.093 - 0.4) + 0.35 * sin(x * 0.19 - z * 0.16 + 2.0) + 0.13 * sin(x * 0.7 + 1.0) * cos(z * 0.6) + 0.07 * sin(x * 1.3 - z * 1.1);
+    let near = |n: usize, out: f32, full: f32| { let d = far(x, z, REGIONS[n].at); (d, if d > out { 0. } else { smooth(out, full, d) }) };
+    let (d, w) = near(CRAG, 20., 15.); if d < 20. { h = lerp(h, 0.5, w) + crag(x, z).0; }
+    let (d, w) = near(WOOD, 20., 14.); if w > 0. { h += w * (0.55 * sin(x * 0.42 + 0.5) * sin(z * 0.38) + 0.3); h = lerp(h, 1.1, smooth(7.5, 4.5, d)); }
+    let (d, w) = near(DUNES, 20., 14.); if w > 0. {
+        // Long dunes with sharp crests, marching north.
+        let s = abs(sin((z * 0.85 + x * 0.3 + 1.6 * sin(x * 0.16) + 0.8) * 0.33)); let dune = (1.0 - s) * (1.0 - s) * 2.7 * (0.75 + 0.25 * sin(x * 0.3)) + 0.25 * sin(x * 0.23 + z * 0.1);
+        h = lerp(h, 0.45 + dune, w); h = lerp(h, 0.55 + 0.05 * sin(x * 1.1) * sin(z * 0.9), smooth(9., 5.5, d)); }
+    let (_, w) = near(THISTLE, 15., 9.); h = lerp(h, 0.8, w); h += 2.2 * gauss(x, z, v3(-27., 0., 48.), 3.6);
+    let (_, w) = near(FEN, 18., 12.); h = lerp(h, 0.12 + 0.12 * sin(x * 0.9) * sin(z * 0.8), w);
+    let (d, _) = near(SHARD, 1., 0.); if d < 18. { h = lerp(h, 1.1, smooth(18., 12., d)) + 0.5 * smooth(14., 11., d) * smooth(7.5, 10., d); h = lerp(h, -1.95 + 0.1 * sin(x * 1.4) * sin(z * 1.2), smooth(10.6, 5.2, d)); }
+    h = lerp(h, 0.28, smooth(13., 9., far(x, z, ISLET)));
+    water_bed(x, z, lerp(old, h.min(18.), smooth(OLD, NEW, r)))
+}
+/// Digs the new pools: each meets the water exactly at its shore.
+fn water_bed(x: f32, z: f32, mut h: f32) -> f32 {
+    for k in 2..POOLS.len() {
+        let (c, r, ease, deep) = POOLS[k]; let (dx, dz) = (x - c.x, z - c.z); let d = dx * dx + dz * dz; if d > (r + 5.) * (r + 5.) { continue; }
+        let mut out = sqrt(d) - shore(k, dx, dz); if k == MERE { out = out.max(isle(x, z)); }
+        if out < 0. { h = h.min(WATER - deep * smooth(0., ease, -out)); } else if h > WATER { h = lerp(WATER + 0.42 * out, h, smooth(0., 4., out)); }
+    }
+    h
+}
+
+/// Fields around the village: middle, turn, half width, half length, crop.
+const FIELDS: &[(f32, f32, f32, f32, f32, u32)] = &[(-44.5, 40.5, 0.35, 4.6, 5.6, BARLEY), (-37.0, 53.0, 0.35, 5.2, 3.6, BARLEY), (-24.5, 40.5, 0.35, 2.8, 4.6, BLOOM), (-41.0, 31.5, 0.35, 3.0, 3.4, BLOOM), (-30.0, 31.5, 0.35, 3.4, 2.4, BARLEY)];
+struct Map { h: Vec<u32>, kind: Vec<u32>, ao: Vec<f32> }
+impl Map {
+    fn at(&self, i: usize, j: usize) -> f32 { LOW + self.h[j * N + i] as f32 * UNIT }
+    /// Which kind of ground a cell has, apart from paths.
+    fn pick(&self, i: usize, j: usize, x: f32, z: f32) -> u32 {
+        let y = self.at(i, j); let r = sqrt(x * x + z * z); if r < OLD { return old_kind(x, z, old_height(x, z)); }
+        let slope = { let q = |i: usize, j: usize| if self.h[j * N + i] == 0 { y } else { self.at(i, j) }; let (a, b) = (q(i + 1, j) - q(i - 1, j), q(i, j + 1) - q(i, j - 1)); sqrt(a * a + b * b) };
+        let n = 1.6 * sin(x * 0.55 + 0.7) * sin(z * 0.61 + 0.2) + 1.1 * hash((i * 401 + j * 7) as u32) - 0.55; let d = |k: usize| far(x, z, REGIONS[k].at) + n;
+        for k in 2..POOLS.len() { let (dx, dz) = (x - POOLS[k].0.x, z - POOLS[k].0.z); if dx * dx + dz * dz < 260. { let out = sqrt(dx * dx + dz * dz) - shore(k, dx, dz); if k == MERE { if out < 1.0 + 0.3 * n && y < 0.12 { return SAND; } } else if out < 0.6 { return MUD; } } }
+        // Bare rock along the rim and round the Sky Well says: mind the edge.
+        if r > 62. && r > edge(atan2(z, x)) - 1.1 - 0.4 * n || far(x, z, ISLET) < 7.9 + 0.3 * n { return ROCK; }
+        if far(x, z, REGIONS[CRAG].at) < 17.4 {
+            if far(x, z, REGIONS[CRAG].at) < TOP + 0.7 { return SNOW; } if crag(x, z).1 < if y > 10. { 0.75 } else { 1.0 } { return PATH; }
+            if y > 10.2 + 0.7 * n { return if slope > 2.1 { ROCK } else { SNOW }; }
+            if slope > 1.15 || y > 7.5 + n { return ROCK; }
+        }
+        if d(WOOD) < 17. { return MOSS; } if d(DUNES) < 18. { return DUNE; } if d(FEN) < 15. { return MUD; }
+        if d(SHARD) < 11.5 { return if slope > 0.95 && y < 0.9 { ROCK } else { GEMS }; }
+        if far(x, z, REGIONS[THISTLE].at) < 4.2 + 0.3 * n { return COBBLE; }
+        for &(fx, fz, a, w, l, what) in FIELDS { let (dx, dz) = (x - fx, z - fz); let (s, c) = (sin(a), cos(a)); if abs(dx * c + dz * s) < w && abs(dz * c - dx * s) < l { return what; } }
+        if y > 1.55 || sin(x * 0.21 + 2.0) * sin(z * 0.17) + 0.12 * n > 0.55 { HIGH } else if sin(x * 0.13 - 1.0) * cos(z * 0.15 + 0.6) + 0.1 * n > 0.62 { BLOOM } else { GRASS }
+    }
+    /// Marks the ground within `w` of a line as path, bending it a little so that nobody could have drawn it with a ruler.
+    fn stroke(&mut self, a: V3, b: V3, w: f32) {
+        for j in 1..N - 1 { for i in 1..N - 1 { let (x, z) = (spot(i), spot(j)); if x < a.x.min(b.x) - 2.4 || x > a.x.max(b.x) + 2.4 || z < a.z.min(b.z) - 2.4 || z > a.z.max(b.z) + 2.4 || x * x + z * z < 19.2 * 19.2 { continue; }
+            if near_line(x + 0.7 * sin(z * 0.42), z + 0.7 * sin(x * 0.37 + 1.0), a, b, w) && !wet(x, z, 0.3) { self.kind[j * N + i] = PATH; } } }
+    }
+    /// Darkens the ground around something that stands on it.
+    fn under(&mut self, c: V3, r: f32, k: f32, new: bool) {
+        let cell = |v: f32| clamp(v / CELL + (N / 2) as f32, 0., (N - 1) as f32) as usize; let m = 3. * r + 0.5;
+        for j in cell(c.z - m)..=cell(c.z + m) { for i in cell(c.x - m)..=cell(c.x + m) { let (x, z) = (spot(i), spot(j)); if new && x * x + z * z < OLD * OLD { continue; } self.ao[j * N + i] *= 1.0 - k * gauss(x, z, c, r); } }
+    }
+}
+/// A slope in height steps, squeezed into six bits: exact when gentle, coarser when steep.
+fn slope6(d: f32) -> u32 { let a = abs(d); let q = if a < 16. { a + 0.5 } else { 16. + (a - 16.) / 4. + 0.5 }.min(31.) as i32; ((if d < 0. { -q } else { q }) & 63) as u32 }
+
+/// A tree, bush, boulder or scrub: place, size, what it is, and a number that decides how it looks.
+struct Thing { x: f32, z: f32, s: f32, what: u32, look: u32 }
+
+pub fn build(out: &Path) {
+    let mut m = Map { h: vec![0; N * N], kind: vec![GRASS; N * N], ao: vec![1.0; N * N] };
+    let inner = |i: usize, j: usize| i > 0 && j > 0 && i < N - 1 && j < N - 1;
+    for j in 0..N { for i in 0..N { let (x, z) = (spot(i), spot(j)); if inner(i, j) && x * x + z * z < 71.5 * 71.5 && solid(x, z) { m.h[j * N + i] = clamp((height(x, z) - LOW) * (1.0 / UNIT) + 0.5, 1., 1023.) as u32; } } }
+    for j in 1..N - 1 { for i in 1..N - 1 { if m.h[j * N + i] > 0 { m.kind[j * N + i] = m.pick(i, j, spot(i), spot(j)); } } }
+    for p in PATHS { for k in 1..p.len() { m.stroke(v3(p[k - 1].0, 0., p[k - 1].1), v3(p[k].0, 0., p[k].1), 0.95); } }
+    // The road round the old isle, open where the Sky Well is.
+    let ring = |k: usize| { let a = (-9.0 + 317.0 * k as f32 / 48.0) * (PI / 180.); let r = 21.7 + 0.35 * sin(a * 5.0); v3(r * cos(a), 0., r * sin(a)) };
+    for k in 0..48 { m.stroke(ring(k), ring(k + 1), 0.8); }
+    // Contact shade under anything that stands on the ground.
+    for t in TREES { m.under(v3(t.0, 0., t.1), 1.3 * t.2, 0.5, false); } for s in STONES { m.under(s, 0.8, 0.45, false); } for h in HOMES { m.under(h, 2.5, 0.5, false); } for b in BUSHES { m.under(b, 1.0, 0.45, false); } for k in 0..PILLARS { m.under(pillar(k), 0.8, 0.45, false); }
+    m.under(TOWER, 1.9, 0.5, false); m.under(NEST, 1.6, 0.5, false); m.under(v3(-14.4, 0., 8.4), 5.5, 0.30, false);
+    for &(x, z, r, k) in SHADE { m.under(v3(x, 0., z), r, k, true); } m.under(REGIONS[WOOD].at, 13.0, 0.22, true);
+    // Trees and bushes: a loose grid over the land, thinned out by what sort of place it is.
+    let mut things: Vec<Thing> = TREES.iter().enumerate().map(|(n, t)| Thing { x: t.0, z: t.1, s: t.2, what: 0, look: n as u32 }).collect();
+    const STEP: f32 = 2.2; const ROW: u32 = 65;
+    for n in 0..ROW * ROW {
+        let h = |k: u32| hash(n * 8 + k + 9000); let (x, z) = ((n % ROW) as f32 * STEP - 71.5 + 1.7 * h(0), (n / ROW) as f32 * STEP - 71.5 + 1.7 * h(1));
+        let r = sqrt(x * x + z * z); if r < 23.4 || r > 70. || r > edge(atan2(z, x)) - 2.2 || far(x, z, ISLET) < 9.0 || KEEP.iter().any(|k| far(x, z, v3(k.0, 0., k.1)) < k.2) || wet(x, z, 0.9) { continue; }
+        let wood = isle(x, z) > 0.8;
+        let (i, j) = ((x / CELL + (N / 2) as f32 + 0.5) as usize, (z / CELL + (N / 2) as f32 + 0.5) as usize);
+        if [(-2, -2), (2, -2), (-2, 2), (2, 2), (0, 0)].iter().any(|q| m.kind[((j as i32 + q.1) as usize) * N + (i as i32 + q.0) as usize] == PATH) { continue; }
+        let kd = m.kind[j * N + i]; let y = m.at(i, j); let steep = abs(m.at(i + 1, j) - m.at(i - 1, j)).max(abs(m.at(i, j + 1) - m.at(i, j - 1)));
+        // The chance of a tree, its size, and the chance of something small instead: 1 a bush, 2 a boulder, 3 dry scrub.
+        let (tree, size, small, what) = match kd { MOSS => (0.62, 1.5, 0.35, 1), DUNE => (0., 0., 0.10, 3), MUD => (0.09, 0.85, 0.20, 1), ROCK | SNOW => (0., 0., 0.13, 2), GEMS => (0., 0., 0.10, 2), BARLEY | COBBLE => (0., 0., 0., 0), BLOOM => (0.03, 1.0, 0.14, 1), SAND => (if wood { 0.4 } else { 0. }, 1.0, 0., 1),
+            _ => (if wood { 0.8 } else if y > 6. || steep > 1.1 { 0. } else { 0.05 + 0.24 * smooth(0.1, 0.7, sin(x * 0.17 + 0.4) * sin(z * 0.15 + 1.1)) }, 1.15, 0.16, if h(5) > 0.88 { 2 } else { 1 }) };
+        let look = 22 + (h(7) * 41.99) as u32;
+        if h(2) < tree { let s = size * (0.8 + 0.45 * h(3)); m.under(v3(x, 0., z), 1.3 * s, 0.5, true); things.push(Thing { x, z, s, what: 0, look }); }
+        else if h(4) < small { let s = 0.7 + 0.6 * h(6); m.under(v3(x, 0., z), 0.95 * s, 0.4, true); things.push(Thing { x, z, s, what, look }); }
+    }
+    // Pack the cells. Just past the edge, a cell still carries the looks of its neighbour on land, because the painter blends it in.
+    let mut words = vec![0u32; N * N]; let mut tilt = vec![(0f32, 0f32); N * N];
+    for j in 1..N - 1 { for i in 1..N - 1 { let k = j * N + i; if m.h[k] == 0 { continue; } let h = |k: usize| m.h[k] as f32;
+        if m.h[k - 1] > 0 && m.h[k + 1] > 0 && m.h[k - N] > 0 && m.h[k + N] > 0 { tilt[k] = (h(k - 1) - h(k + 1), h(k - N) - h(k + N)); }
+        let (a, b) = (i as i32 - 96, j as i32 - 96); let v = (hash(if (0..96).contains(&a) && (0..96).contains(&b) { (a * 128 + b) as u32 } else { (i * 512 + j) as u32 + 40_000 }) * 7.99) as u32;
+        words[k] = m.h[k] | m.kind[k] << 10 | v << 14 | (clamp((m.ao[k] - 0.3) * 11.4, 0., 7.) as u32) << 17 | slope6(tilt[k].0) << 20 | slope6(tilt[k].1) << 26; } }
+    for _ in 0..2 { let was = words.clone(); for j in 1..N - 1 { for i in 1..N - 1 { let k = j * N + i; if was[k] == 0 { for q in [k + 1, k - 1, k + N, k - N, k + N + 1, k - N - 1, k + N - 1, k - N + 1] { if was[q] != 0 { words[k] = was[q] & !1023; break; } } } } } }
+    let mut bin = vec![0u8; N * N * 4]; for j in 0..N { for i in 0..N { let k = ((j >> 1) * (N / 4) + (i >> 2)) * 8 + (j & 1) * 4 + (i & 3); bin[k * 4..k * 4 + 4].copy_from_slice(&words[j * N + i].to_le_bytes()); } }
+    fs::write(out.join("cells.bin"), bin).unwrap();
+
+    // The coarse map: heights fitted so that straight lines between them come as close to the real ground as they can.
+    let mut land = vec![false; F * F]; let mut c = vec![0f32; F * F];
+    for q in 0..F { for p in 0..F { let (mut on, mut all) = (0., 0.); for b in -3i32..4 { for a in -3i32..4 { let (i, j) = (p as i32 * 4 + a, q as i32 * 4 + b); let w = ((4 - a.abs()) * (4 - b.abs())) as f32; all += w; if i >= 0 && j >= 0 && i < N as i32 && j < N as i32 && m.h[j as usize * N + i as usize] > 0 { on += w; c[q * F + p] += w * m.at(i as usize, j as usize); } } } land[q * F + p] = on > all * 0.5 && p > 0 && q > 0; c[q * F + p] /= f32::max(on, 1.); } }
+    for _ in 0..40 { let (mut sum, mut all) = (vec![0f32; F * F], vec![1e-3f32; F * F]);
+        for j in 0..N - 4 { for i in 0..N - 4 { if m.h[j * N + i] == 0 { continue; } let (p, q, u, v) = (i / 4, j / 4, (i & 3) as f32 / 4., (j & 3) as f32 / 4.); let w = [((p, q), (1. - u) * (1. - v)), ((p + 1, q), u * (1. - v)), ((p, q + 1), (1. - u) * v), ((p + 1, q + 1), u * v)];
+            if w.iter().any(|w| !land[w.0.1 * F + w.0.0]) { continue; } let e = m.at(i, j) - w.iter().map(|w| c[w.0.1 * F + w.0.0] * w.1).sum::<f32>(); for w in w { sum[w.0.1 * F + w.0.0] += e * w.1; all[w.0.1 * F + w.0.0] += w.1; } } }
+        for k in 0..F * F { c[k] += sum[k] / all[k]; } }
+    let mut bin = vec![0u8; F * F]; let mut looks = vec![0u32; F * F];
+    for q in 0..F { for p in 0..F {
+        if land[q * F + p] { bin[q * F + p] = clamp((c[q * F + p] - LOW) / (UNIT * 2.5) + 0.5, 1., 255.) as u8; }
+        let (mut share, mut tone, mut lean, mut all) = ([0f32; KINDS], 0f32, (0f32, 0f32), 0f32);
+        for b in -3i32..4 { for a in -3i32..4 { let (i, j) = (p as i32 * 4 + a, q as i32 * 4 + b); if i < 0 || j < 0 || i >= N as i32 || j >= N as i32 { continue; } let k = j as usize * N + i as usize; if words[k] == 0 { continue; } let w = ((4 - a.abs()) * (4 - b.abs())) as f32; let v = words[k];
+            all += w; share[(v >> 10 & 15) as usize] += w; tone += w * (0.88 + 0.034 * (v >> 14 & 7) as f32) * (0.3 + 0.1 * (v >> 17 & 7) as f32); lean.0 += w * tilt[k].0; lean.1 += w * tilt[k].1; } }
+        if all == 0. { continue; } let mut order: Vec<usize> = (0..KINDS).collect(); order.sort_by(|a, b| share[*b].total_cmp(&share[*a])); let (a, b) = (order[0], order[1]);
+        looks[q * F + p] = a as u32 | (b as u32) << 4 | ((share[b] / (share[a] + share[b]) * 30.) as u32).min(15) << 8 | (clamp(tone / all * 200., 1., 255.) as u32) << 12 | slope6(lean.0 / all) << 20 | slope6(lean.1 / all) << 26;
+    } }
+    // Past the coarse edge too, colours carry on for one more cell.
+    let was = looks.clone(); for q in 1..F - 1 { for p in 1..F - 1 { let k = q * F + p; if was[k] == 0 { for n in [k + 1, k - 1, k + F, k - F] { if was[n] != 0 { looks[k] = was[n]; break; } } } } }
+    for l in looks { bin.extend(l.to_le_bytes()); } fs::write(out.join("far.bin"), bin).unwrap();
+
+    // Every 8 m: how high the land gets nearby, and how much a straight line of 4 m would miss of it.
+    let mut bin = vec![0u8; B * B * 2];
+    for q in 0..B { for p in 0..B { let (mut top, mut rough) = (0u32, 0f32); let span = |k: usize| (k * 16).saturating_sub(11)..((k + 1) * 16 + 11).min(N);
+        for j in span(q) { for i in span(p) { let k = j * N + i; if m.h[k] == 0 { continue; } top = top.max(m.h[k]); if i < 4 || j < 4 || i >= N - 4 || j >= N - 4 { continue; }
+            for d in [4, 4 * N, 4 * N + 4, 4 * N - 4] { let (a, b) = (m.h[k - d], m.h[k + d]); if a > 0 && b > 0 { rough = rough.max((m.h[k] as f32 - (a + b) as f32 * 0.5) * UNIT); } } } }
+        let c = v3(spot(q * 0 + p * 16 + 8), 0., spot(q * 16 + 8)); if far(c.x, c.z, ISLET) < 12. { rough = rough.max(0.6); }
+        bin[(q * B + p) * 2] = ((top as f32 / 2.5).ceil() as u32 + (top > 0) as u32).min(255) as u8; bin[(q * B + p) * 2 + 1] = clamp(rough * 50., 0., 255.) as u8; } }
+    fs::write(out.join("blocks.bin"), bin).unwrap();
+
+    // What grows, sorted by block. Eight bytes each: place in centimetres, height in height steps, size in fiftieths, kind and look.
+    let block = |t: &Thing| ((t.z + 72.) / 8.) as usize * B + ((t.x + 72.) / 8.) as usize; things.sort_by_key(block);
+    let (mut bin, mut start) = (vec![], vec![0u16; B * B + 1]); let ground = |x: f32, z: f32| { let (u, v) = (x * 2. + 144., z * 2. + 144.); let (i, j) = (u as usize, v as usize); let (a, b) = (u - i as f32, v - j as f32); let h = |i: usize, j: usize| m.h[j * N + i] as f32; (h(i, j) * (1. - a) + h(i + 1, j) * a) * (1. - b) + (h(i, j + 1) * (1. - a) + h(i + 1, j + 1) * a) * b };
+    for t in &things { start[block(t) + 1] += 1; bin.extend(((t.x * 100.).round() as i16).to_le_bytes()); bin.extend(((t.z * 100.).round() as i16).to_le_bytes()); bin.extend(((ground(t.x, t.z) * 64.) as u16).to_le_bytes()); bin.push((t.s * 50.).round() as u8); bin.push((t.what | t.look << 2) as u8); }
+    for k in 0..B * B { start[k + 1] += start[k]; } let many = things.len();
+    fs::write(out.join("things.bin"), bin).unwrap(); fs::write(out.join("start.bin"), start.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>()).unwrap();
+    // The edges, a little way in so that the ground hides their top.
+    let mut bin = vec![]; let mut put = |x: f32, z: f32| for v in [x, height(x, z), z] { bin.extend(v.to_le_bytes()); };
+    for k in 0..RIMS { let a = k as f32 * TAU / RIMS as f32; let r = edge(a) - 0.25; put(r * cos(a), r * sin(a)); }
+    for k in 0..WELLS { let a = k as f32 * TAU / WELLS as f32; let r = well_wall(a) + 0.3; put(ISLET.x + r * cos(a), ISLET.z + r * sin(a)); }
+    fs::write(out.join("rim.bin"), bin).unwrap();
+    fs::write(out.join("sizes.rs"), format!("pub const THINGS: usize = {many}; pub const RIMS: usize = {RIMS}; pub const WELLS: usize = {WELLS};")).unwrap();
+}
