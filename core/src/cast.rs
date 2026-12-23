@@ -14,6 +14,7 @@ impl Game {
         let (sky, floor) = if night { (rgb(0x2a3148), rgb(0x343b52)) } else { (rgb(0xa9b3b4), rgb(0x8f998f)) };
         (g.env.zenith, g.env.horizon, g.env.abyss) = (sky, sky, sky); g.sky(); let c = floor; let r = tall * 1.1; if k != 11 { let v = |g: &Gfx, a: f32| g.project(v3(r * cos(a), -0.01, r * sin(a)), c); let o = g.project(v3(0., -0.01, 0.), c); for j in 0..24 { let (a, b) = (v(&g, j as f32 * TAU / 24.), v(&g, (j + 1) as f32 * TAU / 24.)); g.tri::<OPAQUE>(o, a, b, false); } shadow(&mut g, v3(0., 0.02, 0.), tall * 0.3, 0.8); }
         let m = M::trans(v3(0., 0., 0.)); let d = if near > 0. { near * near } else { 6. }; let z = v3(0., 0., 0.); let n = dark; self.tris = 0; let was = g.tris;
+        g.who();
         match k {
             0..=2 => { let mut p = self.pose(n); p.stage = k as u8 + 1; p.speed = 0.; p.walk = 0.; p.sleep = 0.; p.blink = 0.; p.squash = 0.; p.ride = 0.; p.air = 0.; p.swim = 0.; p.chew = 0.; p.flap = 0.; p.happy = 0.; p.look = 0.; p.crown = false; p.scarf = (k == 2) as u8; p.wing = rgb(0x7fc4c0); p.t = t; lumkin(&mut g, m, &p); }
             3 => steed(&mut g, m, 0., 0., false, true, t),
@@ -34,6 +35,6 @@ impl Game {
             26.. => { let mut p = self.pose(n); p.stage = k as u8 - 25; p.speed = 0.; p.walk = 0.; p.sleep = 0.; p.blink = 0.; p.squash = 0.; p.ride = 1.; p.air = 0.; p.swim = 0.; p.chew = 0.; p.flap = 0.; p.happy = 0.; p.look = 0.; p.crown = false; p.scarf = (k == 28) as u8; p.wing = rgb(0x7fc4c0); p.t = t; steed(&mut g, m, 1.2, wave, wave > 0., true, t); rider(&mut g, m, &p, 1.2, wave, wave) }
             _ => shard::glint(&mut g, m.scale(v3(1.12, 1.12, 1.12)), t, wave, d, 1., n),
         }
-        g.finish(); g.tris - was
+        g.who_end(); g.finish(); g.tris - was
     }
 }

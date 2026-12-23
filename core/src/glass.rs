@@ -158,6 +158,7 @@ static NEWT_HEAD: [[f32; 5]; 8] = [[0., 0.0, -0.2, 0.03, 0.03], [0., 0.0, -0.165
 /// Ollo: a slim old lake newt, green as a pond, who stands up straight on bent legs, his crest running down into a coral-tipped tail; with a hat of woven
 /// reeds, and an oar taller than himself.
 pub(super) fn ollo(s: &Game, g: &mut Gfx, p: V3, d: f32, night: f32) {
+    g.who();
     use super::thistle::{dab, frill, grin, gaze, limb, on, spine, toes}; use crate::sculpt;
     let t = s.t; let to = v3(s.pos.x - p.x, 0., s.pos.z - p.z); let near = smooth(8., 5., to.len()); let yaw = 1.45 + wrap_angle(atan2(to.x, to.z) - 1.45) * near; let step = s.tales.step[K];
     let glad = if step >= READY { abs(sin(t * 4.)) * 0.08 * near } else { 0. }; let breath = 0.02 * sin(t * 2.1); let m = M::trans(p + v3(0., glad, 0.)).ry(yaw);
@@ -195,6 +196,7 @@ pub(super) fn ollo(s: &Game, g: &mut Gfx, p: V3, d: f32, night: f32) {
     let o = m.at(v3(0.40, 0., 0.17)).rz(-0.04); let grip = v3(0.418, 0.50, 0.17); limb(g, &m, lod, [v3(0.085, 0.665, 0.04), v3(0.235, 0.535, 0.045), v3(0.375, 0.49, 0.155), grip + v3(0.035, 0.012, 0.015)], [0.06, 0.044, 0.032, 0.042], back, belly * 0.95);
     let wood = rgb(0x8a6a48); sculpt::skin(g, &o, sculpt::SOFT, 6, 3, lod, &[[0.0, 0., 0.01, 0.01], [0.01, 0., 0.021, 0.021], [1.02, 0., 0.021, 0.021], [1.10, 0., 0.05, 0.019], [1.20, 0., 0.088, 0.016], [1.40, 0., 0.082, 0.013], [1.50, 0., 0.01, 0.006]], &|i| if i > 3 { (wood * 1.18, wood * 1.18) } else { (wood, wood) });
     if step == NEW || step == READY { g.glow(p + v3(0., 1.75 + 0.08 * sin(t * 4.), 0.), 0.35, rgb(0xffd050)); }
+    g.who_end();
 }
 fn mark(s: &Game, g: &mut Gfx, at: &dyn Fn(f32, f32) -> (i32, i32), all: bool) {
     let (x, y) = at(OLLO.x, OLLO.z); let ink = rgb(0x241c40); if all { g.rect(x - 1, y - 1, 3, 3, ink); g.rect(x, y, 1, 1, rgb(0xf0b27c)); return; } if !(2..134).contains(&x) || !(4..132).contains(&y) { return; }

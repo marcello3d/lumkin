@@ -19,13 +19,20 @@ fn png(path: &str, fb: &[u16], sc: usize) {
     for (t, d) in [(b"IHDR", &hd), (b"IDAT", &z), (b"IEND", &vec![])] { o.extend((d.len() as u32).to_be_bytes()); let mut c = t.to_vec(); c.extend(d); o.extend(&c); o.extend(crc(&c).to_be_bytes()); }
     std::fs::write(path, o).unwrap();
 }
+/// The picture as the Playdate shows it.
+#[cfg(feature = "mono")] fn dots(path: &str, fb: &[u16], zb: &[u16]) {
+    let mut o = vec![0u8; 52 * 240]; for _ in 0..24 { lumkin_core::mono::picture(fb, zb, &mut o); }
+    let mut f = b"P4\n400 240\n".to_vec(); for r in o.chunks(52) { f.extend(r[..50].iter().map(|b| !b)); } std::fs::write(path, f).unwrap();
+}
 /// Runs a script: "key:seconds" steps, "shot:name" saves a picture, "say:word" types.
 fn script(g: &mut Game, dir: &str, s: &str) {
     let (mut fb, mut zb) = (vec![0u16; W * H], vec![0u16; W * H]);
     let mut worst = 0;
     for step in s.split_whitespace() {
         let (k, v) = step.split_once(':').unwrap_or((step, "0.1"));
-        if k == "shot" { g.render(&mut fb, &mut zb); println!("{v}: {} triangles", g.tris); png(&format!("{dir}/{v}.png"), &fb, if W > 240 { 1 } else { 3 }); continue; }
+        if k == "shot" { g.render(&mut fb, &mut zb); println!("{v}: {} triangles", g.tris); 
+            #[cfg(feature = "mono")] { dots(&format!("{dir}/{v}.pbm"), &fb, &zb); continue; }
+            #[cfg(not(feature = "mono"))] { png(&format!("{dir}/{v}.png"), &fb, if W > 240 { 1 } else { 3 }); continue; } }
         if k == "say" { for c in v.bytes() { g.update(0.033, &Input { ch: if c == b'!' { 13 } else { c }, ..Default::default() }); g.update(0.033, &Input::default()); } continue; }
         if k == "play" { for c in v.bytes() { let n = b"asdfg".iter().position(|x| *x == c).unwrap(); for _ in 0..5 { g.update(0.033, &Input { notes: 1 << n, ..Default::default() }); } for _ in 0..3 { g.update(0.033, &Input::default()); } } continue; }
         if k == "set" { let q: Vec<f32> = v.split(',').map(|x| x.parse().unwrap()).collect(); g.setup(q[0] as u8, q[1] as u8, q[2] as u8, q[3], q[4], q[5]); continue; }
@@ -82,7 +89,7 @@ fn main() {
         for (k, (name, _)) in lumkin_core::game::cast::CAST.iter().enumerate() {
             if only.as_ref().map_or(false, |o| !o.contains(&k)) { continue; } let mut n = 0;
             for (i, (turn, near, wave, night)) in [(0., 0., 0., false), (0.7, 0., 0., false), (1.571, 0., 0., false), (2.7, 0., 0., false), (-0.5, 0., 1., false), (0.45, if k == 11 { 18. } else { 4.6 }, 0., false), (0.45, 0., 0., true)].iter().enumerate() {
-                let q = g.portrait(&mut fb, &mut zb, k, *turn, *near, 1.3, *wave, *night); if i == 5 { n = q; } png(&format!("{}/{k:02}-{i}.png", a[2]), &fb, 1);
+                let q = g.portrait(&mut fb, &mut zb, k, *turn, *near, 1.3, *wave, *night); if i == 5 { n = q; } #[cfg(feature = "mono")] dots(&format!("{}/{k:02}-{i}.pbm", a[2]), &fb, &zb); #[cfg(not(feature = "mono"))] png(&format!("{}/{k:02}-{i}.png", a[2]), &fb, 1);
             }
             println!("{k:2} {name:<18} {n} triangles at play distance");
         }

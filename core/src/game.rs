@@ -43,7 +43,8 @@ pub struct Input { pub x: f32, pub y: f32, pub jump: bool, pub action: bool, pub
 pub const SONGS: [[u8; 6]; 5] = [[0, 2, 3, 4, 3, 1], [2, 3, 2, 1, 0, 1], [4, 3, 1, 2, 0, 0], [0, 3, 1, 4, 2, 4], [0, 4, 0, 3, 0, 1]];
 const SONG_NAMES: [&str; 5] = ["Season Round", "Bloom Jig", "Lantern Lull", "Feather Air", "Whale Call"];
 const SONG_HELP: [&str; 5] = ["turns the season", "wakes the flowers", "dawn or dusk", "makes you light", "calls a friend"];
-const KEYS: &[u8; 5] = b"ASDFG";
+/// The note keys. On the Playdate: B held, with down, left, up, right or A.
+const KEYS: &[u8; 5] = if crate::gfx::MONO { b"\x01\x02\x03\x04A" } else { b"ASDFG" };
 /// Height of each note on the staff, in half-spaces above the bottom line.
 const STEP: [i32; 5] = [2, 3, 4, 6, 7];
 const NOTE_COL: [V3; 8] = [rgb(0xff7a7a), rgb(0xffa860), rgb(0xffe066), rgb(0x8fe07a), rgb(0x66dccb), rgb(0x74b4ff), rgb(0xa896ff), rgb(0xff96d6)];
@@ -692,9 +693,10 @@ impl Game {
         let here = |g: &Gfx, x: f32, z: f32, far: f32| { let (dx, dz) = (x - g.eye.x, z - g.eye.z); dx * dx + dz * dz < far * far };
         if here(&g, self.steed.x, self.steed.z, 60.) && g.sees(self.steed + v3(0., 1., 0.), 1.9) {
         if let (Some(y), false) = (self.world.ground(self.steed.x, self.steed.z), self.scene == Scene::Title) { if self.steed.y > y - 0.3 { shadow(&mut g, v3(self.steed.x, y + 0.05, self.steed.z), 0.8, 0.9); } }
-        let air = self.mount && !self.grounded;
-        steed(&mut g, M::trans(self.steed).ry(self.steed_yaw), self.steed_walk, self.steed_speed, air, self.mount, self.t);
+        let air = self.mount && !self.grounded; g.who();
+        steed(&mut g, M::trans(self.steed).ry(self.steed_yaw), self.steed_walk, self.steed_speed, air, self.mount, self.t); g.who_end();
         }
+        g.who();
         if here(&g, KEEPER.x, KEEPER.z, 45.) { let kp = v3(KEEPER.x, self.world.floor(KEEPER.x, KEEPER.z), KEEPER.z); let to = self.pos - kp; let close = to.dot(to) < 30.;
         if g.sees(kp + v3(0., 0.7, 0.), 1.2) { keeper(&mut g, M::trans(kp).ry(if close { atan2(to.x, to.z) } else { 0.5 }), self.t, if close { 1. } else { 0. }, night); }
         if self.scene == Scene::Play && (self.hunting && self.done || self.quest < 6 && self.qs == 1 && QUESTS[self.quest as usize].1 == Want::Meet(3)) { g.glow(kp + v3(0., 1.95 + 0.08 * sin(self.t * 4.), 0.), 0.35, rgb(0xffd050)); } }
@@ -705,6 +707,7 @@ impl Game {
             // A star over anyone who has a mission or is waiting for you.
             if self.scene == Scene::Play && self.quest < 6 { let (from, want, ..) = QUESTS[self.quest as usize]; if (self.qs == 0 || self.qs == 2) && from == k as u8 || self.qs == 1 && want == Want::Meet(k as u8) { g.glow(p + v3(0., 1.95 + 0.08 * sin(self.t * 4.), 0.), 0.35, rgb(0xffd050)); } }
         }
+        g.who_end();
         for k in 0..3 { if !here(&g, HOUSES[k].at.x, HOUSES[k].at.z, 62.) || !g.sees(HOUSES[k].at + v3(0., 1.6, 0.), 3.4) { continue; } homes::house(&mut g, k, self.world.floor(HOUSES[k].at.x, HOUSES[k].at.z), self.t, night); }
         for k in 0..CHESTS.len() { let c = self.chest_at(k); let d = c - g.eye; if d.x * d.x + d.z * d.z < 500. && g.sees(v3(c.x, 0.8, c.z), 2.2) { chest(&mut g, M::trans(v3(c.x, self.world.floor(c.x, c.z) + self.chest_hop(k), c.z)).ry(atan2(-c.x, -c.z)), k < self.quest as usize, COINS[k].2, self.t); } }
         if self.scene == Scene::Play {
@@ -721,9 +724,12 @@ impl Game {
             if out { g.speck(q, 1.6 * SF, rgb(0xfff4c8)); g.glow(q, 0.42, rgb(0xffb040) * (0.5 + 0.25 * sin(self.t * 7. + k as f32))); } else { g.dot(q, 1, rgb(0xffe0a0)); }
         } }
         for k in 0..12 { if self.bell[k] >= 1. && self.scene != Scene::Title { let (x, z) = BELLS[k]; if !here(&g, x, z, 34.) { continue; } bell(&mut g, v3(x, self.world.floor(x, z) + 0.6 + 0.07 * sin(self.t * 2.5 + k as f32), z), self.t + k as f32); } }
+        g.who();
         if self.scene != Scene::Title { self.draw_fun(&mut g); }
+        g.who_end();
         for q in PLACES { if q.near(g.eye, q.see - q.r) { (q.draw)(self, &mut g, night); } }
         self.draw_keeps(&mut g);
+        g.who();
         if self.whale_t > 0. { let m = self.whale_at(); whale(&mut g, m, self.t); }
         if self.scene == Scene::Egg { shadow(&mut g, self.pos + v3(0., 0.04, 0.), 0.6, 1.); egg(&mut g, self.pos, self.warm, self.t); }
         else if self.scene != Scene::Title || self.resume {
@@ -731,6 +737,7 @@ impl Game {
             let pose = self.pose(night);
             if self.mount { let puff = smooth(0., 0.35, self.path.mane); let (w, v) = (self.walk, self.speed); rider(&mut g, M::trans(self.pos).ry(self.yaw), &pose, w, v, puff); } else { lumkin(&mut g, M::trans(self.pos).ry(self.yaw), &pose); }
         }
+        g.who_end();
         if late { self.world.pools(&mut g, self.t, &self.fun.rings); }
         lap(4);
         for q in self.parts.iter().filter(|q| q.life > 0.) { let n = if (q.p - g.eye).dot(g.fw) < 6. { 2 } else { 1 }; g.dot(q.p, n + (q.life > 0.9) as i32, q.c); }
@@ -759,7 +766,7 @@ impl Game {
         if self.quest < 6 { let (from, want, ..) = QUESTS[self.quest as usize]; for (r, k) in [(1u8, 0u8), (2, 2)] { if self.room == r && ((self.qs == 0 || self.qs == 2) && from == k || self.qs == 1 && want == Want::Meet(k)) { g.glow(self.folk_at(k) + v3(0., 1.95 + 0.08 * sin(self.t * 4.), 0.), 0.35, rgb(0xffd050)); } } }
         if self.week() == 1 && self.gift == 2 { pal(g, M::trans(self.pal).ry(self.yaw), self.t); }
         shadow(g, v3(self.pos.x, homes::floor_at(self.room, self.pos) + 0.04, self.pos.z), 0.5 * stage_scale(self.stage), recip(1. + self.pos.y));
-        lumkin(g, M::trans(self.pos).ry(self.yaw), &self.pose(0.));
+        g.who(); lumkin(g, M::trans(self.pos).ry(self.yaw), &self.pose(0.)); g.who_end();
         for q in self.parts.iter().filter(|q| q.life > 0.) { g.dot(q.p, 2, q.c); }
         self.hud(g, self.near()); self.fps_mark(g); g.fade(self.fade, rgb(0x0c0a20));
     }
@@ -788,7 +795,7 @@ impl Game {
                     g.rect(x + 9, 5, 18, 5, rgb(0x241c40)); g.rect(x + 10, 6, (16. * *v) as i32 + 1, 3, *c);
                 }
                 if self.seeds > 0 { let b = [b'0' + self.seeds.count_ones() as u8, b'/', b'7']; g.dot2d(209, 5, gold); g.text(core::str::from_utf8(&b).unwrap_or(""), 218, 4, 1, gold); }
-                if self.bells > 0 { let n = self.bells; let b = [if n > 9 { b'0' + n / 10 } else { b' ' }, b'0' + n % 10]; g.rect(107, 5, 4, 2, gold); g.rect(106, 7, 6, 3, gold); g.rect(105, 10, 8, 1, gold); g.rect(108, 11, 2, 1, gold); g.text(core::str::from_utf8(&b).unwrap_or(""), 115, 4, 1, gold); }
+                if self.bells > 0 { let n = self.bells; let b = [if n > 9 { b'0' + n / 10 } else { b' ' }, b'0' + n % 10]; if crate::gfx::MONO { let k = rgb(0); g.rect(106, 4, 6, 3, k); g.rect(105, 6, 8, 3, k); g.rect(104, 9, 10, 4, k); } g.rect(107, 5, 4, 2, gold); g.rect(106, 7, 6, 3, gold); g.rect(105, 10, 8, 1, gold); g.rect(108, 11, 2, 1, gold); g.text(core::str::from_utf8(&b).unwrap_or(""), 115, 4, 1, gold); }
                 if self.page == 2 { self.songbook(g); return; } if self.page == 3 { self.shelf(g); return; } if self.page == 4 { self.missions(g); return; } if self.page == 6 { self.tale_page(g); return; } if self.act == Act::Shop { self.shop(g); self.message(g); return; }
                 if let Act::Learn(s) = self.act { self.lesson(g, &SONGS[s as usize], self.act_t < 3.4, (self.act_t - 0.4) / 0.5, SONG_COL[s as usize]); return; }
                 if self.act == Act::Duel { self.message(g); let n = self.duel_len(); self.lesson(g, &self.fun.duel[..n], self.act_t < self.duel_turn(), (self.act_t - 1.6) / 0.55, rgb(0xc0a8ff)); return; }
@@ -866,7 +873,7 @@ impl Game {
         // You are here.
         let (px, py) = (clamp(cx + (me.x - mx) * sc, 6., 134.), clamp(cy - (me.z - mz) * sc, 6., 129.)); let (f, h) = (sin(self.yaw), cos(self.yaw));
         for (k, c) in [(1.45, ink), (1.0, rgb(0xffffff))] {
-            let v = |a: f32, b: f32| Sv { x: (px + (f * a + h * b) * k * if all { 0.75 } else { 1. }) * SF, y: (py - (h * a - f * b) * k * if all { 0.75 } else { 1. }) * SF, w: 65000., c, u: 0, v: 0 };
+            let v = |a: f32, b: f32| Sv { x: (px + (f * a + h * b) * k * if all { 0.75 } else { 1. }) * SF, y: (py - (h * a - f * b) * k * if all { 0.75 } else { 1. }) * SF + crate::gfx::TOP, w: 65000., c, u: 0, v: 0 };
             g.tri::<OPAQUE>(v(6., 0.), v(-4., 4.), v(-4., -4.), false);
         }
         g.panel(141, 4, 96, 127); { let (s, c) = match region_at(me.x, me.z) { Some(k) => (REGIONS[k].name, rgb(REGIONS[k].ink)), None => ("The meadows", gold) }; g.text(s, 189 - s.len() as i32 * 3, 9, 1, c); }
@@ -964,6 +971,8 @@ fn score_note(g: &mut Gfx, x: i32, y: i32, gap: i32, n: usize, b: f32) {
 }
 fn icon(g: &mut Gfx, x: i32, y: i32, k: usize, c: V3) {
     const I: [[u8; 7]; 3] = [[0x08, 0x36, 0x7f, 0x7f, 0x3e, 0x3e, 0x1c], [0x36, 0x7f, 0x7f, 0x7f, 0x3e, 0x1c, 0x08], [0x1c, 0x0e, 0x07, 0x07, 0x47, 0x7e, 0x3c]];
+    #[cfg(feature = "mono")] { let _ = (g, c); return crate::mono::icon(x, y, &I[k]); }
+    #[cfg(not(feature = "mono"))]
     for (pass, d) in [(0, 1), (1, 0)] { for (j, r) in I[k].iter().enumerate() { for i in 0..7 { if r >> i & 1 == 1 { g.rect(x + i + d, y + j as i32 + d, 1, 1, if pass == 0 { rgb(0x181230) } else { c }); } } } }
 }
-impl<'a> Gfx<'a> { fn dot2d(&mut self, x: i32, y: i32, c: V3) { self.rect(x + 2, y, 2, 6, c); self.rect(x, y + 2, 6, 2, c); self.rect(x + 1, y + 1, 4, 4, c); } }
+impl<'a> Gfx<'a> { fn dot2d(&mut self, x: i32, y: i32, c: V3) { if crate::gfx::MONO { let k = rgb(0); self.rect(x + 1, y - 1, 4, 8, k); self.rect(x - 1, y + 1, 8, 4, k); self.rect(x, y, 6, 6, k); } self.rect(x + 2, y, 2, 6, c); self.rect(x, y + 2, 6, 2, c); self.rect(x + 1, y + 1, 4, 4, c); } }

@@ -177,6 +177,7 @@ static SHAWL: [[f32; 5]; 7] = [[0.185, 0.13, 1.35, 0.11, 0.11], [0.175, 0.155, 1
 fn bent(m: &M, r: &[f32; 5], top: V3, low: V3) -> Ring { let [y, z, a, rx, ry] = *r; let (s, c) = (sin(a), cos(a)); Ring { c: m.pt(v3(0., y, z)), x: m.x * rx, y: m.y * (s * ry) - m.z * (c * ry), top, low } }
 /// Oona Slow: a very old tortoise. Her worn shell flattens into a sundial, she wears a blue-green shawl, and dune grass grew on her while she waited.
 pub(super) fn oona(g: &mut Gfx, m: M, t: f32, d: f32, turn: f32, lift: f32, hand: f32, awake: bool, night: f32) {
+    g.who();
     let (skin, dark, stone, pale, shawl) = (rgb(0x7e8762), rgb(0x5c6549), rgb(0x947857), rgb(0xa2906f), rgb(0x3a6a74)); let b = 0.012 * sin(t * 1.4);
     if d > 25. { cone(g, &m.at(UP * 0.1), 0.45, 0.6, 0.4, 5, stone, 0.); ell(g, &m.at(v3(0., 0.68, 0.8)), v3(0.16, 0.14, 0.2), skin, 4, 3, 0.); return; }
     let (_, near) = crate::sculpt::detail(g, &m); oona_legs(g, &m, near, skin, dark);
@@ -191,6 +192,7 @@ pub(super) fn oona(g: &mut Gfx, m: M, t: f32, d: f32, turn: f32, lift: f32, hand
     // Dune grass and a small flower on the rim.
     if d < 14. { let r = s.at(v3(-0.47, 0.15, -0.33)); for i in 0..3 { let k = i as f32 - 1.; let w = 0.03 * sin(t * 1.7 + i as f32); let o = r.at(v3(0.06 * k, 0., -0.06 * k)); crate::sculpt::leaf(g, o.t, o.pt(v3(-0.1 + 0.08 * k + w, 0.27 - 0.04 * abs(k), -0.06 - 0.06 * k)), g.rt, 0.02, m.x * -0.02, rgb(0x7e8448), rgb(0x6c7240)); } ell(g, &r.at(v3(-0.24 + 0.03 * sin(t * 1.7), 0.235, 0.06)), v3(0.045, 0.035, 0.045), rgb(0xb06a58), if near == 0 { 6 } else { 4 }, 3, 0.1); }
     let n = m.at(v3(0., 0., 0.42)).ry(0.35 * turn); let h = M { t: n.pt(v3(0., 0.59, 0.33)), ..m }.ry(turn + 0.05 * sin(t * 0.8)).rx(-0.7 * lift + 0.04 * sin(t * 1.1)).at(v3(0., 0.09 + b, 0.03)); oona_head(g, &n, &h, near, skin, shawl, t);
+    g.who_end();
 }
 /// The dome: ten great plates, dark in the seams and pale where they are worn, over a rim of small ones that arches above the neck.
 #[inline(never)]

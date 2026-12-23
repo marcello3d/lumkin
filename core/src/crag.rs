@@ -171,6 +171,7 @@ static SKULL: [[f32; 4]; 8] = [[-0.205, -0.01, 0.02, 0.02], [-0.165, -0.01, 0.15
 static HOOPS: [[f32; 4]; 4] = [[0.23, 0.342, 0.312, 0.40], [0.36, 0.366, 0.342, 0.27], [0.505, 0.325, 0.307, 0.30], [0.665, 0.252, 0.24, 0.80]];
 /// Wick: a stout old marmot, grey round the nose, in a waistcoat of a dozen different patches. One paw minds the cord of the streamer.
 pub(super) fn wick(g: &mut Gfx, m: M, t: f32, hello: f32, d: f32) {
+    g.who();
     let coat = rgb(0x8a6a4d); let breath = 0.006 * sin(t * 2.1); let m = m.rz(0.02 * sin(t * 1.1)).rx(0.03);
     if d > 25. { ell(g, &m.at(v3(0., 0.36, 0.)), v3(0.36, 0.38, 0.33), PATCH[0], 5, 3, 0.); ell(g, &m.at(v3(0., 0.82, 0.05)), v3(0.25, 0.21, 0.24), coat, 5, 3, 0.); return; }
     let (_, near) = crate::sculpt::detail(g, &m);
@@ -181,6 +182,7 @@ pub(super) fn wick(g: &mut Gfx, m: M, t: f32, hello: f32, d: f32) {
     wick_arm(g, &m, near, coat, [v3(-0.215, 0.625, 0.03), v3(-0.365, 0.46, 0.06).lerp(v3(-0.36, 0.585, 0.06), w), v3(-0.27, 0.40, 0.29).lerp(v3(-0.49 - sway, 0.76, 0.14), w)]);
     if near < 2 { let r = m.at(v3(0.462, 0.375, 0.045)); let n = if near == 0 { 8 } else { 4 }; cone(g, &r, 0.034, 0.034, 0.13, n, rgb(0xa8986e), 0.); if near == 0 { for y in [-0.005f32, 0.118] { cone(g, &r.at(UP * y), 0.052, 0.052, 0.018, n, rgb(0x74573e), 0.); } } }
     let h = m.at(v3(0., 0.855 + breath, 0.055)).rx(0.06 - 0.12 * hello * (0.5 + 0.5 * sin(t * 0.9))).ry(0.06 * sin(t * 0.6)); wick_head(g, &h, near, coat, t, hello);
+    g.who_end();
 }
 const PATCH: [V3; 5] = [rgb(0x80493d), rgb(0x52646c), rgb(0x9a7f56), rgb(0x636c50), rgb(0x6a5260)];
 /// Haunches, belly, feet and the bushy tail.

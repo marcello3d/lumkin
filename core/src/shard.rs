@@ -265,6 +265,7 @@ static SNAIL: [[f32; 5]; 13] = [[0.02, -0.72, 1.5, 0.01, 0.01], [0.042, -0.56, 1
 const NAPE: usize = 6;
 /// Glint: a soft apricot snail with bright eyes at the ends of slender feelers, under three lumps of cut glass that curl to a tip.
 pub(super) fn glint(g: &mut Gfx, m: M, t: f32, hello: f32, d: f32, warm: f32, night: f32) {
+    g.who();
     let b = 0.008 * sin(t * 2.); let warm = warm * (0.75 + 0.35 * night + 0.15 * sin(t * 3.1));
     let shell = m.at(v3(0., 0.2, -0.2)).rx(-0.18 + 0.03 * sin(t * 1.3));
     if d > 25. { ell(g, &m.at(v3(0., 0.2, 0.1)), v3(0.24, 0.2, 0.5), rgb(0xc08a62), 5, 3, 0.); ell(g, &shell.at(UP * 0.36), v3(0.4, 0.42, 0.4), rgb(0xc4dcec), 5, 3, 0.2 * warm); return; }
@@ -272,6 +273,7 @@ pub(super) fn glint(g: &mut Gfx, m: M, t: f32, hello: f32, d: f32, warm: f32, ni
     g.glow(shell.pt(UP * 0.4), 0.85, rgb(0xffd080) * ((0.1 + 0.26 * night) * warm));
     // The neck nods along.
     let h = m.at(v3(0., 0.30 + b, 0.42)).rz(0.06 * sin(t * 1.7) * (1. + hello)); snail(g, &m, &h, t, hello);
+    g.who_end();
 }
 #[inline(never)]
 fn snail(g: &mut Gfx, m: &M, h: &M, t: f32, hello: f32) {

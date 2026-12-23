@@ -110,6 +110,8 @@ fn sample_far(h: &[u8; F * F], u: i32, v: i32) -> u32 {
     // Safety: callers keep u and v below TOP, so all four samples are inside the map.
     blend(unsafe { let p = h.as_ptr(); [*p.add(k) as u32, *p.add(k + 1) as u32, *p.add(k + F) as u32, *p.add(k + F + 1) as u32] }, u, v) * 5 >> 9
 }
+/// The next column to paint. The Playdate has one core, and its outside memory refuses locked steps: they would retry for ever.
+#[inline(always)] fn take(n: &AtomicU32) -> u32 { if cfg!(target_arch = "arm") { let v = n.load(Relaxed); n.store(v + 1, Relaxed); v } else { n.fetch_add(1, Relaxed) } }
 
 /// `look` is brightness kept out of 32, with the texture's level of detail above it. `far` runs from 0, only the window, to 32, only the coarse map.
 /// `best` is the highest row that land at this distance could reach, and `rest` the highest from here on.
@@ -195,7 +197,7 @@ impl View {
         let mut pats = [[(0u32, 0u32, 0u32); 4]; 4];
         for (h, p) in pats.iter_mut().enumerate() { for (r, q) in p.iter_mut().enumerate() { let n = JIT[r][h] as i32; let c = h * 2 & 3; let (a, b) = (JIT[r][c] as u32, JIT[r][c + 1] as u32); const D: u32 = 2 << 21 | 2 << 11 | 2; *q = (((n ^ 5) as u32) << 21 | (n as u32) << 5, a * D, b * D); } }
         loop {
-            let x = self.next.fetch_add(1, Relaxed) as usize * 2; if x >= W { return; }
+            let x = take(&self.next) as usize * 2; if x >= W { return; }
             let s = x as f32 + 1.0 - W as f32 * 0.5;
             // Cells per metre along this column, less 4 bits so products stay in range.
             let (dx, dz) = (((self.fw.0 + self.rt.0 * s) * 0.0625) as i32, ((self.fw.1 + self.rt.1 * s) * 0.0625) as i32);

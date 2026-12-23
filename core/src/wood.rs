@@ -148,6 +148,7 @@ fn draw(s: &Game, g: &mut Gfx, night: f32) {
 /// A Nib: a seed-sprite no higher than a knee, green behind, with a pale face like the inside of a nut.
 #[inline(never)]
 pub(super) fn puff(g: &mut Gfx, m: M, k: usize, t: f32, d: f32) {
+    g.who();
     use crate::sculpt::*; use crate::spirits::{restore, shine};
     // The Nibs from the feet up: height, shift forward, half-width, half-depth. Titter is a plump pip that leans back to laugh, Glim a slim seed, Tuft a squat nut.
     static PIPS: [[[f32; 4]; 8]; 3] = [
@@ -197,10 +198,12 @@ pub(super) fn puff(g: &mut Gfx, m: M, k: usize, t: f32, d: f32) {
             tube(g, &q, SOFT, 4, 2, near, &[v3(0., 0.08, 0.), v3(0.01, 0.13, -0.02), v3(0.045, 0.175, -0.04)], &[0.014, 0.011, 0.008], 1., &|_| rgb(0x7a4a2c)); }
     }
     restore(g, old);
+    g.who_end();
 }
 /// Nana Burr: a very old burr-spirit, bent under a shawl of moss, who looks at the world over a pair of round spectacles.
 #[inline(never)]
 pub(super) fn nana(g: &mut Gfx, m: M, t: f32, hello: f32, d: f32) {
+    g.who();
     use crate::sculpt::*;
     /// Small round spectacles, two rings of wire low on the nose, a bridge between them and the wires to the ears.
     #[inline(never)]
@@ -241,6 +244,7 @@ pub(super) fn nana(g: &mut Gfx, m: M, t: f32, hello: f32, d: f32) {
     if near < 3 { tube(g, &h, SOFT, 6, 3, near, &[v3(0., 0.02, 0.158), v3(0., -0.02, 0.182), v3(0., -0.048, 0.197), v3(0., -0.07, 0.165)], &[0.005, 0.018, 0.03, 0.006], 0.9, &|_| rgb(0xa8785a)); }
     stroke(g, &h, &[v3(-0.062, -0.082, 0.163), v3(-0.03, -0.1, 0.176), v3(0.03, -0.1, 0.176), v3(0.062, -0.082, 0.163)], 0.007, v3(0., 0., 1.), rgb(0x54382a));
     if near == 0 { for s in [-1.0f32, 1.] { for v in [0.014f32, -0.008] { stroke(g, &h, &[v3(0.126 * s, 0.008 + v * 0.5, 0.137), v3(0.137 * s, 0.002 + v, 0.128), v3(0.15 * s, -0.008 + v * 1.5, 0.113)], 0.004, v3(0.7 * s, 0., 1.), face * 0.72); } } }
+    g.who_end();
 }
 // ---- the test ----
 /// Goes where the arrow points, then up to whoever hides there, as a child would. True once that Nib hops along.

@@ -147,14 +147,14 @@ pub fn room(g: &mut Gfx, room: u8, t: f32, night: f32, sky: V3, curios: u8, coin
             for (i, s) in [2, 3, 4, 6, 7].iter().enumerate() { bright(g, &m, 1.0 - 0.5 * i as f32, 1.45 + 0.08 * *s as f32, -2.50, 0.13, 0.11, [rgb(0xe89090), rgb(0xe8b480), rgb(0xe8d888), rgb(0xa8d898), rgb(0x90d0c8)][i]); }
             window(g, 2.9);
             for x in [-2.3f32, 2.3] { block(g, &m, x, 0.62, 0.2, (0.55, 0.32), 0.07, wood * 1.1); for q in [-0.45f32, 0.45] { block(g, &m, x + q, 0., 0.2, (0.05, 0.26), 0.62, dark); } bright(g, &m, x - 0.14, 0.7, 0.12, 0.28, 0.02, rgb(0xd8d0b8)); }
-            for (i, x) in [-2.3f32, 2.3].iter().enumerate() { person(g, M::trans(v3(*x, 0., 0.95)).ry(PI + 0.15 * sin(t * 0.7 + i as f32)).scale(v3(0.62, 0.62, 0.62)), t + i as f32 * 2., 0., [rgb(0x8a5a4a), rgb(0x4a6a8a)][i], [rgb(0x2c221e), rgb(0xa8743c)][i], [rgb(0xb88460), rgb(0x7a5238)][i], 3 + i as u8); }
+            for (i, x) in [-2.3f32, 2.3].iter().enumerate() { g.who(); person(g, M::trans(v3(*x, 0., 0.95)).ry(PI + 0.15 * sin(t * 0.7 + i as f32)).scale(v3(0.62, 0.62, 0.62)), t + i as f32 * 2., 0., [rgb(0x8a5a4a), rgb(0x4a6a8a)][i], [rgb(0x2c221e), rgb(0xa8743c)][i], [rgb(0xb88460), rgb(0x7a5238)][i], 3 + i as u8); g.who_end(); }
             case(g, &m, -3.7, |g, m, x, y, i| { let h = 0.26 + 0.03 * (i * 7 % 4) as f32; block(g, m, x, y, -2.3, (0.055, 0.12), h, [rgb(0x8a3c34), rgb(0x3c5a7a), rgb(0x5a7a48), rgb(0xa8843c), rgb(0x6a4a7a)][i % 5]); });
             block(g, &m, 3.5, 0., -1.7, (0.24, 0.24), 0.7, dark); ell(g, &m.at(v3(3.5, 0.98, -1.7)).rz(0.4).ry(t * 0.3), v3(0.27, 0.27, 0.27), rgb(0x4a7a9a), 9, 6, 0.0); ell(g, &m.at(v3(3.5, 0.98, -1.7)).rz(0.4).ry(t * 0.3).at(v3(0.1, 0.05, 0.12)), v3(0.15, 0.16, 0.14), rgb(0x6a8a4a), 6, 4, 0.0);
-            person(g, turn(FERN), t, 0., rgb(0x5a8a6a), rgb(0x3a2a24), rgb(0x9a6a48), 0);
+            g.who(); person(g, turn(FERN), t, 0., rgb(0x5a8a6a), rgb(0x3a2a24), rgb(0x9a6a48), 0); g.who_end();
         }
         2 => {
             // Grocery: a long counter, shelves of jars, sacks and barrels.
-            window(g, -1.2); person(g, turn(PIP), t, 0., rgb(0xb06a3c), rgb(0x7a3a20), rgb(0xb88058), 2);
+            window(g, -1.2); g.who(); person(g, turn(PIP), t, 0., rgb(0xb06a3c), rgb(0x7a3a20), rgb(0xb88058), 2); g.who_end();
             block(g, &m, 2.3, 0., -0.9, (2.05, 0.36), 0.78, wood * 0.9); block(g, &m, 2.3, 0.78, -0.9, (2.12, 0.42), 0.07, wood * 1.2);
             for (i, f) in FOODS.iter().enumerate() { for j in 0..2 { ell(g, &m.at(v3(0.65 + i as f32 * 0.78 + 0.2 * j as f32, 0.94, -0.85 - 0.14 * j as f32)), v3(0.13, 0.11, 0.12), f.2, 6, 4, 0.0); } }
             for y in [1.35f32, 1.95] { block(g, &m, 2.3, y, -2.4, (1.9, 0.17), 0.05, dark); for i in 0..9 { let c = FOODS[(i * 3 + (y * 2.) as usize) % 5].2; cone(g, &m.at(v3(0.65 + i as f32 * 0.41, y + 0.05, -2.38)), 0.11, 0.1, 0.24, 6, c.lerp(rgb(0x6a6058), 0.35), 0.0); } }

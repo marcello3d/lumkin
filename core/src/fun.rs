@@ -307,7 +307,9 @@ impl Game {
         // The arrow: up means straight ahead.
         if let (Some(to), true) = (self.guide().0, self.act == Act::Free && self.scene_t > 6. && self.lit_t <= 6.) { let d = to - self.pos; if d.x * d.x + d.z * d.z > 6. {
             let a = atan2(d.x, d.z) - self.cam_yaw; let (s, c) = (sin(a), cos(a)); let near = d.x * d.x + d.z * d.z < 49.; let col = if near { rgb(0x9fe07a) } else { gold };
-            for (k, c3) in [(1.5, ink), (1.0, col)] { let v = |x: f32, y: f32| Sv { x: (13. + (x * c + y * s) * k) * SF, y: (46. - (y * c - x * s) * k) * SF, w: 65000., c: c3, u: 0, v: 0 }; g.tri::<OPAQUE>(v(0., 7.), v(4.5, -5.), v(0., -2.5), false); g.tri::<OPAQUE>(v(0., 7.), v(0., -2.5), v(-4.5, -5.), false); }
+            #[cfg(feature = "mono")] { let _ = col; let v = |x: f32, y: f32| (22. + (x * c + y * s) * 1.9, 86. - (y * c - x * s) * 1.9); crate::mono::arrow([v(0., 7.), v(4.5, -5.), v(0., -2.5), v(-4.5, -5.)]); }
+            #[cfg(not(feature = "mono"))]
+            for (k, c3) in [(1.5, ink), (1.0, col)] { let v = |x: f32, y: f32| Sv { x: (13. + (x * c + y * s) * k) * SF, y: (46. - (y * c - x * s) * k) * SF, w: if k > 1.2 { 64000. } else { 65000. }, c: c3, u: 0, v: 0 }; g.tri::<OPAQUE>(v(0., 7.), v(4.5, -5.), v(0., -2.5), false); g.tri::<OPAQUE>(v(0., 7.), v(0., -2.5), v(-4.5, -5.), false); }
         } }
     }
     pub(super) fn told(&self) -> Option<&'static str> { if self.fun.told_t > 0. && self.fun.run == 0 && self.act == Act::Free { Some(self.fun.told) } else { None } }

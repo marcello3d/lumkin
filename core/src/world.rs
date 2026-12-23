@@ -254,7 +254,7 @@ impl World {
     }
     /// The land from above, north up, `sc` pixels to the metre, with the point `mx, mz` at `cx, cy`. Stays inside the left `most` pixels.
     pub fn map(&mut self, g: &mut Gfx, cx: f32, cy: f32, sc: f32, mx: f32, mz: f32, most: i32) {
-        let (cx, cy, sc) = (cx * SF, cy * SF, sc * SF); let isc = recip(sc); let most = most * S as i32; let near = sc > 1.6 * SF; let fb = g.px();
+        let (cx, cy, sc) = (cx * SF, cy * SF + crate::gfx::TOP, sc * SF); let isc = recip(sc); let most = most * S as i32; let near = sc > 1.6 * SF; let fb = g.px();
         for py in 0..H as i32 { for px in 0..most {
             let (x, z) = ((px as f32 + 0.5 - cx) * isc + mx, (cy - py as f32 - 0.5) * isc + mz); let cell = |v: f32| floor(v * (1.0 / CELL) + (N / 2) as f32 + 0.5) as i32;
             let (i, j) = (cell(x), cell(z)); let w = land::word(i, j); if w.high() == 0 { continue; }

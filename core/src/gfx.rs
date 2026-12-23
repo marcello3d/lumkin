@@ -4,9 +4,12 @@ use core::{cell::UnsafeCell, marker::PhantomData, sync::atomic::{AtomicU32, Orde
 /// Pixels per Cardputer pixel. Text, panels and icons are laid out for 240 by 135 and scaled up by this.
 pub const S: usize = if cfg!(feature = "sharp") { match option_env!("LUMKIN_SCALE") { Some(s) => (s.as_bytes()[0] - b'0') as usize, None => 2 } } else { 1 };
 /// The same, for sizes in pixels.
-pub const SF: f32 = S as f32;
-pub const W: usize = 240 * S;
-pub const H: usize = 135 * S;
+pub const SF: f32 = if MONO { 200. / 240. } else { S as f32 };
+pub const MONO: bool = cfg!(feature = "mono");
+pub const W: usize = if MONO { 200 } else { 240 * S };
+pub const H: usize = if MONO { 120 } else { 135 * S };
+/// How far down the picture the layout's first line sits.
+pub const TOP: f32 = if MONO { 4. } else { 0. };
 pub const NEAR: f32 = 0.35;
 /// What a frame costs, counted only for the simulator's `tour`. On the Cardputer these calls are nothing at all.
 pub mod count {
@@ -368,6 +371,7 @@ impl Target {
 impl<'a> Gfx<'a> {
     pub fn new(fb: &'a mut [u16], zb: &'a mut [u16], env: Env, q: Option<&'a Queue>) -> Self {
         assert!(fb.len() >= W * H && zb.len() >= W * H);
+        #[cfg(feature = "mono")] crate::mono::clear();
         let fog_k = 1.0 / (env.fog1 - env.fog0);
         let t = Target { fb: fb.as_mut_ptr(), zb: zb.as_mut_ptr() };
         if let Some(q) = q { q.finish(); unsafe { *q.target.get() = t; } q.own.store(0, Relaxed); q.wait.store(0, Relaxed); q.split.store(H as u32 / 2, Relaxed); }
@@ -386,6 +390,13 @@ impl<'a> Gfx<'a> {
     /// A tree, drawn as a picture that faces the camera.
     pub fn card(&mut self, c: crate::trees::Card) { self.tris += 1; self.emit(Cmd::Card(c)); }
     /// Ends the frame: every pixel is done when this returns.
+    /// Between these two calls everything drawn is a character, and gets an outline in black and white.
+    pub fn who(&mut self) {
+        #[cfg(feature = "mono")] { self.px(); crate::mono::who(unsafe { core::slice::from_raw_parts(self.t.zb, W * H) }); }
+    }
+    pub fn who_end(&mut self) {
+        #[cfg(feature = "mono")] { self.px(); crate::mono::who_end(unsafe { core::slice::from_raw_parts(self.t.zb, W * H) }); }
+    }
     pub fn finish(&mut self) { self.px(); if let Some(q) = self.q { q.balance(); } }
     /// Paints the ground. `view` and its grid must stay untouched until the frame is finished.
     pub fn land(&mut self, view: &mut crate::land::View, grid: &crate::land::Grid) { view.plan(grid, &self.env, self.eye, self.fw, self.rt, self.focal, self.cy); self.px(); self.emit(Cmd::Land(view)); self.share(); }
@@ -466,11 +477,16 @@ impl<'a> Gfx<'a> {
         self.emit(Cmd::Dot { x: s.x as i16, y: s.y as i16, size: (size * S as i32) as i16, w: s.w as u16, c: pack(c) });
     }
     pub fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, c: V3) {
+        #[cfg(feature = "mono")] return crate::mono::rect(x, y, w, h, c);
+        #[cfg(not(feature = "mono"))] {
         let c = pack(c); let fb = self.px(); let k = S as i32; let (x, y, w, h) = (x * k, y * k, w * k, h * k);
         for j in y.max(0)..(y + h).min(H as i32) { for i in x.max(0)..(x + w).min(W as i32) { fb[j as usize * W + i as usize] = c; } }
+        }
     }
     /// Translucent rounded panel.
     pub fn panel(&mut self, x: i32, y: i32, w: i32, h: i32) {
+        #[cfg(feature = "mono")] return crate::mono::panel(x, y, w, h);
+        #[cfg(not(feature = "mono"))] {
         let fb = self.px(); let q = S as i32; let (x, y, w, h) = (x * q, y * q, w * q, h * q);
         for j in 0..h { let ey = j.min(h - 1 - j); let cut = (3 * q - ey).max(0); let ey = ey / q; let py = y + j; if py < 0 || py >= H as i32 { continue; }
             let (a, b) = ((x + cut).max(0), (x + w - cut).min(W as i32)); if a >= b { continue; }
@@ -481,18 +497,25 @@ impl<'a> Gfx<'a> {
             for p in row.iter_mut() { *p = (*p >> 2 & 0x39e7) + (1 << 11 | 2 << 5 | 4); }
             for (i, e) in ends.iter().enumerate() { for (k, e) in [(i, e[0]), (n - 1 - i, e[1])] { row[k] = (e >> 1 & 0x7bef) + (15 << 11 | 27 << 5 | 11); } }
         }
+        }
     }
     pub fn fade(&mut self, k: f32, to: V3) {
         if k <= 0.004 { return; }
+        #[cfg(feature = "mono")] if k > 0.6 { crate::mono::clear(); }
         let k = (clamp(k, 0., 1.) * 32.) as i32;
         let (tr, tg, tb) = unpack(pack(to));
         for p in self.px().iter_mut() { let (r, g, b) = unpack(*p); *p = ((r + ((tr - r) * k >> 5)) << 11 | (g + ((tg - g) * k >> 5)) << 5 | (b + ((tb - b) * k >> 5))) as u16; }
     }
     pub fn text(&mut self, s: &str, x: i32, y: i32, sc: i32, c: V3) -> i32 {
+        #[cfg(feature = "mono")] { crate::mono::text(s, x, y, sc, c); return x + s.len() as i32 * 6 * sc; }
+        #[cfg(not(feature = "mono"))] {
         self.text_raw(s, x + sc.min(2) - sc / 3, y + sc, sc, rgb(0x120e28));
         self.text_raw(s, x, y, sc, c)
+        }
     }
     pub fn text_raw(&mut self, s: &str, x: i32, y: i32, sc: i32, c: V3) -> i32 {
+        #[cfg(feature = "mono")] { crate::mono::text_raw(s, x, y, sc, c); return x + s.len() as i32 * 6 * sc; }
+        #[cfg(not(feature = "mono"))] {
         let c = pack(c); let fb = self.px(); let q = S as i32; let (mut x, y, sc) = (x * q, y * q, sc * q);
         for ch in s.bytes() {
             for (i, col) in crate::font::glyph(ch).iter().enumerate() { let mut col = *col; let mut j = 0; while col != 0 {
@@ -502,6 +525,7 @@ impl<'a> Gfx<'a> {
             x += 6 * sc;
         }
         x / q
+        }
     }
     /// Text and bars that let the picture through: `k` from 0, unseen, to 1, solid.
     pub fn text_soft(&mut self, s: &str, x: i32, y: i32, sc: i32, c: V3, k: f32) {

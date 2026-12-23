@@ -247,6 +247,7 @@ static FACE: [[[f32; 5]; 8]; 3] = [
 /// One of the three neighbours: Mallow, a slender hare with leaves for ears; Tuft, a round dormouse with a crest of thistledown; Bodkin, a long marten with
 /// two yellow-tipped feelers and a striped tail.
 pub(super) fn folk(g: &mut Gfx, m: &M, k: usize, d: f32, wave: f32, hold: bool, night: f32, t: f32) {
+    g.who();
     let (coat, pale, trim) = [(rgb(0x7d8759), rgb(0xcfc6a0), rgb(0x55713f)), (rgb(0x8c8098), rgb(0xbfb2b6), rgb(0xd0c8cc)), (rgb(0x96603f), rgb(0xdcbf94), rgb(0x5c3a30))][k]; let lit = 0.06 * night; let k = k.min(2);
     if d > 400. { let w = [0.2, 0.28, 0.18][k]; ell(g, &m.at(v3(0., 0.42, 0.)), v3(w, 0.44, w), coat, 5, 3, lit); if d < 1000. { ell(g, &m.at(v3(0., [1.05, 0.95, 0.95][k], 0.)), v3(0.17, 0.17, 0.12), trim, 4, 3, lit); } return; }
     let (_, lod) = sculpt::detail(g, m); let b = 0.012 * sin(t * 2.2); if d < 100. { shadow(g, m.t + v3(0., 0.05, 0.), 0.42, 0.8); }
@@ -289,12 +290,14 @@ pub(super) fn folk(g: &mut Gfx, m: &M, k: usize, d: f32, wave: f32, hold: bool, 
         _ => for x in [-1.0f32, 1.0] { ell(g, &h.at(v3(0.105 * x, 0.075, -0.045)).ry(0.4 * x).rz(-0.6 * x), v3(0.042, 0.052, 0.018), trim, 5, 3, lit); let s = 0.03 * sin(t * 2.4 + x); let tip = v3(0.125 * x + s, 0.285, 0.035); if lod > 0 { if lod < 3 { sculpt::tube(g, &h, OPAQUE, 3, 0, 1, &[v3(0.035 * x, 0.085, 0.02), v3(0.055 * x + s * 0.3, 0.19, 0.0), tip], &[0.012, 0.010, 0.009], 1., &|_| trim); } } else { sculpt::tube(g, &h, OPAQUE, 4, 0, 1, &[v3(0.035 * x, 0.085, 0.02), v3(0.048 * x + s * 0.2, 0.165, 0.0), v3(0.076 * x + s * 0.5, 0.235, 0.005), tip], &[0.012, 0.010, 0.009, 0.008], 1., &|_| trim); } ell(g, &h.at(tip), v3(0.028, 0.03, 0.028), rgb(0xd2a64a), if lod == 0 { 6 } else { 4 }, if lod == 0 { 4 } else { 3 }, lit + 0.12); },
     }
     if hold { let (y, z) = [(0.41, 0.275), (0.40, 0.345), (0.50, 0.265)][k]; bun(g, &m.at(v3(0., y, z)).scale(v3(0.86, 0.9, 0.86)), 1., night); }
+    g.who_end();
 }
 /// Crumb from the ground to the shoulders, his head from the nape to the pink tip of his nose, and his apron.
 static MOLE: [[f32; 4]; 8] = [[0.03, 0.0, 0.22, 0.20], [0.10, 0.0, 0.345, 0.315], [0.26, 0.015, 0.392, 0.365], [0.42, 0.015, 0.378, 0.352], [0.58, 0.01, 0.325, 0.298], [0.72, 0.01, 0.262, 0.24], [0.83, 0.015, 0.21, 0.20], [0.92, 0.02, 0.15, 0.15]];
 static MOLE_HEAD: [[f32; 5]; 9] = [[0., -0.03, -0.24, 0.03, 0.03], [0., -0.02, -0.20, 0.14, 0.135], [0., 0.0, -0.09, 0.225, 0.20], [0., 0.0, 0.03, 0.232, 0.195], [0., -0.02, 0.13, 0.18, 0.15], [0., -0.042, 0.215, 0.112, 0.092], [0., -0.05, 0.285, 0.066, 0.056], [0., -0.045, 0.335, 0.046, 0.042], [0., -0.04, 0.36, 0.012, 0.012]];
 /// Crumb: a stout velvet mole with broad pink hands, a short pointed snout, tiny contented eyes, an apron, and a baker's cap that has risen like dough.
 pub(super) fn crumb(s: &Game, g: &mut Gfx, p: V3, d: f32, night: f32) {
+    g.who();
     let t = s.t; let step = s.tales.step[K]; let to = v3(s.pos.x - p.x, 0., s.pos.z - p.z); let near = smooth(9., 6., to.len()); let out = -2.0; let yaw = out + wrap_angle(atan2(to.x, to.z) - out) * near;
     let glad = if step >= READY { abs(sin(t * 4.)) * 0.09 * near } else { 0. }; let b = 0.018 * sin(t * 2.); let m = M::trans(p + v3(0., glad, 0.)).ry(yaw); let lit = 0.06 * night;
     let (coat, pink, linen, flour) = (rgb(0x74666e), rgb(0xc98c80), rgb(0xcfc4ac), rgb(0xe2dacb));
@@ -322,6 +325,7 @@ pub(super) fn crumb(s: &Game, g: &mut Gfx, p: V3, d: f32, night: f32) {
         limb(g, &m, lod, [sh, e, f, f + j], [0.12, 0.09, 0.062, 0.082], coat, pink); if lod == 0 { toes(g, &m, f + j * 0.8, j * 0.42, if tray { v3(0.045, 0.02, 0.) } else { v3(0.05, 0., 0.01) }, 0.022, pink * 1.05); } }
     if tray { let b = m.at(v3(0., 0.47, 0.56)); cone(g, &square(&b, 0.36, 0.17), 1., 1., 0.035, 4, rgb(0x8a6848), lit); for i in 0..3 { bun(g, &b.at(v3((i as f32 - 1.) * 0.23, 0.1, 0.)).scale(v3(0.72, 0.8, 0.72)), 1., night); } steam(g, b.pt(v3(0.12, 0.16, 0.05)), 0.4, 0.5, t); }
     if step == NEW || step == READY || tray { g.glow(p + v3(0., 1.8 + 0.08 * sin(t * 4.), 0.), 0.35, rgb(0xffd050)); }
+    g.who_end();
 }
 /// The oven: a dome of clay with a fire in its mouth and a stub of chimney.
 fn oven(g: &mut Gfx, m: &M, d: f32, night: f32, t: f32) {

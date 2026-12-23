@@ -193,6 +193,7 @@ static CHEEK: [[[f32; 5]; 7]; 3] = [
     [[0., 0.0, -0.14, 0.02, 0.02], [0., 0.0, -0.115, 0.08, 0.085], [0., 0.01, -0.03, 0.142, 0.135], [0., 0.005, 0.06, 0.155, 0.13], [0., -0.012, 0.145, 0.125, 0.098], [0., -0.03, 0.205, 0.072, 0.058], [0., -0.035, 0.225, 0.012, 0.012]]];
 /// One of the choir: Nib with his gill feathers, Dumple under a water flower, Loo with a tuft of reed.
 pub(super) fn singer(g: &mut Gfx, m: &M, k: usize, d: f32, sing: f32, glad: f32, night: f32, t: f32) {
+    g.who();
     use super::thistle::{blade, body, dab, frill, grin, limb, maw, on, spine, toes}; use crate::sculpt;
     let k = k.min(2); let coat = [rgb(0xaa6450), rgb(0x5a7888), rgb(0x98803f)][k]; let pale = coat.lerp(rgb(0xe8dcc0), 0.62); let dark = coat * 0.7; let lit = 0.07 * night; let b = 0.012 * sin(t * 2.1);
     if d > 625. { let (w, h) = [(0.2, 0.25), (0.31, 0.32), (0.17, 0.42)][k]; ell(g, &m.at(v3(0., h, 0.)), v3(w, h, w), coat, 5, 3, lit); return; }
@@ -236,12 +237,14 @@ pub(super) fn singer(g: &mut Gfx, m: &M, k: usize, d: f32, sing: f32, glad: f32,
         2 => for i in 0..if lod == 0 { 4 } else { 3 } { let j = if lod == 0 { i as f32 - 1.4 } else { (i as f32 - 1.) * 1.3 }; let s = 0.02 * sin(t * 1.7 + i as f32); let root = v3(0.012 * j, 0.125, -0.02); blade(g, &h, root, root + v3(0.085 * j + s, 0.29 - 0.045 * j * j + 0.03 * (i & 1) as f32, -0.06 - 0.05 * (i & 1) as f32), v3(1., -0.3 * j, 0.2), if lod == 0 { 0.02 } else { 0.034 }, 0.4, v3(0., 0.01, 0.012), v3(0.2 * j, 0.7, if front { 0.7 } else { -0.7 }), if i & 1 == 0 { rgb(0x67783f) } else { rgb(0x536638) }, lod); },
         _ => {}
     }
+    g.who_end();
 }
 /// Bulla from the ground to the neck, and his head from the nape to the lips.
 static TOAD: [[f32; 4]; 8] = [[0.03, 0.0, 0.34, 0.30], [0.12, 0.0, 0.52, 0.45], [0.28, 0.015, 0.585, 0.52], [0.44, 0.02, 0.565, 0.505], [0.58, 0.02, 0.50, 0.45], [0.69, 0.025, 0.44, 0.395], [0.78, 0.03, 0.38, 0.34], [0.87, 0.03, 0.30, 0.27]];
 static TOAD_HEAD: [[f32; 5]; 8] = [[0., -0.06, -0.38, 0.04, 0.04], [0., -0.04, -0.32, 0.24, 0.14], [0., 0.0, -0.16, 0.44, 0.21], [0., 0.01, 0.02, 0.50, 0.222], [0., -0.01, 0.18, 0.455, 0.19], [0., -0.035, 0.31, 0.335, 0.135], [0., -0.05, 0.385, 0.19, 0.08], [0., -0.055, 0.41, 0.03, 0.02]];
 /// Bulla: as broad as he is tall, olive and cream, with golden eyes under heavy lids, a moustache of moss, a coat of leaves, and a bulrush for a baton.
 pub(super) fn bulla(s: &Game, g: &mut Gfx, p: V3, d: f32, song: f32, night: f32) {
+    g.who();
     use super::thistle::{body, dab, grin, limb, on, spine, toes, wrap}; use crate::sculpt;
     let t = s.t; let step = s.tales.step[K]; let to = v3(s.pos.x - p.x, 0., s.pos.z - p.z); let near = if song > 0. { 0. } else { smooth(9., 6., to.len()) }; let out = atan2(POOL.x - p.x, POOL.z - p.z); let yaw = out + wrap_angle(atan2(to.x, to.z) - out) * near;
     let b = 0.02 * sin(t * 1.7); let m = M::trans(p + v3(0., if song > 0. { 0.05 * abs(sin(t * 6.28)) } else { 0. }, 0.)).ry(yaw).rz(if song > 0. { 0.07 * sin(t * 6.28) } else { 0. }); let lit = 0.06 * night;
@@ -283,6 +286,7 @@ pub(super) fn bulla(s: &Game, g: &mut Gfx, p: V3, d: f32, song: f32, night: f32)
     let e = v3(0.62, 0.55 + 0.10 * ready, 0.17); let f = v3(0.70 + 0.05 * beat, 0.58 + 0.30 * ready + 0.09 * beat, 0.36); limb(g, &m, lod, [v3(0.34, 0.68, 0.06), e, f, f + (f - e).norm() * 0.10], [0.14, 0.105, 0.065, 0.078], leafy, hand);
     let f = f + (f - e).norm() * 0.06; let r = m.at(f).rz(-0.5 * beat - 0.16 + 0.1 * ready).rx(0.25); let (reed, rush) = (rgb(0x7c8450), rgb(0x5e3c28)); sculpt::skin(g, &r, sculpt::SOFT, 6, 3, lod, &[[-0.17, 0., 0.004, 0.004], [-0.16, 0., 0.017, 0.017], [0.40, 0., 0.013, 0.013], [0.42, 0., 0.046, 0.046], [0.62, 0., 0.048, 0.048], [0.66, 0., 0.01, 0.01], [0.76, 0., 0.003, 0.003]], &|i| if i == 3 || i == 4 { (rush, rush) } else { (reed, reed) });
     if step == NEW || step == READY && song == 0. { g.glow(p + v3(0., 1.75 + 0.08 * sin(t * 4.), 0.), 0.35, rgb(0xffd050)); }
+    g.who_end();
 }
 /// Fireflies over the pool: every night, and for a while after the great song, when they rise from the water. `left` is how long that lasts.
 fn flies(g: &mut Gfx, t: f32, night: f32, left: f32) {

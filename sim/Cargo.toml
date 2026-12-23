@@ -8,3 +8,4 @@ lumkin-core = { path = "../core", features = ["count"] }
 
 [features]
 sharp = ["lumkin-core/sharp"]
+mono = ["lumkin-core/mono"]
