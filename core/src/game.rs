@@ -561,8 +561,9 @@ impl Game {
         }
         // The wind steers anyone adrift beyond the edge back towards firm ground.
         if !moving && self.feather > 0. && !self.grounded && self.world.ground(self.pos.x, self.pos.z).is_none() { let d = self.safe - self.pos; want = v3(d.x, 0., d.z).norm() * 1.4; }
+        // A tired or hungry pet walks slower, but it jumps as far as ever: no gap may be too wide for want of a berry.
         let tired = if self.energy < 0.2 || self.tummy < 0.12 { 0.7 } else { 1.0 };
-        let top = if self.mount { 7.4 } else { 4.1 * tired } * if self.in_water() { if self.mount { 0.6 } else { 0.66 } } else { 1. };
+        let top = if self.mount { 7.4 } else if self.grounded { 4.1 * tired } else { 4.1 } * if self.in_water() { if self.mount { 0.6 } else { 0.66 } } else { 1. };
         // A steep slope is slow going; the trail up Highcrag is not steep.
         let top = if self.grounded && moving && self.room == 0 && self.pos.x * self.pos.x + self.pos.z * self.pos.z > 441. { top * (1. - 0.72 * smooth(0.6, 1.4, self.world.climb(self.pos, want))) } else { top };
         let k = (dt * if self.grounded { 10. } else { 3.5 }).min(1.);
@@ -576,7 +577,7 @@ impl Game {
         else if self.idle > 2.5 { let a = self.cam_yaw + PI; self.yaw += wrap_angle(a - self.yaw) * (dt * 3.).min(1.); }
         self.look = if self.idle > 4. { 0.35 * sin(self.t * 0.8) } else { 0. };
         if jump {
-            if self.grounded { self.vel.y = if self.mount { 6.8 } else { 5.6 }; self.grounded = false; self.squash = -0.25; self.synth.play(Tone::Blip, 380., 1500., 0.12, 0.2); }
+            if self.grounded { if !self.mount { let k = recip(tired); self.vel.x *= k; self.vel.z *= k; } self.vel.y = if self.mount { 6.8 } else { 5.6 }; self.grounded = false; self.squash = -0.25; self.synth.play(Tone::Blip, 380., 1500., 0.12, 0.2); }
             else if !self.mount && self.stage >= 2 && self.flaps < 1 + (self.stage == 3) as u8 { self.flaps += 1; self.vel.y = 5.4; self.flap = 1.; self.synth.play(Tone::Blip, 520., 1700., 0.12, 0.2); }
         }
         if i.jump && !self.grounded && self.mount { self.vel.y = self.vel.y.max(-1.5); }

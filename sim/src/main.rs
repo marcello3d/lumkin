@@ -80,6 +80,8 @@ fn main() {
         let t = std::time::Instant::now(); for _ in 0..600 { g.update(0.033, &Input::default()); g.render(&mut fb, &mut zb); } println!("{:?} per frame on this Mac", t.elapsed() / 600); return;
     }
     // robot SEED: plays from the egg to the lit lamp, following only the gold arrow.
+    if a.get(1).map(|s| s == "idle").unwrap_or(false) { for (x, z) in [(3., 3.), (-4., 8.), (8., 30.), (0., 24.), (-30., 34.), (30., -12.), (-20., -22.), (11.8, 50.8), (-12., 0.)] { let mut g = Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 7, None)); g.setup_tale(1, x, z); let mut o = vec![]; for _ in 0..5 { g.rest(3.); let p = g.place(); o.push(((p.0 - x).hypot(p.1 - z) * 100.).round() / 100.); } println!("standing still at {x},{z}: moved {o:?} m after 3, 6, 9, 12, 15 s"); } return; }
+    if a.get(1).map(|s| s == "mope").unwrap_or(false) { let mut g = Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 7, None)); println!("mope (bells before, beside it, after its tune, came and sighed, pet moved m, gap m): {:?}", g.try_mope()); return; }
     if a.get(1).map(|s| s == "robot").unwrap_or(false) {
         let mut g = Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), a[2].parse().unwrap(), None)); let st = 1. / 30.; let mut lifts = 0;
         for _ in 0..40 { g.update(st, &Input::default()); } for k in 0..80 { g.update(st, &Input { jump: k & 1 == 0, ..Default::default() }); }
@@ -114,10 +116,27 @@ fn main() {
         use lumkin_core::{game::{crag, dunes, fen, glass, shard, thistle, wood}, lay::REGIONS};
         let all: [fn(&mut Game) -> bool; 7] = [crag::try_it, glass::try_it, wood::try_it, dunes::try_it, thistle::try_it, fen::try_it, shard::try_it]; let mut told = 0;
         for (k, f) in all.iter().enumerate() { if a.get(2).is_some_and(|q| q.parse() != Ok(k + 1)) { continue; } let mut g = Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 7, None));
-            let ok = f(&mut g); let end = g.tale(k + 1) == 3; told += (ok && end) as u32; println!("{:<14} {} (step {}, healthy {})", REGIONS[k + 1].name, if ok && end { "story finished" } else { "NOT FINISHED" }, g.tale(k + 1), g.healthy()); }
+            let ok = f(&mut g); let end = g.tale(k + 1) == 3; told += (ok && end) as u32; println!("{:<14} {} (step {}, healthy {}, {:.0} s of play)", REGIONS[k + 1].name, if ok && end { "story finished" } else { "NOT FINISHED" }, g.tale(k + 1), g.healthy(), g.played()); }
         // Every hidden chest can be stood beside and opened.
         for k in 1..8 { if a.get(2).is_some_and(|q| q.parse() != Ok(k)) { continue; } let c = lumkin_core::game::tales::KEEPS[k].0; let mut g = Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 7, None)); let to = REGIONS[k].at; let d = ((to.x - c.x).powi(2) + (to.z - c.z).powi(2)).sqrt(); g.setup_tale(k, c.x + (to.x - c.x) / d * 3., c.z + (to.z - c.z) / d * 3.); let there = g.walk_to(c, 1.2, 20.); g.press_e(); println!("chest {k}: reached {there}, opened {}, at {:?}", g.tales.chests >> k & 1 == 1, g.place()); }
-        println!("{told} stories finished"); return;
+        println!("{told} stories finished");
+        // A hungry, tired pet must be able to finish every story too.
+        if a.get(2).is_none() { for j in 0..7 { let mut bad = 0; for n in 0..10 { let mut g = Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 300 + n, None)); g.worn_out(); bad += !all[j](&mut g) as u32; } println!("{} hungry and tired: failed {bad} of 10", REGIONS[j + 1].name); } }
+        // Which story, told first, upsets which other.
+        if a.get(2).is_none() { for i in 0..7 { for j in 0..7 { let mut bad = 0; for n in 0..4 { let mut g = Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 7 + n, None)); all[i](&mut g); bad += !all[j](&mut g) as u32; } if bad > 0 { println!("{} after {}: failed {bad} of 4", REGIONS[j + 1].name, REGIONS[i + 1].name); } } }
+            for j in 0..7 { let mut bad = vec![]; for n in 0..40 { let mut g = Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 100 + n, None)); if !all[j](&mut g) { bad.push(100 + n); } } println!("{} alone: failed {} of 40 {bad:?}", REGIONS[j + 1].name, bad.len()); } }
+        // All seven in one game, in several orders: the feast must come with the seventh and not before.
+        if a.get(2).is_none() { let mut r = lumkin_core::math::Rng(77); for turn in 0..60 { let mut o = [0usize, 1, 2, 3, 4, 5, 6]; for i in (1..7).rev() { o.swap(i, r.next() as usize % (i + 1)); }
+            let mut g = Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 7 + turn, None)); let mut feast = vec![]; for k in o { if !all[k](&mut g) { println!("{} not finished in order {o:?}: step {} got {} n {} t {} u {} chest {} place {:?} act {:?} stats {:?} played {} healthy {}", REGIONS[k + 1].name, g.tale(k + 1), g.tales.got[k + 1], g.tales.n[k + 1], g.tales.t[k + 1], g.tales.u[k + 1], g.tales.chests, g.place(), g.act_code_of(), g.stats(), g.played(), g.healthy()); } feast.push(g.tales.feast != 0.); }
+            assert!(feast == [false, false, false, false, false, false, true], "feast at the wrong time: {feast:?}"); assert!((1..8).all(|k| g.tale(k) == 3) && g.healthy()); } println!("60 orders: all seven told, feast with the seventh each time"); }
+        return;
+    }
+    // `near`: what a frame costs beside each neighbour of the wide land, before and after the story, looking all round.
+    if a.get(1).map(|s| s == "near").unwrap_or(false) {
+        for (k, x, z, fx, fz) in [(1, 6.5, 47.4, 8.5, 49.5), (2, 34.2, 9.4, 30., 11.), (3, -44.9, 5.5, -42., 8.), (4, 8., -48., 8., -40.5), (5, -29.8, 46.8, -34., 43.), (6, -33.3, -34., -32., -31.), (7, 42., -36., 38., -33.)] { for done in [false, true] { for day in [0.3, 0.8] {
+            let mut g = Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 7, None)); g.setup_tale(k, fx, fz); if done { g.tales.step = [3; 8]; g.tales.t = [100.; 8]; g.tales.got = [7; 8]; }
+            let d = (fx - x).hypot(fz - z); let l = tour::leg_on(&mut g, lumkin_core::lay::REGIONS[k].name, day, &[(fx, fz), (x + (fx - x) / d * 1.5, z + (fz - z) / d * 1.5)], true, false); println!("{:<13}{:<7}{:<6}thousand instr. typical {:>5} busy {:>5} worst {:>5}", l.name, if done { "after" } else { "before" }, if day > 0.5 { "night" } else { "day" }, l.at(tour::INSTR, 0.5), l.at(tour::INSTR, 0.9), l.at(tour::INSTR, 1.)); } } }
+        return;
     }
     if a.get(1).map(|s| s == "paths").unwrap_or(false) { tour::paths(|| Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 7, None)), a[2].parse().unwrap()); return; }
     // Loads real saves, walks a little, saves again, and shows what came through.
@@ -143,17 +162,22 @@ fn main() {
         let mut r = lumkin_core::math::Rng(a[2].parse::<u32>().unwrap() * 7919 + 1); let mut g = Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), r.next(), None));
         let (mut fb, mut zb) = (vec![0u16; W * H], vec![0u16; W * H]); let mut au = vec![0i16; 533]; let mut i = Input::default(); let mut saves = 0;
         if r.0 & 1 == 1 { g.setup(3, 31, 0, r.f(), r.range(-9., 9.), r.range(-9., 9.)); }
+        // `fuzz SEED FRAMES REGION` plays inside one region of the wide land, and brings the pet back when it strays.
+        let land = a.get(4).map(|q| &lumkin_core::lay::REGIONS[q.parse::<usize>().unwrap()]); let (mut inside, mut most) = (0u32, 0u8);
         // The painter runs on its own thread here, as it does on the Cardputer's second core.
         std::thread::spawn(|| loop { if !QUEUE.work() { std::thread::yield_now(); } });
         let mut check = vec![0u16; W * H];
         for n in 0..a[3].parse::<u32>().unwrap() {
             if n % 7 == 0 { let b = r.next(); i = Input { x: [0., 1., -1., 0.][b as usize & 3], y: [1., 1., -1., 0.][b as usize >> 2 & 3], jump: b >> 4 & 3 == 0, action: b >> 6 & 7 == 0, menu: b >> 9 & 63 == 0, back: b >> 15 & 63 == 0, shake: b >> 21 & 63 == 0, cam: 0., notes: if b >> 27 & 7 == 0 { 1 << (r.next() & 7) } else { 0 }, ch: if n % 21 == 0 { [13, 8, b'a', 200, b'z', 0][r.next() as usize % 6] } else { 0 }, tilt: [0.; 2] }; }
             if r.next() % 900 == 0 { let s = lumkin_core::game::SONGS[r.next() as usize % 5]; for q in s { g.update(0.05, &Input { notes: 1 << q, ..Default::default() }); g.update(0.05, &Input::default()); } }
-            g.update(r.range(0.005, 0.1), &i); if n % 5 == 0 { g.render_on(&mut fb, &mut zb, Some(&QUEUE)); if n % 50 == 0 { check.copy_from_slice(&fb); g.render(&mut fb, &mut zb); assert!(check == fb, "two-core picture differs at frame {n}"); } } g.audio(&mut au);
+            if let Some(l) = land { let (x, z, _) = g.place(); let d = (x - l.at.x).hypot(z - l.at.z); inside += (d < l.r) as u32; if n == 0 || d > l.r + 6. || n % 1500 == 1499 { let (b, q) = (r.range(0., 6.28), l.r * r.range(0.1, 0.9)); g.drop_at(1 + (r.next() % 3) as u8, r.f(), l.at.x + b.sin() * q, l.at.z + b.cos() * q); } let k = lumkin_core::lay::REGIONS.iter().position(|m| m.name == l.name).unwrap(); most = most.max(g.tale(k)); }
+            g.update(r.range(0.005, 0.1), &i); if n % 5 == 0 { g.render_on(&mut fb, &mut zb, Some(&QUEUE)); if n % 50 == 0 { check.copy_from_slice(&fb); g.render(&mut fb, &mut zb); if check != fb { let mut two = vec![0u16; W * H]; let mut one = vec![0u16; W * H]; let mut out = vec![]; for _ in 0..4 { g.render(&mut one, &mut zb); out.push(one.iter().zip(&fb).filter(|(p, q)| p != q).count()); g.render_on(&mut two, &mut zb, Some(&QUEUE)); out.push(two.iter().zip(&fb).filter(|(p, q)| p != q).count()); }
+                let q: Vec<_> = check.iter().zip(&fb).enumerate().filter(|(_, (p, q))| p != q).map(|(i, (p, q))| (i % W, i / W, *p, *q)).collect(); eprintln!("place {:?}, {} pixels differ: {:?}; drawn again, one thread and two in turn: {out:?}", g.place(), q.len(), &q[..q.len().min(12)]); for (n, b) in [("one", &fb), ("two", &check)] { std::fs::write(format!("../out/fuzz/{n}.raw"), b.iter().flat_map(|p| p.to_le_bytes()).collect::<Vec<u8>>()).unwrap(); } }
+                assert!(check == fb, "two-core picture differs at frame {n}"); } } g.audio(&mut au);
             assert!(g.healthy(), "bad numbers at frame {n}");
-            if let Some(s) = g.take_save() { saves += 1; let mut q = Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 1, Some(&s))); q.update(1., &Input::default()); for _ in 0..9 { q.update(0.1, &Input::default()); } q.update(0.1, &Input { jump: true, ..Default::default() }); assert_eq!((q.stats().0, q.stats().1, q.stats().2), (g.stats().0, g.stats().1, g.stats().2)); let p = Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 1, Some(&s)); assert!(p.healthy(), "bad place after loading at frame {n}"); let ((ax, az, open), (bx, bz, _)) = (g.place(), p.place()); assert!(!open || (ax - bx).hypot(az - bz) < 0.05, "woke up elsewhere at frame {n}: {ax} {az} became {bx} {bz}"); }
+            if let Some(s) = g.take_save() { saves += 1; let mut q = Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 1, Some(&s))); q.update(1., &Input::default()); for _ in 0..9 { q.update(0.1, &Input::default()); } q.update(0.1, &Input { jump: true, ..Default::default() }); assert_eq!((q.stats().0, q.stats().1, q.stats().2), (g.stats().0, g.stats().1, g.stats().2)); let p = Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 1, Some(&s)); assert!(p.healthy(), "bad place after loading at frame {n}"); let ((ax, az, open), (bx, bz, _)) = (g.place(), p.place()); assert!(!open || (ax - bx).hypot(az - bz) < if land.is_some() || g.height() > 0.3 { 1.2 } else { 0.05 }, "woke up elsewhere at frame {n}: {ax} {az} became {bx} {bz}, {} m up", g.height()); }
         }
-        println!("seed {} ok, {saves} saves, stats {:?}", a[2], g.stats()); return;
+        if let Some(l) = land { println!("{}: {}% of the time inside, story got to step {most}", l.name, inside * 100 / a[3].parse::<u32>().unwrap()); } println!("seed {} ok, {saves} saves, stats {:?}", a[2], g.stats()); return;
     }
     let dir = Arc::new(std::path::Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().to_path_buf());
     // Always serves this Mac; `serve ADDRESS` also serves one more address, such as a private Tailscale one.

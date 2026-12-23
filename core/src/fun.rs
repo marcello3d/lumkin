@@ -10,10 +10,10 @@ pub const SKY: [V3; 8] = [v3(-4.2, 7.4, -1.6), v3(-2.0, 7.0, 3.4), v3(2.6, 6.4, 
 /// Seconds for a gold and a silver star.
 const STAR: [[f32; 2]; 2] = [[30., 40.], [14., 22.]];
 
-#[derive(Clone, Copy)] pub struct Mope { p: V3, tune: [u8; 3], n: u8, at: u8, bells: u8, age: f32, flee: f32, glad: f32, on: bool }
+#[derive(Clone, Copy)] pub struct Mope { p: V3, tune: [u8; 3], n: u8, at: u8, met: bool, age: f32, glad: f32, on: bool }
 /// How far a mope can hear, squared. Its note shows only while it is listening.
 const EAR: f32 = 196.;
-const NO: Mope = Mope { p: v3(0., 0., 0.), tune: [0; 3], n: 1, at: 0, bells: 0, age: 0., flee: 0., glad: 0., on: false };
+const NO: Mope = Mope { p: v3(0., 0., 0.), tune: [0; 3], n: 1, at: 0, met: false, age: 0., glad: 0., on: false };
 pub struct Fun {
     mopes: [Mope; 3], pub(super) wait: f32, pub cheered: u8,
     /// The race being run (0 none, 1 Gale, 2 sky), the next gate, and the clock: below zero is the countdown.
@@ -136,17 +136,24 @@ impl Game {
             let mut m = self.fun.mopes[i]; if !m.on { continue; } m.age += dt;
             if m.glad > 0. { m.glad -= dt; m.p.y += dt * 1.6; if m.glad <= 0. { m.on = false; } self.fun.mopes[i] = m; continue; }
             let d = self.pos - m.p; let flat = v3(d.x, 0., d.z); let r = sqrt(flat.dot(flat)); let n = if r > 0.01 { flat * recip(r) } else { v3(1., 0., 0.) };
-            let v = if m.flee > 0. { m.flee -= dt; if m.flee <= 0. { m.on = false; } -2.4 } else if calm { 0. } else if r > 1.6 { 1.35 } else { 1.9 };
+            let v = if calm || r < 1.25 { 0. } else if r > 1.6 { 1.35 } else { 1.9 };
             let mut q = m.p + n * (v * dt); self.world.collide(&mut q); if let (Some(y), false) = (self.world.ground(q.x, q.z), wet(q.x, q.z, 0.1)) { m.p = v3(q.x, m.p.y + (y - m.p.y) * (dt * 8.).min(1.), q.z); }
-            if (r > 24. || m.age > 70.) && m.flee <= 0. { m.on = false; }
-            if m.on && m.flee <= 0. && !calm && !self.mount && self.fun.away < 20. && r < 0.85 && abs(d.y) < 1.1 {
-                m.bells = self.bells.min(3); self.bells -= m.bells; m.flee = 11.; self.fun.wait = self.fun.wait.max(14.); self.vel = v3(n.x * 3., 3.4, n.z * 3.); self.grounded = false; self.dirty = true; self.synth.play(Tone::Blip, 500., -900., 0.3, 0.25);
-                if m.bells > 0 { self.say("It pinched some bells! Play its note", ""); } else { self.say("Hmph! says the Mope", ""); }
+            if r > 24. || m.age > 70. { m.on = false; }
+            if m.on && !m.met && !calm && !self.mount && self.fun.away < 20. && r < 1.4 && abs(d.y) < 1.1 {
+                // It only wants company: it stops beside the pet and sighs, once. It never takes anything.
+                m.met = true; self.synth.play(Tone::Blip, 300., -110., 0.5, 0.14); let q = m.p + v3(0., 0.9, 0.); self.part(q, v3(0., 0.5, 0.), NOTE_COL[m.tune[0] as usize], 1.2, 0.);
+                self.say("It looks sad. Play the note it shows!", ""); self.msg_t = 5.;
             }
             self.fun.mopes[i] = m;
         }
     }
     /// The nearest mope in earshot listens for its tune.
+    /// Test hook: a Mope walks up to a pet with 9 bells; then its tune is played. Says how many bells there were before, beside it, and after.
+    pub fn try_mope(&mut self) -> (u8, u8, u8, bool, f32, f32) {
+        self.setup(3, 31, 127, 0.3, -4., 8.); self.mount = false; self.bells = 9; let was = self.pos; self.fun.mopes = [NO; 3]; let q = self.pos + v3(3., 0., 0.); self.fun.mopes[0] = Mope { p: q, tune: [1, 3, 0], n: 2, on: true, ..NO };
+        for _ in 0..400 { self.fun.wait = 99.; self.update(1. / 30., &Input::default()); } let (by, d) = (self.bells, self.pos - was); let m = self.fun.mopes[0]; let e = m.p - self.pos; let calm = m.on && m.met; let (moved, gap) = (sqrt(d.x * d.x + d.z * d.z), sqrt(e.x * e.x + e.z * e.z));
+        for n in [1u8, 3] { self.update(1. / 30., &Input { notes: 1 << n, ..Default::default() }); self.update(1. / 30., &Input::default()); } (9, by, self.bells, calm, moved, gap)
+    }
     pub(super) fn mope_hears(&mut self, n: usize) {
         if self.room > 0 { return; }
         // Whoever wants this very note comes first, then whoever is nearest.
@@ -155,7 +162,7 @@ impl Game {
         if m.tune[m.at as usize] as usize == n { m.at += 1; } else { m.at = if m.at == 2 && m.tune[0] == m.tune[1] && m.tune[1] as usize == n { 2 } else { (m.tune[0] as usize == n) as u8 }; }
         let c = m.p + v3(0., 0.7, 0.);
         if m.at >= m.n {
-            m.at = 0; m.glad = 1.3; self.fun.cheered = (self.fun.cheered + 1).min(63); let won = 1 + m.n + m.bells * 2; self.bells = (self.bells + won).min(99);
+            m.at = 0; m.glad = 1.3; self.fun.cheered = (self.fun.cheered + 1).min(63); let won = 1 + m.n; self.bells = (self.bells + won).min(99);
             self.love(0.06, 1.); self.burst(c, 22, rgb(0xffe08a), 2.); self.chord(&[1, 2, 4], 2.);
             let k = self.fun.cheered; if k == 5 || k == 15 || k == 30 { self.bells = (self.bells + 10).min(99); self.say_n("", k as u32, " Mopes cheered! 10 extra bells"); } else { self.say_n("Cheered up! It gave you ", won as u32, if won == 1 { " bell" } else { " bells" }); } self.wish(0);
         } else if m.at > 0 { self.burst(c, 5, NOTE_COL[n], 1.); }
@@ -277,7 +284,7 @@ impl Game {
         if self.fun.run > 0 { let last = if self.fun.run == 1 { 2 * RIDE.len() } else { SKY.len() - 1 }; let from = self.fun.gate as usize;
             for k in from..=(from + 1).min(last) { self.ring(g, self.gate_at(k), if k > 0 { self.gate_at(k - 1) } else { self.pos }, k == from); } }
         else if let Near::Race(2) = self.race_near() { for k in 0..2 { self.ring(g, SKY[k], TOWER, k == 0); } }
-        for m in self.fun.mopes.iter().filter(|m| m.on) { let c = m.p + v3(0., 0.62 + 0.08 * sin(self.t * 2.4 + m.age), 0.); if g.sees(c, 1.2) { if m.glad <= 0. { shadow(g, m.p + v3(0., 0.04, 0.), 0.45, 0.8); } let d = self.pos - m.p; let a = atan2(d.x, d.z) + if m.flee > 0. { PI } else { 0. };
+        for m in self.fun.mopes.iter().filter(|m| m.on) { let c = m.p + v3(0., 0.62 + 0.08 * sin(self.t * 2.4 + m.age), 0.); if g.sees(c, 1.2) { if m.glad <= 0. { shadow(g, m.p + v3(0., 0.04, 0.), 0.45, 0.8); } let d = self.pos - m.p; let a = atan2(d.x, d.z);
             mope(g, M::trans(c).ry(a), if m.glad > 0. { 0.55 * clamp(m.glad * 1.5, 0.1, 1.) } else { 0.55 }, NOTE_COL[TONE[m.tune[0] as usize]], if m.glad > 0. { 1. } else { 0. }, 0., self.t + m.age); } }
         if self.act == Act::Duel { let d = g.eye - TOWER; let c = self.duel_at(); g.glow(c, 4.6, rgb(0x6a58c8) * 0.5); mope(g, M::trans(c).ry(atan2(d.x, d.z)).rx(0.42), 2.0 - 0.3 * self.fun.round as f32, rgb(0x9a86e0), self.fun.round as f32 * 0.4, 0.45, self.t); }
     }

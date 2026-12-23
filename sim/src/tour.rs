@@ -8,6 +8,8 @@ fn instructions() -> u64 { extern "C" { fn proc_pid_rusage(pid: i32, flavor: i32
 #[cfg(not(target_os = "macos"))]
 fn instructions() -> u64 { 0 }
 
+/// Which column of a leg holds the instructions.
+pub const INSTR: usize = 9;
 pub const WHAT: [&str; 11] = ["triangles", "commands", "ground samples", "flash reads", "cells lit or moved", "ground pixels", "tree pixels", "triangle pixels", "disc pixels", "thousand instr.", "all pixels"];
 pub struct Leg { pub name: String, pub rows: Vec<[u32; 11]> }
 impl Leg {

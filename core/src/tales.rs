@@ -18,7 +18,7 @@ impl Tales { pub const fn new() -> Tales { Tales { step: [0; LANDS], got: [0; LA
 
 /// The hidden chests: where each stands and the keepsake inside.
 pub const KEEPS: [(V3, &str, V3); LANDS] = [
-    (v3(0., 0., 0.), "", rgb(0)), (v3(14.6, 0., 53.6), "Bottled Breeze", rgb(0xbfe6f4)), (v3(52.4, 0., 3.6), "Ripple Glass", rgb(0x6cc4e8)), (v3(-57.0, 0., 12.4), "Moss Lantern", rgb(0x8cd878)),
+    (v3(0., 0., 0.), "", rgb(0)), (v3(14.6, 0., 53.6), "Bottled Breeze", rgb(0xbfe6f4)), (v3(52.4, 0., 3.6), "Ripple Glass", rgb(0x6cc4e8)), (v3(-58.1, 0., 11.2), "Moss Lantern", rgb(0x8cd878)),
     (v3(15.6, 0., -56.4), "Warm Pebble", rgb(0xf4a850)), (v3(-43.4, 0., 47.2), "Thistle Crown", rgb(0xc890e4)), (v3(-46.8, 0., -43.6), "Hum Reed", rgb(0xa8c868)), (v3(49.6, 0., -30.6), "Prism Seed", rgb(0xf0a0e0)),
 ];
 #[allow(dead_code)]
@@ -76,7 +76,13 @@ impl Game {
             let open = self.tales.chests >> k & 1 == 1; let c = if open { KEEPS[k].2 } else { rgb(0x3a3258) }; g.rect(212, y, 6, 6, c); g.rect(213, y - 1, 4, 8, c); }
     }
     /// Test hook: puts a grown pet on foot in a region, with everything else out of the way.
-    pub fn setup_tale(&mut self, _k: usize, x: f32, z: f32) { self.setup(3, 31, 127, 0.3, x, z); self.mount = false; self.tales = Tales::new(); self.fun.wait = 1e6; self.wide.settle(self.pos); }
+    pub fn setup_tale(&mut self, k: usize, x: f32, z: f32) { self.setup(3, 31, 127, 0.3, x, z); self.mount = false; let t = &mut self.tales; (t.step[k], t.got[k], t.n[k], t.t[k], t.u[k], t.at[k]) = (NEW, 0, 0, 0., 0., V3::default()); t.chests &= !(1 << k); self.fun.wait = 1e6; self.wide.settle(self.pos); }
+    /// Test hooks: drop a pet of any size somewhere, stories untouched; and how long this game has run, in seconds.
+    pub fn drop_at(&mut self, stage: u8, day: f32, x: f32, z: f32) { self.setup(stage, 31, 127, day, x, z); self.mount = false; }
+    pub fn act_code_of(&self) -> (u8, f32, f32, u8, u8, u8) { (self.act_code(), self.day, self.pos.y, self.days, self.world.season, self.mount as u8) }
+    pub fn worn_out(&mut self) { self.tummy = 0.; self.energy = 0.17; }
+    pub fn height(&self) -> f32 { self.pos.y - self.world.floor(self.pos.x, self.pos.z) }
+    pub fn played(&self) -> f32 { self.t }
     /// Test hook: walks to a spot like a player would, for at most `secs`. True when it got there.
     pub fn walk_to(&mut self, c: V3, r: f32, secs: f32) -> bool {
         let mut stuck = 0.; let mut was = self.pos; for f in 0..(secs * 30.) as u32 { let (dx, dz) = (c.x - self.pos.x, c.z - self.pos.z); if dx * dx + dz * dz < r * r { self.update(1. / 30., &Input::default()); return true; }

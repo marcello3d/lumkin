@@ -282,7 +282,7 @@ impl World {
         let h = |n: u32| hash(i as u32 * 16 + n + 500);
         let (wide, tall) = (3.7 * s * k * (0.92 + 0.16 * h(0)), 3.6 * s * k * (0.90 + 0.2 * h(1)));
         // Pick the stored size closest to one texel per pixel. Less detail leans towards the smaller ones.
-        let at = { let (mut best, mut age) = (0, 1e9f32); for k in 0..4 { let k = (who as usize + k * 7) % SIDES; let s = &self.sides[k]; if s.who == who { best = k; break; } if s.seen < age { best = k; age = s.seen; } } best };
+        let at = { let (mut best, mut age) = (0, 1e9f32); for k in 0..6 { let k = (who as usize + k * 7) % SIDES; let s = &self.sides[k]; if s.who == who { best = k; break; } if s.seen < age { best = k; age = s.seen; } } best };
         let mut side = self.sides[at]; if side.who != who { side = Side { who, since: -9., seen: -9., ..Side::default() }; } let fresh = (0.0..0.3).contains(&(t - side.seen));
         let (mut level, mut per) = (0u8, 128.0 * recip(wide)); let most = 0.55 + 0.65 * g.detail; let kept = per * [1.0, 0.5, 0.25, 0.125][side.level as usize];
         while per > most && level < 3 { per *= 0.5; level += 1; }
@@ -294,7 +294,8 @@ impl World {
         let near = (floor(a + 0.5) as usize % VIEWS) as u8; let off = { let d = abs(a - side.now as f32); d.min(VIEWS as f32 - d) };
         if !fresh || off > 1.6 { side = Side { now: near, was: near, since: t - 1.0, ..side }; }
         else if off > 0.62 && t - side.since > 0.35 { side = Side { now: near, was: side.now, since: t, ..side }; }
-        side.seen = t; self.sides[at] = side; let kind = (hash(i as u32 + 77) * 1.99) as usize * VIEWS;
+        // When every place it could use is taken by another tree in this same picture, this one goes without.
+        side.seen = t; if self.sides[at].who == who || self.sides[at].seen != t { self.sides[at] = side; } let kind = (hash(i as u32 + 77) * 1.99) as usize * VIEWS;
         let turn = clamp((t - side.since) * 46.0, 0., 16.) as u8; let (one, two, turn) = if turn >= 16 { (side.now, side.now, 0) } else { (side.was, side.now, turn) };
         let (x, z) = (p.x, p.z); let m = self.mix(x, z); let (old, new) = (self.prev as usize, self.season as usize); let hue = h(4);
         let leaf = |n: usize| { let f = |s: usize| LEAVES[s][0][n].lerp(LEAVES[s][1][n], hue); f(old).lerp(f(new), m) };
