@@ -330,6 +330,20 @@ impl Game {
     /// What to press to get to a point, and a way onto Gale's back at once.
     pub fn steer(&self, x: f32, z: f32) -> Input { let a = atan2(x - self.pos.x, z - self.pos.z) - self.cam_yaw; Input { x: sin(a), y: cos(a), ..Default::default() } }
     pub fn setup_ride(&mut self, on: bool) { self.mount = on; self.steed = self.pos; }
+    /// Berries grabbed on the run, from the ground or from Gale's back: the race goes on.
+    pub(super) fn snack(&mut self, b: u8) {
+        self.fruit[b as usize] = 0.; self.tummy = (self.tummy + 0.34).min(1.); self.wish(4); self.love(0.06, 1.); self.dirty = true;
+        let c = BUSHES[b as usize]; let q = v3(c.x, self.world.floor(c.x, c.z) + 1., c.z); self.burst(q, 10, rgb(0xff5a5a), 1.4);
+        self.synth.play(Tone::Blip, 520., 900., 0.12, 0.25); self.say("Yum! Keep going!", "");
+    }
+    /// Tries things in the middle of a race. Returns: ate, tummy grew, still racing after eating, still racing after talking.
+    pub fn try_race_snack(&mut self, k: u8) -> [bool; 4] {
+        self.setup(3, 31, 127, 0.3, RIDE[0].x, RIDE[0].z); self.lit = true; self.mount = k == 1; self.start_race(k); let go = Input { action: true, ..Default::default() };
+        for _ in 0..100 { self.update(1. / 30., &Input::default()); }
+        let at = |g: &mut Game, c: V3| { let p = v3(c.x + 1.2, 0., c.z); g.pos = v3(p.x, g.world.floor(p.x, p.z), p.z); if g.mount { g.steed = g.pos; } g.vel = V3::default(); g.grounded = true; g.update(1. / 30., &Input::default()); g.update(1. / 30., &go); g.update(1. / 30., &Input::default()); };
+        self.fruit[0] = 1.; self.tummy = 0.3; at(self, BUSHES[0]); let (ate, grew, on) = (self.fruit[0] < 0.5, self.tummy > 0.5, self.fun.run == k);
+        self.msg_t = 0.; at(self, FOLK[1]); [ate, grew, on, self.fun.run == k && self.msg_t > 0.]
+    }
     /// Plays a race by itself and returns its time, to check that every gate can be reached.
     pub fn try_race(&mut self, k: u8) -> (f32, u8) {
         self.setup(3, 31, 127, 0.3, RIDE[0].x, RIDE[0].z); self.lit = true; if k == 1 { self.mount = true; } else { self.pos = v3(TOWER.x, self.world.floor(TOWER.x, TOWER.z) + 4.35, TOWER.z); } self.start_race(k);

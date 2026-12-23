@@ -169,7 +169,9 @@ impl Game {
         let d = |c: V3, r: f32| { let q = v3(self.pos.x - c.x, 0., self.pos.z - c.z); q.dot(q) < r * r };
         if self.room > 0 { return self.room_near(); }
         // Paws full: E rolls the boom-nut, whoever else is about.
-        if self.fun.run > 0 || self.path.nut == 1 { return Near::None; }
+        if self.path.nut == 1 { return Near::None; }
+        // Hands off until "GO!". After that a race stops nothing else.
+        if self.holding() { return Near::None; }
         if self.qs == 3 && self.quest < 6 && d(self.chest_at(self.quest as usize), 1.6) { return Near::Chest(self.quest); }
         let tower = self.tower_near(); if tower == 1 || tower == 2 && !self.can(ENDED) { return Near::Story(tower); }
         if self.nut_near() { return Near::Nut; } if self.closed(GLASS) && self.by(self.crank_at(), 1.8) { return Near::Crank; }
@@ -250,6 +252,8 @@ impl Game {
     pub fn eye_look(&self) -> V3 { self.cam_look }
     /// For tests and pictures: jump to a mission step, day and surprise.
     pub fn setup_room(&mut self, k: u8) { self.enter(k); self.fade = 0.; }
+    /// Test hook: the detail the game would settle on when the device is slow (0.55) or quick (1).
+    pub fn setup_detail(&mut self, k: f32) { self.detail = k; }
     pub fn setup_quest(&mut self, quest: u8, qs: u8, days: u8, gift: u8, bells: u8) { self.quest = quest.min(6); self.qs = qs; self.days = days % 21; self.gift = gift; self.grow = if gift > 0 { 1. } else { 0. }; self.pal = self.pos; self.bells = bells; }
     pub fn progress(&self) -> (u8, u8, u8, u8) { (self.quest, self.qs, self.gift, self.bells) }
     /// True while every number the renderer relies on is finite and sane.
@@ -299,6 +303,7 @@ impl Game {
         match self.act {
             Act::Free => {
                 if act { match self.near() {
+                    Near::Bush(b) if self.fun.run > 0 => self.snack(b),
                     Near::Bush(b) => { self.fruit[b as usize] = 0.; self.set(Act::Eat); let c = BUSHES[b as usize]; self.yaw = atan2(c.x - self.pos.x, c.z - self.pos.z); }
                     Near::Nest => self.sleep(),
                     Near::Stone(s) => { self.set(Act::Learn(s)); self.learn_i = 0; }
@@ -321,6 +326,7 @@ impl Game {
                         else if self.done { self.done = false; self.fun.asked = false; self.favour += 1; self.bells = (self.bells + 5).min(99); self.love(0.3, 5.); self.say("Thank you! 5 bells for you", ""); let q = self.pos + v3(0., 1., 0.); self.burst(q, 20, rgb(0xffe08a), 1.6); for n in [2usize, 3, 4] { self.synth.play(Tone::Chime, SCALE[n], 0., 1.2, 0.2); } }
                         else if self.bells >= 10 && (self.fun.asked || self.favour as usize >= FAVOURS.len()) { self.bells -= 10; self.scarf = self.scarf % 6 + 1; self.love(0.2, 3.); self.say("A new scarf for you!", ""); let q = self.pos + v3(0., 1., 0.); self.burst(q, 18, SCARF[self.scarf as usize - 1], 1.6); for n in [2usize, 3, 4] { self.synth.play(Tone::Chime, SCALE[n], 0., 1.2, 0.2); } }
                         else { self.fun.asked = true; self.remind(3); self.say(FAVOURS.get(self.favour as usize).copied().unwrap_or("Bring me 10 golden bells!"), ""); self.msg_t = 5.; self.synth.play(Tone::Chime, 440., 0., 0.6, 0.2); } }
+                    Near::None if self.holding() => {}
                     Near::None if self.path.nut == 1 => self.e_on_nothing(),
                     Near::None if self.mount => self.hop_off(),
                     Near::None if self.warmth > 0.8 && self.grounded => self.set(Act::Dig),

@@ -399,7 +399,7 @@ impl<'a> Gfx<'a> {
     }
     pub fn finish(&mut self) { self.px(); if let Some(q) = self.q { q.balance(); } }
     /// Paints the ground. `view` and its grid must stay untouched until the frame is finished.
-    pub fn land(&mut self, view: &mut crate::land::View, grid: &crate::land::Grid) { view.plan(grid, &self.env, self.eye, self.fw, self.rt, self.focal, self.cy); self.px(); self.emit(Cmd::Land(view)); self.share(); }
+    pub fn land(&mut self, view: &mut crate::land::View, grid: &crate::land::Grid) { view.plan(grid, &self.env, self.eye, self.fw, self.rt, self.focal, self.cy, self.detail); self.px(); self.emit(Cmd::Land(view)); self.share(); }
     /// Sky and ground cost both cores the same, so they are split evenly. From here on the planner is busy planning and takes fewer rows.
     pub fn share(&mut self) { self.px(); if let Some(q) = self.q { q.base.store(q.wait.load(Relaxed), Relaxed); q.split.store(q.late.load(Relaxed), Relaxed); } }
     pub fn look(&mut self, eye: V3, target: V3) {

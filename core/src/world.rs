@@ -358,7 +358,7 @@ impl World {
     fn growth(&mut self, g: &mut Gfx, t: f32, pet: V3) {
         // In a thick wood the far trees stay small and unseen; out in the open they show from far away. This changes little by little,
         // once for each moment, so that drawing the same moment twice gives the same picture.
-        if t != self.grown { self.grown = t; let n = self.crowd; if n > CROWD { self.reach = (self.reach - 0.4 - 0.1 * (n - CROWD) as f32).max(26.); } else if n + 6 < CROWD { self.reach = (self.reach + 0.35).min(72.); } }
+        if t != self.grown { self.grown = t; let n = self.crowd; let crowd = (CROWD as f32 * (1. - 1.1 * (1. - g.detail))) as usize; if n > crowd { self.reach = (self.reach - 0.4 - 0.1 * (n - crowd) as f32).max(26.); } else if n + 6 < crowd { self.reach = (self.reach + 0.35).min(72.); } }
         let reach = self.reach; let half = W as f32 * 0.5 * recip(g.focal); let w = reach * half; let mut b = [g.eye.x, g.eye.x, g.eye.z, g.eye.z];
         for s in [-w, w] { let p = g.eye + g.fw * reach + g.rt * s; b = [b[0].min(p.x), b[1].max(p.x), b[2].min(p.z), b[3].max(p.z)]; }
         let cell = |v: f32| clamp((v + 72.) * 0.125, 0., (BLOCKS - 1) as f32) as usize; let mut n = 0; let r2 = reach * reach;

@@ -46,3 +46,14 @@ pub fn paths(mut new: impl FnMut() -> Box<Game>, share: usize) {
     } } }
     let l = Leg { name: String::new(), rows: all }; println!("share {share}: {n} trips done; ground samples {} / {} / {}, thousand instr. {} / {} / {} (typical, busy, worst)", l.at(2, 0.5), l.at(2, 0.95), l.at(2, 1.), l.at(9, 0.5), l.at(9, 0.95), l.at(9, 1.));
 }
+
+/// `stages`: which part of the picture takes the work, on the same ride round the old isle. Thousand instructions, average of all frames.
+pub fn stages(mut new: impl FnMut() -> Box<Game>) {
+    const PART: [&str; 8] = ["sky", "sun, stars, clouds", "ground, water", "trees, plants", "creatures, houses", "sparkles", "words, icons", "last fade"];
+    for (name, day, ride, fine) in [("day, on Gale", 0.3, true, 1.), ("the same, least detail", 0.3, true, 0.55), ("night, on foot", 0.7, false, 1.), ("the same, least detail", 0.7, false, 0.55)] {
+        let (mut fb, mut zb) = (vec![0u16; W * H], vec![0u16; W * H]); let mut g = new(); g.clock = || instructions() as u32; let mut sum = [0u64; 8]; let (mut n, mut tris) = (0u64, 0u64);
+        g.setup(3, 31, 5, day, ROUND[0].0, ROUND[0].1); g.setup_ride(ride); g.setup_detail(fine); for _ in 0..20 { g.update(1. / 30., &Input::default()); }
+        for &(x, z) in &ROUND[1..] { for _ in 0..500 { let p = g.place(); if (p.0 - x).hypot(p.1 - z) < 1.6 { break; } let i = g.steer(x, z); g.update(1. / 30., &i); g.render(&mut fb, &mut zb); n += 1; tris += g.tris as u64; for k in 0..8 { sum[k] += g.prof[k] as u64; } } }
+        println!("{name}: {n} frames, {} triangles", tris / n); for k in 0..8 { println!("    {:<22}{:>6}", PART[k], sum[k] / n / 1000); }
+    }
+}

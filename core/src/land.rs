@@ -148,8 +148,9 @@ pub fn corner(grid: &Grid, eye: V3, fw: V3, rt: V3, focal: f32) -> (i32, i32) {
 }
 impl View {
     pub const fn new() -> View { View { grid: core::ptr::null(), n: 0, steps: [Step { z: 0, scale: 0, fog: 0, w: 0, best: 0, rest: 0, look: 0, far: 0 }; STEPS], eye: (0, 0), fw: (0., 1.), rt: (1., 0.), cy: 0, eye_h: 0, lamp: 0, lamp_at: (0, 0), next: AtomicU32::new(0) } }
-    pub fn plan(&mut self, grid: &Grid, env: &Env, eye: V3, fw: V3, rt: V3, focal: f32, cy: f32) {
-        let k = 65536.0 / CELL; let mid = ((N / 2) as i32) << 16;
+    pub fn plan(&mut self, grid: &Grid, env: &Env, eye: V3, fw: V3, rt: V3, focal: f32, cy: f32, detail: f32) {
+        // A slow device looks at the ground up to half as often again.
+        let stride = (1.0 + 1.15 * clamp(1.0 - detail, 0., 0.45)) * (1.0 / SF); let k = 65536.0 / CELL; let mid = ((N / 2) as i32) << 16;
         self.next.store(0, Relaxed); self.grid = grid; self.eye = ((clamp(eye.x, -200., 200.) * k) as i32 + mid, (clamp(eye.z, -200., 200.) * k) as i32 + mid);
         self.fw = (fw.x * k, fw.z * k); self.rt = (rt.x * k * recip(focal), rt.z * k * recip(focal));
         self.cy = (cy * 65536.0) as i32; let ey = clamp(eye.y, -14., 34.); self.eye_h = ((ey - LOW) * (256.0 / UNIT)) as i32;
@@ -175,7 +176,7 @@ impl View {
             self.n += 1;
             // Far off, a step may miss as much of a bump as shows in the picture: rugged land needs short ones.
             let most = if z < reach { 0.45 + z * 0.028 } else { clamp(4.0 * sqrt(0.7 * z * recip(focal * wild + 0.01)), z * 0.08, z * 0.14) };
-            z += if z < seen * 0.88 { z * 0.09 } else { clamp(z * z * 3.4 * recip(focal * above), 0.06, most) / SF };
+            z += if z < seen * 0.88 { z * 0.09 } else { clamp(z * z * 3.4 * recip(focal * above), 0.06, most) * stride };
         }
         let mut rest = i16::MAX; for s in self.steps[..self.n].iter_mut().rev() { rest = rest.min(s.best); s.rest = rest; }
         // Light from the Lumkin's antennae. Only as much as the brightest ground can take without overflowing, for each colour by itself: moonlight is nearly all blue.

@@ -1,5 +1,5 @@
 //! Mac simulator: plays in a browser at http://localhost:7878, or renders scripted scenes to PNG with `shots`.
-mod tour; mod ground;
+mod tour; mod ground; mod tune;
 use lumkin_core::{Game, Input, H, SAVE_LEN, W};
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -43,7 +43,7 @@ fn script(g: &mut Game, dir: &str, s: &str) {
         if k == "up" { g.setup_up(v.parse().unwrap()); continue; }
         if k == "mope" { let q: Vec<f32> = v.split(',').map(|x| x.parse().unwrap()).collect(); g.setup_mope(q[0], q[1], q[2] as u8); continue; }
         // What has been learned, which lands are open, which stories are done; riding Gale; the crank; the camera somewhere else for one picture; how the pet stands.
-        if k == "ride" { g.setup_ride(v == "1"); continue; } if k == "crank" { g.setup_crank(); continue; } if k == "eye" { let q: Vec<f32> = v.split(',').map(|x| x.parse().unwrap()).collect(); let f = lumkin_core::math::v3; g.setup_eye(f(q[0], q[1], q[2]), f(q[3], q[4], q[5])); continue; }
+        if k == "detail" { g.setup_detail(v.parse().unwrap()); continue; } if k == "ride" { g.setup_ride(v == "1"); continue; } if k == "crank" { g.setup_crank(); continue; } if k == "eye" { let q: Vec<f32> = v.split(',').map(|x| x.parse().unwrap()).collect(); let f = lumkin_core::math::v3; g.setup_eye(f(q[0], q[1], q[2]), f(q[3], q[4], q[5])); continue; }
         // Turn the pet and the camera to a point; walk (or ride) to one by the arrow keys, 12 seconds at most, holding `j` or `e` if given; the season.
         if k == "face" { let q: Vec<f32> = v.split(',').map(|x| x.parse().unwrap()).collect(); g.setup_look(q[0], q[1]); g.update(0.033, &Input::default()); continue; } if k == "season" { g.setup_season(v.parse().unwrap()); continue; }
         if k.starts_with("go") { let q: Vec<f32> = v.split(',').map(|x| x.parse().unwrap()).collect(); for _ in 0..(q.get(2).unwrap_or(&12.) * 30.) as u32 { let (x, z, _) = g.place(); if (x - q[0]).hypot(z - q[1]) < 0.7 { break; } let mut i = g.steer(q[0], q[1]); if k.contains('j') { i.jump = true; } if k.contains('e') { i.action = true; } g.update(1. / 30., &i); g.render(&mut fb, &mut zb); } continue; }
@@ -61,6 +61,7 @@ fn script(g: &mut Game, dir: &str, s: &str) {
         if k == "hold" { let q: Vec<f32> = v.split(',').map(|x| x.parse().unwrap()).collect(); for _ in 0..(q[1] * 30.) as u32 { g.update(1. / 30., &Input { notes: 1 << q[0] as u8, ..Default::default() }); } println!("held: {:?}", g.end_state()); continue; }
         if k == "film" { let q: Vec<&str> = v.split(',').collect(); let step: f32 = q[1].parse().unwrap(); for n in 0..q[2].parse::<u32>().unwrap() { g.render(&mut fb, &mut zb); worst = worst.max(g.tris); println!("{}{n:02}: {} triangles {:?}", q[0], g.tris, g.end_state()); png(&format!("{dir}/{}{n:02}.png", q[0]), &fb, if W > 240 { 1 } else { 3 }); for _ in 0..(step * 30.) as u32 { g.update(1. / 30., &Input::default()); } } continue; }
         if k == "answer" { for _ in 0..v.parse::<u32>().unwrap() { if let Some(n) = g.duel_answer() { g.update(0.033, &Input { notes: 1 << n, ..Default::default() }); } for _ in 0..4 { g.update(0.033, &Input::default()); } } println!("{:?}", g.fun_state()); continue; }
+        if k == "snack" { println!("race {v}: ate, tummy grew, still racing, talked and still racing = {:?}", g.try_race_snack(v.parse().unwrap())); continue; }
         if k == "race" { let r = g.try_race(v.parse().unwrap()); println!("race {v}: {:.1} seconds, gate {} (99 is finished)", r.0, r.1); continue; }
         if k == "fluff" { g.setup_fluff(v.parse().unwrap()); continue; } if k == "told" { for x in g.tales.t.iter_mut() { *x = 100.; } continue; }
         if k == "grow" { g.setup_growing(v.parse().unwrap()); continue; }
@@ -99,7 +100,9 @@ fn main() {
             v.sort_by(|a, b| a.0.total_cmp(&b.0)); for q in v.iter().take(30) { print!("({:.1},{:.1}) rise {:.2}  ", q.1, q.2, q.0); } println!(); for h in &lumkin_core::homes::HOUSES { let y = |a: f32, b: f32| w.floor(h.at.x + a, h.at.z + b); println!("house {:?}: {:.2} {:.2} {:.2} {:.2} centre {:.2}", (h.at.x, h.at.z), y(-1.5, -1.5), y(1.5, -1.5), y(-1.5, 1.5), y(1.5, 1.5), y(0., 0.)); } }
         return;
     }
+    if a.get(1).map(|s| s == "tune").unwrap_or(false) { tune::run(a.get(2).map(|s| s.as_str())); return; }
     if a.get(1).map(|s| s == "tour").unwrap_or(false) { tour::run(|| Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 7, None))); return; }
+    if a.get(1).map(|s| s == "stages").unwrap_or(false) { tour::stages(|| Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 7, None))); return; }
     if a.get(1).map(|s| s == "shots").unwrap_or(false) {
         std::fs::create_dir_all(&a[2]).unwrap();
         let mut g = Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 7, None));
@@ -279,6 +282,8 @@ fn main() {
         // The lamp scene, patiently and with mashing, leads to the lesson; walking off from the lesson, it can be had again.
         for mash in [false, true] { let mut g = new_game(4); g.setup_end(1, 0., 0x0e); let mut f = 0; while g.end_state().1 == 1 && f < 3000 { let i = if mash && f % 2 == 0 { one(1) } else { Input::default() }; g.update(dt, &i); f += 1; if f % 9 == 0 { g.render(&mut fb, &mut zb); worst = worst.max(g.tris); g.render_on(&mut two, &mut zb, Some(&QUEUE)); differ += (fb != two) as u32; } }
             let lesson = g.end_state().1 == 2 && g.act_code_of().0 == 10; g.update(dt, &Input::default()); g.update(dt, &Input { back: true, ..Default::default() }); let held_on = g.act_code_of().0 == 10; for _ in 0..40 { g.update(dt, &Input::default()); } g.update(dt, &Input { back: true, ..Default::default() }); let out = held_on && g.act_code_of().0 == 0; for _ in 0..40 { g.update(dt, &Input::default()); } g.press_e(); let again = g.end_state().1 == 2 && g.act_code_of().0 == 10; for _ in 0..90 { g.update(dt, &one(0)); } for _ in 0..150 { g.update(dt, &Input::default()); } let hums = g.can_bits() & lumkin_core::game::path::HUM != 0;
+            // Gale grazes about as she likes, and beside her E means riding. Here she is sent off first.
+            g.setup_steed(12., 10.);
             g.press_e(); let third = g.end_state().1 == 2 && g.act_code_of().0 == 10; tell(lesson && out && again && hums && third && g.healthy(), format!("lamp scene mashing {mash:<5}: {:.1} s; lesson {lesson}, left {out}, had again {again}, learnt {hums}, once more {third}", f as f32 * dt)); }
         // Someone who only mashes the five notes, never reads and never holds, still gets there; someone who walks away finds everything as it was.
         for seed in 1..6u32 { let mut g = new_game(6); g.setup_end(0, 0., 0xfe); let mut r = lumkin_core::math::Rng(seed * 77 + 1); let mut f = 0; while g.end_state().1 == 0 && f < 9000 { let i = one((r.next() >> 9) as usize % 5); for _ in 0..4 { g.update(dt, &i); f += 1; } for _ in 0..2 { g.update(dt, &Input::default()); f += 1; } } tell(g.end_state().1 >= 3, format!("only mashing notes, seed {seed}: the last note after {:.0} s", f as f32 * dt)); }
