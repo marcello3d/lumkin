@@ -5,7 +5,7 @@ use crate::audio::*;
 use crate::gfx::*;
 use crate::math::*;
 use crate::models::*;
-use crate::wide::{self, PLACES};
+use crate::wide::{self, Place, NOTHING, PLACES};
 use crate::world::*;
 
 pub const SAVE_LEN: usize = 64;
@@ -19,14 +19,23 @@ const NP: usize = 70;
 
 #[path = "fun.rs"] pub mod fun;
 #[path = "log.rs"] pub mod log;
+#[path = "tales.rs"] pub mod tales;
+#[path = "crag.rs"] pub mod crag;
+#[path = "glass.rs"] pub mod glass;
+#[path = "wood.rs"] pub mod wood;
+#[path = "dunes.rs"] pub mod dunes;
+#[path = "thistle.rs"] pub mod thistle;
+#[path = "fen.rs"] pub mod fen;
+#[path = "shard.rs"] pub mod shard;
 use fun::*;
+use tales::Tales;
 /// All buttons are "held" state; the game finds the edges itself.
 #[derive(Clone, Copy, Default)]
 pub struct Input { pub x: f32, pub y: f32, pub jump: bool, pub action: bool, pub menu: bool, pub back: bool, pub cam: f32, pub notes: u8, pub ch: u8, pub shake: bool, pub tilt: [f32; 2] }
 
 #[derive(Clone, Copy, PartialEq, Debug)] pub enum Scene { Title, Egg, Name, Play }
 #[derive(Clone, Copy, PartialEq, Debug)] pub(crate) enum Act { Free, Shop, Dig, Eat, Sleep, Dance, Learn(u8), Ride, Duel }
-#[derive(Clone, Copy, PartialEq)] enum Near { None, Bush(u8), Nest, Stone(u8), Whale, Steed, Keeper, Folk(u8), Chest(u8), Hole(u8), House(u8), Door, Shelf, Race(u8), Spot(u8) }
+#[derive(Clone, Copy, PartialEq)] enum Near { None, Bush(u8), Nest, Stone(u8), Whale, Steed, Keep(u8), Keeper, Folk(u8), Chest(u8), Hole(u8), House(u8), Door, Shelf, Race(u8), Spot(u8) }
 
 pub const SONGS: [[u8; 6]; 5] = [[0, 2, 3, 4, 3, 1], [2, 3, 2, 1, 0, 1], [4, 3, 1, 2, 0, 0], [0, 3, 1, 4, 2, 4], [0, 4, 0, 3, 0, 1]];
 const SONG_NAMES: [&str; 5] = ["Season Round", "Bloom Jig", "Lantern Lull", "Feather Air", "Whale Call"];
@@ -56,7 +65,7 @@ pub struct Game {
     /// Game days, and this week's surprise: 0 waiting, 1 found, 2 finished.
     days: u8, gift: u8, grow: f32, pal: V3, detail: f32, over: f32,
     curios: u8, sparks: u32, favour: u8, done: bool, hunting: bool, warmth: f32, lit: bool, lit_t: f32,
-    pub wide: wide::Wide,
+    pub wide: wide::Wide, pub tales: Tales,
     fun: Fun, cam_yaw: f32, cam: V3, cam_look: V3, parts: [Part; NP], pi: usize, flowers: [Flower; 40], fi: usize,
     msg: [u8; 40], msg_n: usize, msg_t: f32, fade: f32, save_t: f32, dirty: bool, safe: V3, resume: bool, pub tris: u32,
     mount: bool, steed: V3, steed_yaw: f32, steed_to: V3, steed_speed: f32, steed_walk: f32, bells: u8, scarf: u8, bell: [f32; 12],
@@ -78,7 +87,7 @@ impl Game {
             tummy: 0.7, joy: 0.7, energy: 0.9, glow: 0., stage: 0, learned: 0, seeds: 0, fruit: [1.; BUSHES.len()],
             act: Act::Free, act_t: 0., learn_i: 0, hist: [255; 6], hist_t: 0., note_flash: [0.; 8],
             day: 0.1, feather: 0., whale_t: 0., whale_a: 0., evolve: 0., page: 0, room: 0, cut: false, quest: 0, qs: 0, days: 0, gift: 0, grow: 0., pal: V3::default(), detail: 1., over: -1., curios: 0, sparks: 0, favour: 0, done: false, hunting: false, warmth: 0., lit: false, lit_t: 0.,
-            wide: wide::Wide::new(), fun: Fun::new(), cam_yaw: 0.6, cam: v3(0., 6., -12.), cam_look: V3::default(), parts: [Part { p: V3::default(), v: V3::default(), c: V3::default(), life: 0., g: 0. }; NP], pi: 0,
+            wide: wide::Wide::new(), tales: Tales::new(), fun: Fun::new(), cam_yaw: 0.6, cam: v3(0., 6., -12.), cam_look: V3::default(), parts: [Part { p: V3::default(), v: V3::default(), c: V3::default(), life: 0., g: 0. }; NP], pi: 0,
             flowers: [Flower { p: V3::default(), age: -1., k: 0 }; 40], fi: 0,
             msg: [0; 40], msg_n: 0, msg_t: 0., fade: 1., save_t: 0., dirty: false, safe: v3(-2.6, 0.5, 2.6), resume: false, tris: 0,
             mount: false, steed: v3(2.2, 0., 11.4), steed_yaw: 2.4, steed_to: v3(2.2, 0., 11.4), steed_speed: 0., steed_walk: 0., bells: 0, scarf: 0, bell: [1.; 12], mute: true, log: log::Log::new(), fps: 30., show_fps: true, clock: || 0, prof: [0; 8],
@@ -161,6 +170,7 @@ impl Game {
         if d(NEST, 2.0) { return Near::Nest; }
         if d(KEEPER, 2.0) { return Near::Keeper; }
         if d(FOLK[1], 2.1) { return Near::Folk(1); }
+        if let Some(k) = self.keep_near() { return Near::Keep(k); }
         for (k, q) in PLACES.iter().enumerate() { if q.near(self.pos, 0.) && (q.hint)(self).is_some() { return Near::Spot(k as u8); } }
         let far = |c: V3| { let (x, z) = (self.pos.x - c.x, self.pos.z - c.z); x * x + z * z };
         for (i, h) in HOUSES.iter().enumerate() { if d(h.door(), if self.mount { 1.7 } else { 1.15 }) && (self.mount || far(h.door()) < far(self.steed)) { return Near::House(i as u8); } }
@@ -212,7 +222,7 @@ impl Game {
             Scene::Play => self.play(dt, &i, &p, jump, act, menu, back),
         }
         self.watch(dt, jump, act);
-        if self.scene == Scene::Play && self.room == 0 { let p = self.pos; self.wide.step(dt, p); for q in PLACES { (q.update)(self, dt); } }
+        if self.scene == Scene::Play && self.room == 0 { let p = self.pos; self.wide.step(dt, p); for q in PLACES { (q.update)(self, dt); } self.tales(dt); }
         self.camera(dt, &i);
     }
     /// Test hook: jump to a state (used by the simulator and remote checks).
@@ -233,7 +243,7 @@ impl Game {
     pub(crate) fn act_code(&self) -> u8 { match self.act { Act::Free => 0, Act::Shop => 1, Act::Dig => 2, Act::Eat => 3, Act::Sleep => 4, Act::Dance => 5, Act::Learn(_) => 6, Act::Ride => 7, Act::Duel => 8 } }
     fn go(&mut self, s: Scene) { self.scene = s; self.scene_t = 0.; self.fade = 0.8; }
 
-    fn start_over(&mut self) { self.fun = Fun::new(); self.wide = wide::Wide::new(); self.world.refresh(); self.pos = v3(-2.6, self.world.floor(-2.6, 2.6), 2.6); self.safe = self.pos + v3(0., 0.5, 0.); self.vel = V3::default(); self.mount = false; self.steed = v3(2.2, 0., 11.4); self.steed_to = self.steed;
+    fn start_over(&mut self) { self.fun = Fun::new(); self.wide = wide::Wide::new(); self.tales = Tales::new(); self.world.refresh(); self.pos = v3(-2.6, self.world.floor(-2.6, 2.6), 2.6); self.safe = self.pos + v3(0., 0.5, 0.); self.vel = V3::default(); self.mount = false; self.steed = v3(2.2, 0., 11.4); self.steed_to = self.steed;
         self.name = *b"LUMKIN  "; self.name_n = 0; self.warm = 0.; self.stage = 0; self.learned = 0; self.seeds = 0; self.bells = 0; self.scarf = 0; self.tummy = 0.7; self.joy = 0.7; self.energy = 0.9; self.glow = 0.;
         self.curios = 0; self.sparks = 0; self.favour = 0; self.done = false; self.hunting = false; self.lit = false; self.room = 0; self.quest = 0; self.qs = 0; self.days = 0; self.gift = 0; self.grow = 0.; self.fruit = [1.; BUSHES.len()]; self.bell = [1.; 12];
         self.world.season = 0; self.world.prev = 0; self.resume = false; self.dirty = false; self.over = -1.; self.day = 0.02; self.go(Scene::Egg);
@@ -262,7 +272,7 @@ impl Game {
         }
         self.lit_t = (self.lit_t - dt).max(0.);
         if self.lit_t > 0. && self.rng.f() < dt * 5. { let c = SONG_COL[(self.rng.next() % 5) as usize]; let q = v3(TOWER.x + self.rng.range(-2., 2.), self.world.floor(TOWER.x, TOWER.z) + self.rng.range(5., 7.), TOWER.z + self.rng.range(-2., 2.)); self.burst(q, 14, c, 1.7); }
-        if menu || (back && self.page > 0) { self.page = if back { 0 } else { [1, 5, 3, 4, 0, 2][self.page as usize % 6] }; self.synth.play(Tone::Blip, 700., 0., 0.06, 0.2); }
+        if menu || (back && self.page > 0) { self.page = if back { 0 } else { [1, 5, 3, 4, 6, 2, 0][self.page as usize % 7] }; self.synth.play(Tone::Blip, 700., 0., 0.06, 0.2); }
         // Notes always play; the last six are matched against songs.
         let fresh = i.notes & !p.notes;
         for n in 0..5 { if fresh >> n & 1 == 1 { self.note(n); } }
@@ -275,6 +285,7 @@ impl Game {
                     Near::Bush(b) => { self.fruit[b as usize] = 0.; self.set(Act::Eat); let c = BUSHES[b as usize]; self.yaw = atan2(c.x - self.pos.x, c.z - self.pos.z); }
                     Near::Nest => self.sleep(),
                     Near::Stone(s) => { self.set(Act::Learn(s)); self.learn_i = 0; }
+                    Near::Keep(k) => self.keep_open(k as usize),
                     Near::Spot(k) => (PLACES[k as usize].act)(self),
                     Near::Whale => { self.set(Act::Ride); self.happy = 4.; self.synth.play(Tone::Whale, 180., 90., 2.2, 0.4); self.love(0.4, 6.); self.say("Steer into the cloud puffs!", ""); }
                     Near::Steed => { self.mount = true; self.pos = self.steed; self.yaw = self.steed_yaw; self.happy = 2.; self.love(0.1, 0.5); self.synth.play(Tone::Blip, 700., -900., 0.35, 0.25); self.synth.play(Tone::Blip, 900., -700., 0.5, 0.15); }
@@ -446,6 +457,7 @@ impl Game {
         if self.act == Act::Duel { self.duel_note(n); return; }
         if self.act != Act::Free { return; }
         self.mope_hears(n);
+        if self.room == 0 { for q in PLACES { if q.near(self.pos, 0.) && (q.note)(self, n) { self.hist = [255; 6]; return; } } }
         for s in 0..5 { if self.learned >> s & 1 == 1 && self.hist == SONGS[s] { self.sing(s); return; } }
     }
     fn by_tower(&self) -> bool { if self.room > 0 { return false; } let (dx, dz) = (self.pos.x - TOWER.x, self.pos.z - TOWER.z); dx * dx + dz * dz < 49. }
@@ -696,6 +708,7 @@ impl Game {
         for k in 0..12 { if self.bell[k] >= 1. && self.scene != Scene::Title { let (x, z) = BELLS[k]; if !here(&g, x, z, 34.) { continue; } bell(&mut g, v3(x, self.world.floor(x, z) + 0.6 + 0.07 * sin(self.t * 2.5 + k as f32), z), self.t + k as f32); } }
         if self.scene != Scene::Title { self.draw_fun(&mut g); }
         for q in PLACES { if q.near(g.eye, q.see - q.r) { (q.draw)(self, &mut g, night); } }
+        self.draw_keeps(&mut g);
         if self.whale_t > 0. { let m = self.whale_at(); whale(&mut g, m, self.t); }
         if self.scene == Scene::Egg { shadow(&mut g, self.pos + v3(0., 0.04, 0.), 0.6, 1.); egg(&mut g, self.pos, self.warm, self.t); }
         else if self.scene != Scene::Title || self.resume {
@@ -762,11 +775,11 @@ impl Game {
                 }
                 if self.seeds > 0 { let b = [b'0' + self.seeds.count_ones() as u8, b'/', b'7']; g.dot2d(209, 5, gold); g.text(core::str::from_utf8(&b).unwrap_or(""), 218, 4, 1, gold); }
                 if self.bells > 0 { let n = self.bells; let b = [if n > 9 { b'0' + n / 10 } else { b' ' }, b'0' + n % 10]; g.rect(107, 5, 4, 2, gold); g.rect(106, 7, 6, 3, gold); g.rect(105, 10, 8, 1, gold); g.rect(108, 11, 2, 1, gold); g.text(core::str::from_utf8(&b).unwrap_or(""), 115, 4, 1, gold); }
-                if self.page == 2 { self.songbook(g); return; } if self.page == 3 { self.shelf(g); return; } if self.page == 4 { self.missions(g); return; } if self.act == Act::Shop { self.shop(g); self.message(g); return; }
+                if self.page == 2 { self.songbook(g); return; } if self.page == 3 { self.shelf(g); return; } if self.page == 4 { self.missions(g); return; } if self.page == 6 { self.tale_page(g); return; } if self.act == Act::Shop { self.shop(g); self.message(g); return; }
                 if let Act::Learn(s) = self.act { self.lesson(g, &SONGS[s as usize], self.act_t < 3.4, (self.act_t - 0.4) / 0.5, SONG_COL[s as usize]); return; }
                 if self.act == Act::Duel { self.message(g); let n = self.duel_len(); self.lesson(g, &self.fun.duel[..n], self.act_t < self.duel_turn(), (self.act_t - 1.6) / 0.55, rgb(0xc0a8ff)); return; }
                 if self.room == 0 { self.hud_fun(g); }
-                let hint = match (self.act, near) { (Act::Free, Near::Spot(k)) => (PLACES[k as usize].hint)(self).unwrap_or(""), (Act::Ride, _) => "E: hop off", (Act::Free, Near::Whale) => "E: ride the whale!", (Act::Free, Near::Bush(_)) => "E: eat berries", (Act::Free, Near::Folk(2)) => "E: talk or shop", (Act::Free, Near::Folk(0)) => "E: talk to Miss Fern", (Act::Free, Near::Folk(_)) => "E: talk to Mr Moss", (Act::Free, Near::Chest(_)) => "E: open the chest", (Act::Free, Near::Hole(_)) => "E: hop in!", (Act::Free, Near::House(k)) => ["E: go into the school", "E: go into the shop", "E: go home"][k as usize], (Act::Free, Near::Door) => "E: go outside", (Act::Free, Near::Shelf) => "E: look at your treasures", (Act::Free, Near::Race(1)) => "E: start the race!", (Act::Free, Near::Race(_)) => "E: fly the sky rings!", (Act::Free, Near::Nest) => "E: nap", (Act::Free, Near::Steed) => "E: ride Gale", (Act::Free, Near::Keeper) => if self.bells >= 10 && self.hunting && !self.done && (self.fun.asked || self.favour as usize >= FAVOURS.len()) { "E: trade 10 bells" } else { "E: say hello" }, (Act::Free, Near::Stone(_)) => "E: listen", (Act::Free, Near::None) if self.warmth > 0.8 => "E: dig here!", (Act::Free, Near::None) if self.warmth > 0.55 => "hot!", (Act::Free, Near::None) if self.warmth > 0.25 => "warm...", (Act::Free, _) if self.tummy < 0.2 => "hungry! find a berry bush", (Act::Free, _) if self.energy < 0.2 => "sleepy... find the nest", _ => "" };
+                let hint = match (self.act, near) { (Act::Free, Near::Keep(_)) => "E: open the chest", (Act::Free, Near::Spot(k)) => (PLACES[k as usize].hint)(self).unwrap_or(""), (Act::Ride, _) => "E: hop off", (Act::Free, Near::Whale) => "E: ride the whale!", (Act::Free, Near::Bush(_)) => "E: eat berries", (Act::Free, Near::Folk(2)) => "E: talk or shop", (Act::Free, Near::Folk(0)) => "E: talk to Miss Fern", (Act::Free, Near::Folk(_)) => "E: talk to Mr Moss", (Act::Free, Near::Chest(_)) => "E: open the chest", (Act::Free, Near::Hole(_)) => "E: hop in!", (Act::Free, Near::House(k)) => ["E: go into the school", "E: go into the shop", "E: go home"][k as usize], (Act::Free, Near::Door) => "E: go outside", (Act::Free, Near::Shelf) => "E: look at your treasures", (Act::Free, Near::Race(1)) => "E: start the race!", (Act::Free, Near::Race(_)) => "E: fly the sky rings!", (Act::Free, Near::Nest) => "E: nap", (Act::Free, Near::Steed) => "E: ride Gale", (Act::Free, Near::Keeper) => if self.bells >= 10 && self.hunting && !self.done && (self.fun.asked || self.favour as usize >= FAVOURS.len()) { "E: trade 10 bells" } else { "E: say hello" }, (Act::Free, Near::Stone(_)) => "E: listen", (Act::Free, Near::None) if self.warmth > 0.8 => "E: dig here!", (Act::Free, Near::None) if self.warmth > 0.55 => "hot!", (Act::Free, Near::None) if self.warmth > 0.25 => "warm...", (Act::Free, _) if self.tummy < 0.2 => "hungry! find a berry bush", (Act::Free, _) if self.energy < 0.2 => "sleepy... find the nest", _ => "" };
                 let hint = if self.lit_t > 6. { "" } else if near == Near::None && self.lamp_ready() && self.by_tower() { "" } else if near == Near::None && self.vine_here() { "hold Z: climb the vine!" } else { hint };
                 let (px, pz) = (self.pos.x - RIDE[0].x, self.pos.z - RIDE[0].z); let hint = if !hint.is_empty() || self.act != Act::Free || self.room > 0 || self.fun.run > 0 { hint } else if self.mount && self.speed < 0.1 { "E: hop off" } else if !self.mount && px * px + pz * pz < 5.8 { "Ride Gale here to race!" } else { hint };
                 if self.hist_t < 3. && self.hist[4] != 255 && (self.room > 0 || !self.mope_by()) { self.score(g); }

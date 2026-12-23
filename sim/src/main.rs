@@ -109,6 +109,16 @@ fn main() {
     }
     if a.get(1).map(|s| s == "whale").unwrap_or(false) { for s in 1..5 { let mut g = Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), s, None)); println!("whale: (puffs of 12, landed) {:?}", g.try_whale()); } return; }
     // fuzz SEED FRAMES: mash random keys, checking for crashes, bad numbers and save round trips.
+    // Plays the stories of the wide land by themselves: `tale` for all, or `tale 3` for one.
+    if a.get(1).map(|s| s == "tale").unwrap_or(false) {
+        use lumkin_core::{game::{crag, dunes, fen, glass, shard, thistle, wood}, lay::REGIONS};
+        let all: [fn(&mut Game) -> bool; 7] = [crag::try_it, glass::try_it, wood::try_it, dunes::try_it, thistle::try_it, fen::try_it, shard::try_it]; let mut told = 0;
+        for (k, f) in all.iter().enumerate() { if a.get(2).is_some_and(|q| q.parse() != Ok(k + 1)) { continue; } let mut g = Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 7, None));
+            let ok = f(&mut g); let end = g.tale(k + 1) == 3; told += (ok && end) as u32; println!("{:<14} {} (step {}, healthy {})", REGIONS[k + 1].name, if ok && end { "story finished" } else { "NOT FINISHED" }, g.tale(k + 1), g.healthy()); }
+        // Every hidden chest can be stood beside and opened.
+        for k in 1..8 { if a.get(2).is_some_and(|q| q.parse() != Ok(k)) { continue; } let c = lumkin_core::game::tales::KEEPS[k].0; let mut g = Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 7, None)); let to = REGIONS[k].at; let d = ((to.x - c.x).powi(2) + (to.z - c.z).powi(2)).sqrt(); g.setup_tale(k, c.x + (to.x - c.x) / d * 3., c.z + (to.z - c.z) / d * 3.); let there = g.walk_to(c, 1.2, 20.); g.press_e(); println!("chest {k}: reached {there}, opened {}, at {:?}", g.tales.chests >> k & 1 == 1, g.place()); }
+        println!("{told} stories finished"); return;
+    }
     if a.get(1).map(|s| s == "paths").unwrap_or(false) { tour::paths(|| Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 7, None)), a[2].parse().unwrap()); return; }
     // Loads real saves, walks a little, saves again, and shows what came through.
     if a.get(1).map(|s| s == "load").unwrap_or(false) {

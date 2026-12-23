@@ -6,6 +6,7 @@ use crate::models::*;
 use crate::tex;
 use crate::world::*;
 use crate::Game;
+use crate::game::{crag, dunes, fen, glass, shard, thistle, wood};
 
 /// What a region's own file adds to the world. Every hook is optional: write `Place { draw, ..NOTHING }`.
 /// To add one: make `core/src/yours.rs`, declare it in `game.rs` next to `fun` (`#[path = "yours.rs"] pub mod yours;`, with
@@ -26,10 +27,14 @@ pub struct Place {
     pub hint: fn(&Game) -> Option<&'static str>, pub act: fn(&mut Game),
     /// Marks on the map. The function given turns land x, z into map pixels; the flag says whether it is the whole land (use tiny marks) or the close-up.
     pub mark: fn(&Game, &mut Gfx, &dyn Fn(f32, f32) -> (i32, i32), bool),
+    /// The pet has played one of the five notes within `r`. Say true to keep it from being heard as part of a song.
+    pub note: fn(&mut Game, usize) -> bool,
+    /// Where the arrow should point while this story is not over, and what to do there (32 letters at most).
+    pub goal: fn(&Game) -> Option<(V3, &'static str)>,
 }
-pub const NOTHING: Place = Place { region: 0, r: 0., collide: |_, _| {}, stand: |_, _| None, draw: |_, _, _| {}, see: 60., update: |_, _| {}, hint: |_| None, act: |_| {}, mark: |_, _, _, _| {} };
+pub const NOTHING: Place = Place { region: 0, r: 0., collide: |_, _| {}, stand: |_, _| None, draw: |_, _, _| {}, see: 60., update: |_, _| {}, hint: |_| None, act: |_| {}, mark: |_, _, _, _| {}, note: |_, _| false, goal: |_| None };
 /// Everyone who has something to add.
-pub static PLACES: &[Place] = &[];
+pub static PLACES: &[Place] = &[crag::PLACE, glass::PLACE, wood::PLACE, dunes::PLACE, thistle::PLACE, fen::PLACE, shard::PLACE];
 impl Place { pub fn near(&self, p: V3, more: f32) -> bool { let c = REGIONS[self.region].at; let (dx, dz, r) = (p.x - c.x, p.z - c.z, self.r + more); dx * dx + dz * dz < r * r } }
 
 /// Keeps track of where the pet is, and shows a region's name as it arrives.

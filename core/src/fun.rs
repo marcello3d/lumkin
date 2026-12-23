@@ -15,7 +15,7 @@ const STAR: [[f32; 2]; 2] = [[30., 40.], [14., 22.]];
 const EAR: f32 = 196.;
 const NO: Mope = Mope { p: v3(0., 0., 0.), tune: [0; 3], n: 1, at: 0, bells: 0, age: 0., flee: 0., glad: 0., on: false };
 pub struct Fun {
-    mopes: [Mope; 3], wait: f32, pub cheered: u8,
+    mopes: [Mope; 3], pub(super) wait: f32, pub cheered: u8,
     /// The race being run (0 none, 1 Gale, 2 sky), the next gate, and the clock: below zero is the countdown.
     pub run: u8, gate: u8, clock: f32, pub best: [u8; 2],
     cap: usize, cap_t: f32, chain: u8,
@@ -188,6 +188,7 @@ impl Game {
     /// Where to go next and why. Songs and missions take turns, so there is always something new.
     pub(super) fn guide(&self) -> (Option<V3>, &'static str) {
         if self.fun.run > 0 { return (Some(self.gate_at(self.fun.gate as usize)), "Race through the rings!"); }
+        if let Some(g) = self.tale_goal() { return g; }
         let songs = self.learned.count_ones() as u8;
         if self.quest < 6 && (self.qs > 0 || songs > self.quest) {
             let (from, want, ..) = QUESTS[self.quest as usize]; let who = |k: u8| if k == 3 { KEEPER } else { FOLK[k as usize % 3] };
@@ -214,6 +215,7 @@ impl Game {
         if self.fun.best[1] == 0 { return (Some(TOWER), "Sky rings: start on the tower top"); }
         if !self.hunting || (self.favour as usize) < finds::FAVOURS.len() && !self.fun.asked { return (Some(KEEPER), "Say hello to the Keeper"); }
         if self.curios < 8 { let (x, z) = finds::ring(self.curios as usize); return (Some(v3(x, 0., z)), "Dig for treasure: warm, hot!"); }
+        if let Some(at) = self.tale_next() { return (Some(at), "Someone far away needs a friend"); }
         if self.sparks != 0xf_ffff { return (None, "Lost sparks are hiding. See TAB"); }
         (None, "You are a champion! Explore and play")
     }
