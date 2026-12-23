@@ -33,6 +33,8 @@ pub struct Fun {
 }
 impl Fun { pub const fn new() -> Fun { Fun { mopes: [NO; 3], wait: 16., cheered: 0, run: 0, gate: 0, clock: 0., best: [0; 2], cap: 9, cap_t: 0., chain: 0, duel: [0; 5], round: 0, told: "", told_t: 0., asked: false, away: 0., show: 0, show_t: 0., chat: 0, swing: 0., lift: 0., puffs: 0, dash: v3(0., 0., 0.), dash_t: 0., dashes: 0, dash_k: 9, wish_n: 0, wish_t: 45., swim: 0., rings: [(v3(0., 0., 0.), 9.); 6], ring_i: 0, ring_t: 0. } } }
 
+/// The sky whale's round, at the angle `a`: how far from the middle, and how high the cloud puffs hang. It climbs to pass the shoulder of Highcrag.
+pub(super) fn whale_path(a: f32) -> (f32, f32) { let d = wrap_angle(a - 1.405); (40., 9. + 5.6 * expn(d * d * 9.)) }
 impl Game {
     pub(super) fn holding(&self) -> bool { self.fun.run > 0 && self.fun.clock < 0. }
     fn chord(&mut self, ns: &[usize], up: f32) { for (z, n) in ns.iter().enumerate() { self.synth.play(Tone::Chime, SCALE[*n] * up, 0., 0.7 + z as f32 * 0.3, 0.2); } }
@@ -53,8 +55,8 @@ impl Game {
         if self.grounded { self.fun.chain = 0; }
         if self.vel.y > 1. || !matches!(self.act, Act::Free | Act::Dance) { return; }
         for (k, c) in CAPS.iter().enumerate() {
-            let (dx, dz) = (self.pos.x - c.x, self.pos.z - c.z); let y = self.world.floor(c.x, c.z);
-            if dx * dx + dz * dz < 0.72 && self.pos.y < y + 0.7 {
+            let (dx, dz) = (self.pos.x - c.x, self.pos.z - c.z); if dx * dx + dz * dz >= 0.72 { continue; } let y = self.world.floor(c.x, c.z);
+            if self.pos.y < y + 0.7 {
                 self.fun.chain = (self.fun.chain + 1).min(9); self.fun.cap = k; self.fun.cap_t = 1.;
                 self.vel.y = 8.6 + 0.6 * self.fun.chain.min(3) as f32; self.pos.y = self.pos.y.max(y + 0.55); self.grounded = false; self.flaps = 0; self.wing_air = 1.; self.squash = -0.35; self.flap = 1.; self.joy = (self.joy + 0.015).min(1.); self.happy = 1.;
                 let q = v3(c.x, y + 0.6, c.z); self.burst(q, 10, rgb(0xffc0a0), 1.4); let up = 1. + 0.12 * self.fun.chain.min(5) as f32; self.synth.play(Tone::Blip, 260. * up, 1500., 0.25, 0.25);
@@ -76,12 +78,6 @@ impl Game {
         let to = self.gate_at(self.fun.gate as usize); self.yaw = atan2(to.x - self.pos.x, to.z - self.pos.z); self.cam_yaw = self.yaw; self.msg_t = 0.;
     }
     fn gate_at(&self, g: usize) -> V3 { if self.fun.run == 2 { SKY[g % SKY.len()] } else { let c = RIDE[g % RIDE.len()]; v3(c.x, self.world.floor(c.x, c.z) + 1.3, c.z) } }
-    /// Berries grabbed on the run, from the ground or from Gale's back: the race goes on.
-    pub(super) fn snack(&mut self, b: u8) {
-        self.fruit[b as usize] = 0.; self.tummy = (self.tummy + 0.34).min(1.); self.wish(4); self.love(0.06, 1.); self.dirty = true;
-        let c = BUSHES[b as usize]; let q = v3(c.x, self.world.floor(c.x, c.z) + 1., c.z); self.burst(q, 10, rgb(0xff5a5a), 1.4);
-        self.synth.play(Tone::Blip, 520., 900., 0.12, 0.25); self.say("Yum! Keep going!", "");
-    }
     fn race(&mut self, dt: f32) {
         if self.fun.run == 0 { return; }
         let was = self.fun.clock; self.fun.clock += dt; let t = self.fun.clock; let k = self.fun.run as usize - 1;
@@ -115,7 +111,10 @@ impl Game {
             if go { self.joy = (self.joy + 0.004).min(1.); for _ in 0..3 { let v = v3(self.rng.range(-0.8, 0.8), self.rng.range(0.9, 1.7), self.rng.range(-0.8, 0.8)); self.part(v3(p.x, WATER + 0.05, p.z) + f * 0.35, v, rgb(0xd8ecf4), 0.45, 5.); } let k = 0.5 + 0.5 * self.rng.f(); self.synth.play(Tone::Blip, 330. * k + 160., -500., 0.09, 0.09); }
         }
         // Now and then a fish comes up.
-        if self.rng.f() < dt * 0.12 { let (c, r) = if self.rng.f() < 0.5 { (POND, 2.3) } else { (LAKE, 3.8) }; let (a, r) = (self.rng.f() * TAU, r * self.rng.f()); self.ripple(v3(c.x + r * cos(a), WATER, c.z + r * sin(a))); }
+        if self.rng.f() < dt * 0.12 { 
+            // In whichever pool is nearest, and not too far from the pet to be seen.
+            let mut best = (99f32, POOLS[0]); for p in POOLS { let d = self.pos - p.0; let d = sqrt(d.x * d.x + d.z * d.z) - p.1; if d < best.0 { best = (d, p); } } let (gap, (c, r, ..)) = best;
+            let (c, r) = if r < 6. { (c, r * 0.82) } else { let n = v3(self.pos.x - c.x, 0., self.pos.z - c.z); (c + n.norm() * clamp(gap + r - 4., 0., r - 3.), 3.) }; let (a, r) = (self.rng.f() * TAU, r * self.rng.f()); self.ripple(v3(c.x + r * cos(a), WATER, c.z + r * sin(a))); }
     }
     // ---- mopes ----
     fn mopes(&mut self, dt: f32) {
@@ -125,7 +124,7 @@ impl Game {
         if self.fun.wait <= 0. {
             self.fun.wait = if night { 12. } else { 24. } + self.rng.f() * 10.;
             let a = self.cam_yaw + self.rng.range(-0.7, 0.7); let q = self.pos + v3(sin(a) * 8.5, 0., cos(a) * 8.5);
-            let hid = HOUSES.iter().any(|h| { let (d, o) = (q - self.pos, h.at - self.pos); let t = clamp((o.x * d.x + o.z * d.z) * (1. / 72.25), 0., 1.); let (x, z) = (o.x - d.x * t, o.z - d.z * t); x * x + z * z < 3.2 });
+            let hid = HOUSES.iter().any(|h| { let (d, o) = (q - self.pos, h.at - self.pos); let t = clamp((o.x * d.x + o.z * d.z) * (1. / 72.25), 0., 1.); let (x, z) = (o.x - d.x * t, o.z - d.z * t); x * x + z * z < 3.2 }) || abs(self.world.floor(q.x, q.z) - self.pos.y) > 3.5;
             if let (Some(y), false) = (self.world.ground(q.x, q.z), wet(q.x, q.z, 0.4) || hid) { if let Some(i) = self.fun.mopes.iter().position(|m| !m.on) {
                 let know = self.learned.count_ones(); let n = if know < 2 { 1 } else if know < 4 { 2 } else { 3 }; let r = self.rng.next();
                 self.fun.mopes[i] = Mope { p: v3(q.x, y, q.z), tune: [(r >> 4) as u8 % 5, (r >> 12) as u8 % 5, (r >> 20) as u8 % 5], n, on: true, ..NO };
@@ -246,7 +245,7 @@ impl Game {
         if floor(self.fun.dash_t * 6.) != floor((self.fun.dash_t + dt) * 6.) { self.synth.play(Tone::Blip, 300., 300., 0.05, 0.18); let p = v3(c.x, self.world.floor(c.x, c.z) + 0.1, c.z); self.burst(p, 3, rgb(0xb89a70), 0.9); }
     }
     // ---- riding the whale ----
-    fn puff_at(&self, k: usize) -> V3 { let s = self.days as u32 * 31 + k as u32; let a = k as f32 * TAU / 12.; let r = 26.5 + (hash(s) - 0.5) * 6.4; v3(r * cos(a), 6.9 + (hash(s + 500) - 0.5) * 5., r * sin(a)) }
+    fn puff_at(&self, k: usize) -> V3 { let s = self.days as u32 * 31 + k as u32; let a = k as f32 * TAU / 12.; let (r, y) = whale_path(a); let r = r + (hash(s) - 0.5) * 6.4; v3(r * cos(a), y + (hash(s + 500) - 0.5) * 5., r * sin(a)) }
     pub(super) fn puffs(&mut self, dt: f32, i: &Input) {
         self.fun.lift = clamp(self.fun.lift + i.y * dt * 3.6, -3., 3.4); self.fun.swing = clamp(self.fun.swing + i.x * dt * 4.4, -4., 4.);
         for k in 0..12 { if self.fun.puffs >> k & 1 == 1 { continue; } let q = self.puff_at(k); let d = q - self.pos; if d.dot(d) > 6.8 { continue; }
@@ -263,7 +262,7 @@ impl Game {
     }
     #[inline(never)]
     pub(super) fn draw_fun(&self, g: &mut Gfx) {
-        for (k, c) in CAPS.iter().enumerate() { let p = v3(c.x, self.world.floor(c.x, c.z), c.z); let d = p - g.eye; if d.dot(d) > 700. || !g.sees(p + v3(0., 0.5, 0.), 1.) { continue; }
+        for (k, c) in CAPS.iter().enumerate() { let d = *c - g.eye; if d.x * d.x + d.z * d.z > 700. { continue; } let p = v3(c.x, self.world.floor(c.x, c.z), c.z); if !g.sees(p + v3(0., 0.5, 0.), 1.) { continue; }
             let s = if self.fun.cap == k { self.fun.cap_t * sin(self.fun.cap_t * 14.) * 0.35 } else { 0.02 * sin(self.t * 2. + k as f32) };
             cone(g, &M::trans(p), 0.2, 0.15, 0.42, 6, rgb(0xe8dcc0), 0.); let col = [rgb(0xf08a5c), rgb(0x58b8b0), rgb(0xe8b04a)][k % 3];
             let top = p + v3(0., 0.46 * (1. - s), 0.); ell(g, &M::trans(top), v3(0.78 * (1. + s * 0.5), 0.24 * (1. - s), 0.78 * (1. + s * 0.5)), col, 10, 5, 0.08);
@@ -304,6 +303,9 @@ impl Game {
     }
     pub(super) fn told(&self) -> Option<&'static str> { if self.fun.told_t > 0. && self.fun.run == 0 && self.act == Act::Free { Some(self.fun.told) } else { None } }
     // ---- test hooks ----
+    /// What to press to get to a point, and a way onto Gale's back at once.
+    pub fn steer(&self, x: f32, z: f32) -> Input { let a = atan2(x - self.pos.x, z - self.pos.z) - self.cam_yaw; Input { x: sin(a), y: cos(a), ..Default::default() } }
+    pub fn setup_ride(&mut self, on: bool) { self.mount = on; self.steed = self.pos; }
     /// Plays a race by itself and returns its time, to check that every gate can be reached.
     pub fn try_race(&mut self, k: u8) -> (f32, u8) {
         self.setup(3, 31, 127, 0.3, RIDE[0].x, RIDE[0].z); self.lit = true; if k == 1 { self.mount = true; } else { self.pos = v3(TOWER.x, self.world.floor(TOWER.x, TOWER.z) + 4.35, TOWER.z); } self.start_race(k);
@@ -312,14 +314,6 @@ impl Game {
             let to = self.gate_at(self.fun.gate as usize) - self.pos; let a = wrap_angle(atan2(to.x, to.z) - self.cam_yaw); beat = !beat; let low = to.y > 0.3;
             let i = Input { x: sin(a), y: cos(a), jump: k == 2 && low && (self.wing_air > 0. && f % 9 != 0), ..Default::default() }; self.update(1. / 30., &i);
         } (last, self.fun.gate)
-    }
-    /// Tries things in the middle of a race. Returns: ate, tummy grew, still racing after eating, still racing after talking.
-    pub fn try_race_snack(&mut self, k: u8) -> [bool; 4] {
-        self.setup(3, 31, 127, 0.3, RIDE[0].x, RIDE[0].z); self.lit = true; self.mount = k == 1; self.start_race(k); let go = Input { action: true, ..Default::default() };
-        for _ in 0..100 { self.update(1. / 30., &Input::default()); }
-        let at = |g: &mut Game, c: V3| { let p = v3(c.x + 1.2, 0., c.z); g.pos = v3(p.x, g.world.floor(p.x, p.z), p.z); if g.mount { g.steed = g.pos; } g.vel = V3::default(); g.grounded = true; g.update(1. / 30., &Input::default()); g.update(1. / 30., &go); g.update(1. / 30., &Input::default()); };
-        self.fruit[0] = 1.; self.tummy = 0.3; at(self, BUSHES[0]); let (ate, grew, on) = (self.fruit[0] < 0.5, self.tummy > 0.5, self.fun.run == k);
-        self.msg_t = 0.; at(self, FOLK[1]); [ate, grew, on, self.fun.run == k && self.msg_t > 0.]
     }
     /// A tireless player who only follows the gold arrow. Returns what to press, and reports each step finished.
     pub fn robot(&mut self, f: u32, stuck: &mut f32, was: &mut V3) -> Input {

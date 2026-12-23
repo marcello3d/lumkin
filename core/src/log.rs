@@ -16,8 +16,8 @@ pub const GOT: usize = 30; pub const SPENT: usize = 31; pub const LOST: usize = 
 pub const RIDE: usize = 38; pub const WHALE: usize = 39; pub const LESSON: usize = 40; pub const SONG: usize = 41; pub const DUEL: usize = 46; pub const SOUND: usize = 47; pub const FULL: usize = 48;
 /// Longest stretch without getting anywhere new, in seconds, and the map square it ended in.
 pub const STUCK: usize = 50; pub const STUCK_AT: usize = 51;
-/// Seconds in each 6 m square of the isle, 8 by 8, south-west corner first.
-pub const HEAT: usize = 64;
+/// Seconds in each 18 m square of the land, 8 by 8, south-west corner first. (Version 1 had 6 m squares of the old isle alone: see `widen`.)
+pub const HEAT: usize = 64; const VERSION: u16 = 2;
 /// The last milestones, oldest overwritten: kind in the top 4 bits, how many so far in the next 5... see `mark`.
 pub const RING: usize = 128; pub const RINGS: usize = 60; pub const RING_I: usize = 52;
 
@@ -30,6 +30,14 @@ impl Log {
     pub fn get(&self, k: usize) -> u16 { (self.w[k / 2 % WORDS] >> (k % 2 * 16)) as u16 }
     fn put(&mut self, k: usize, v: u16) { let s = k % 2 * 16; let w = &mut self.w[k / 2 % WORDS]; *w = *w & !(0xffff << s) | (v as u32) << s; }
     pub fn add(&mut self, k: usize, n: u16) { if self.on { let v = self.get(k).saturating_add(n); self.put(k, v); } }
+    /// Turns a version 1 table into this version. Its small squares lie exactly inside the big ones, so their seconds are added up
+    /// and nothing is lost; everything else means what it always did.
+    fn widen(&mut self) {
+        const TO: [usize; 8] = [2, 3, 3, 3, 4, 4, 4, 5]; let big = |k: usize| TO[k / 8 % 8] * 8 + TO[k % 8]; let mut sum = [0u16; 16];
+        for k in 0..64 { let b = big(k); let at = (b / 8 - 2) * 4 + b % 8 - 2; sum[at] = sum[at].saturating_add(self.get(HEAT + k)); self.put(HEAT + k, 0); }
+        for (n, v) in sum.iter().enumerate() { self.put(HEAT + (n / 4 + 2) * 8 + n % 4 + 2, *v); }
+        let at = big(self.get(STUCK_AT) as usize); self.put(STUCK_AT, at as u16);
+    }
     /// Notes a milestone: two table places hold its minute, then its kind (high byte) and count (low byte).
     fn mark(&mut self, kind: u8, n: u8) {
         if !self.on { return; }
@@ -46,7 +54,7 @@ impl Game {
         let was = self.log.seen; self.log.seen = now;
         if self.scene == Scene::Egg && !self.log.playing && !was.stage0 && now.stage0 { self.log.add(EGGS, 1); }
         if self.scene != Scene::Play { self.log.playing = false; return; }
-        if !self.log.playing { self.log.playing = true; self.log.dry = 0; self.log.add(VISITS, 1); if self.log.on { self.log.put(VER, 1); } return; }
+        if !self.log.playing { self.log.playing = true; self.log.dry = 0; self.log.add(VISITS, 1); if self.log.on { if self.log.get(VER) == 1 { self.log.widen(); } self.log.put(VER, VERSION); } return; }
         let l = &mut self.log;
         for (k, (a, b)) in was.counts.iter().zip(&now.counts).enumerate() { if b > a { l.mark(k as u8 + 1, *b); } }
         if now.bells > was.bells { l.add(GOT, (now.bells - was.bells) as u16); l.dry = l.dry.saturating_sub(20); }
@@ -60,11 +68,11 @@ impl Game {
         l.tick += dt; if l.tick < 1. { return; }
         l.tick -= 1.; if !l.on { return; }
         l.w[0] = l.w[0].saturating_add(1); l.dry = l.dry.saturating_add(1);
-        let (x, z) = (self.pos.x, self.pos.z); let sq = |v: f32| (math::clamp(v + 24., 0., 47.9) / 6.) as usize; let at = sq(z) * 8 + sq(x);
+        let (x, z) = (self.pos.x, self.pos.z); let sq = |v: f32| (math::clamp(v + 72., 0., 143.9) * (1. / 18.)) as usize; let at = sq(z) * 8 + sq(x);
         let (page, room, away, slow, full) = (self.page as usize, self.room as usize, self.fun.away, self.fps < 27., self.bells >= 99);
         let how = if self.act == Act::Ride { 6 } else if self.act == Act::Sleep { 4 } else if self.act == Act::Dance { 5 } else if self.mount { 1 } else if self.fun.swim > 0.5 { 2 } else if !self.grounded { 3 } else { 0 };
         let l = &mut self.log;
-        if page > 0 { l.add(PAGE + (page - 1).min(3), 1); } else if room > 0 { l.add(ROOM + (room - 1).min(2), 1); } else { l.add(T + how, 1); l.add(HEAT + at, 1); }
+        if page > 0 { l.add(PAGE + [0, 0, 1, 2, 3, 0][page.min(5)], 1); } else if room > 0 { l.add(ROOM + (room - 1).min(2), 1); } else { l.add(T + how, 1); l.add(HEAT + at, 1); }
         if away > 5. { l.add(T + 7, 1); } if slow { l.add(T + 8, 1); } if full { l.add(FULL, 1); }
         if l.dry > l.get(STUCK) { let d = l.dry; l.put(STUCK, d); l.put(STUCK_AT, at as u16); }
     }

@@ -71,7 +71,7 @@ impl Card {
             // The wind bends the top more than the trunk.
             let up = ((size - v) << 8) / size; let left = self.at.0 + (self.sway * (up * up >> 8));
             let x0 = ((left + l * self.big.0 + 0x7fff) >> 16).max(0); let x1 = ((left + r * self.big.0 + 0x7fff) >> 16).min(W as i32);
-            if x0 >= x1 { continue; }
+            if x0 >= x1 { continue; } crate::gfx::count::add(crate::gfx::count::CARDS, (x1 - x0) as u32);
             // Rounding may put the first or last pixel a hair outside; keep every step inside the row.
             let first = ((((x0 << 16) + 0x8000 - left) as i64 * self.step.0 as i64) >> 16) as i32;
             let n = x1 - x0; let end = (size << 16) - 1; let u = first.clamp(0, end); let n = if self.step.0 > 0 && u + (n - 1) * self.step.0 > end { (end - u) / self.step.0 + 1 } else { n };

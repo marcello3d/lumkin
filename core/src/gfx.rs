@@ -8,6 +8,12 @@ pub const SF: f32 = S as f32;
 pub const W: usize = 240 * S;
 pub const H: usize = 135 * S;
 pub const NEAR: f32 = 0.35;
+/// What a frame costs, counted only for the simulator's `tour`. On the Cardputer these calls are nothing at all.
+pub mod count {
+    pub const CMDS: usize = 0; pub const SAMPLES: usize = 1; pub const FLASH: usize = 2; pub const BAKED: usize = 3; pub const GROUND: usize = 4; pub const CARDS: usize = 5; pub const TRIS: usize = 6; pub const DISCS: usize = 7;
+    #[cfg(feature = "count")] pub static N: [core::sync::atomic::AtomicU32; 8] = [const { core::sync::atomic::AtomicU32::new(0) }; 8];
+    #[inline(always)] pub fn add(_k: usize, _n: u32) { #[cfg(feature = "count")] N[_k].fetch_add(_n, core::sync::atomic::Ordering::Relaxed); }
+}
 
 pub const OPAQUE: u8 = 0;
 pub const ADD: u8 = 1;
@@ -290,7 +296,7 @@ impl Target {
                     // Rounding on thin triangles can overshoot; pull both ends back into range.
                     if s < low || s > top || e < low || e > top { let t = s.clamp(low, top); dc[n] = if m > 0 { ((e.clamp(low, top) - t) as f32 * recip(m as f32)) as i32 } else { 0 }; c0[n] = t; } else { c0[n] = s; }
                 }
-                let at = y as usize * W + x0 as usize; let len = (m + 1) as usize;
+                let at = y as usize * W + x0 as usize; let len = (m + 1) as usize; count::add(count::TRIS, len as u32);
                 debug_assert!(at + len <= W * H);
                 // Safety: 0 <= y < H and 0 <= x0 < x1 <= W, and `new` checked that both buffers hold W * H pixels.
                 let (fb, zb) = unsafe { (self.fb.add(at), self.zb.add(at)) };
@@ -334,7 +340,7 @@ impl Target {
             let dy = y as f32 + 0.5 - cy;
             let half = sqrt(r * r - dy * dy);
             let (x0, x1) = (clamp(cx - half + 0.5, 0., W as f32) as usize, clamp(cx + half + 0.5, 0., W as f32) as usize);
-            if x0 >= x1 { continue; }
+            if x0 >= x1 { continue; } count::add(count::DISCS, (x1 - x0) as u32);
             // Safety: this row belongs to this core alone.
             let (fb, zb) = unsafe { (core::slice::from_raw_parts_mut(self.fb.add(y * W), W), core::slice::from_raw_parts_mut(self.zb.add(y * W), W)) };
             // Brightness falls with squared distance; step it with two additions per pixel (16.16).
@@ -367,7 +373,7 @@ impl<'a> Gfx<'a> {
         if let Some(q) = q { q.finish(); unsafe { *q.target.get() = t; } q.own.store(0, Relaxed); q.wait.store(0, Relaxed); q.split.store(H as u32 / 2, Relaxed); }
         Gfx { fog_k, fb: t.fb, t, q, _own: PhantomData, env, eye: V3::default(), rt: v3(1., 0., 0.), fw: v3(0., 0., 1.), cy: H as f32 * 0.5, focal: 150.0 * SF, tris: 0, detail: 1.0 }
     }
-    #[inline] fn emit(&mut self, c: Cmd) { match self.q { Some(q) => q.push(c), None => unsafe { self.t.run(&c, 0, H as i32) } } }
+    #[inline] fn emit(&mut self, c: Cmd) { count::add(count::CMDS, 1); match self.q { Some(q) => q.push(c), None => unsafe { self.t.run(&c, 0, H as i32) } } }
     /// Waits for queued work, then allows drawing straight into the picture (text, panels, fades).
     pub(crate) fn px(&mut self) -> &mut [u16] {
         if let Some(q) = self.q { q.finish(); }
@@ -496,6 +502,14 @@ impl<'a> Gfx<'a> {
             x += 6 * sc;
         }
         x / q
+    }
+    /// Text and bars that let the picture through: `k` from 0, unseen, to 1, solid.
+    pub fn text_soft(&mut self, s: &str, x: i32, y: i32, sc: i32, c: V3, k: f32) {
+        let mut x = x; for ch in s.bytes() { for (i, col) in crate::font::glyph(ch).iter().enumerate() { let mut j = 0; while j < 8 { let mut n = 0; while j + n < 8 && col >> (j + n) & 1 == 1 { n += 1; } if n > 0 { self.rect_soft(x + i as i32 * sc, y + j * sc, sc, n * sc, c, k); } j += n + 1; } } x += 6 * sc; }
+    }
+    pub fn rect_soft(&mut self, x: i32, y: i32, w: i32, h: i32, c: V3, k: f32) {
+        let q = (clamp(k, 0., 1.) * 32.) as i32; if q == 0 { return; } let (tr, tg, tb) = unpack(pack(c)); let fb = self.px(); let m = S as i32;
+        for j in (y * m).max(0)..((y + h) * m).min(H as i32) { for i in (x * m).max(0)..((x + w) * m).min(W as i32) { let p = &mut fb[j as usize * W + i as usize]; let (r, g, b) = unpack(*p); *p = ((r + ((tr - r) * q >> 5)) << 11 | (g + ((tg - g) * q >> 5)) << 5 | (b + ((tb - b) * q >> 5))) as u16; } }
     }
     pub fn text_c(&mut self, s: &str, y: i32, sc: i32, c: V3) { let x = (240 - s.len() as i32 * 6 * sc + sc) / 2; self.text(s, x, y, sc, c); }
 }

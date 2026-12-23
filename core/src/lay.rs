@@ -12,7 +12,6 @@ pub const NEST: V3 = v3(-6.6, 0., 3.6);
 /// The old stone ring, and the windy hill where the giant kite is tied.
 pub const RING: V3 = v3(10.6, 0., 12.6);
 pub const HILL: V3 = v3(14.6, 0., -6.4);
-const GROVE: V3 = v3(-14.4, 0., 8.4);
 /// The islet hangs in the middle of the Sky Well.
 pub const ISLET: V3 = v3(23.8, 1.6, -13.4);
 pub const ISLET_R: f32 = 2.5;

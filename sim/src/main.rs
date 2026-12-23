@@ -69,7 +69,7 @@ fn main() {
             v.sort_by(|a, b| a.0.total_cmp(&b.0)); for q in v.iter().take(30) { print!("({:.1},{:.1}) rise {:.2}  ", q.1, q.2, q.0); } println!(); for h in &lumkin_core::homes::HOUSES { let y = |a: f32, b: f32| w.floor(h.at.x + a, h.at.z + b); println!("house {:?}: {:.2} {:.2} {:.2} {:.2} centre {:.2}", (h.at.x, h.at.z), y(-1.5, -1.5), y(1.5, -1.5), y(-1.5, 1.5), y(1.5, 1.5), y(0., 0.)); } }
         return;
     }
-    if a.get(1).map(|s| s == "tour").unwrap_or(false) { tour::run(|| Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 7, None))); let b: Vec<u32> = lumkin_core::gfx::count::B.iter().map(|q| q.load(std::sync::atomic::Ordering::Relaxed)).collect(); let t: u64 = b.iter().map(|q| *q as u64).sum(); for (k, n) in ["under 1", "1-2", "2-3", "3-5", "5-8", "8-12", "12-18", "18-32", "32-64", "over 64"].iter().enumerate() { println!("BAND {n:>8} m: {:>4.1}%", b[k] as f64 * 100. / t as f64); } return; }
+    if a.get(1).map(|s| s == "tour").unwrap_or(false) { tour::run(|| Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 7, None))); return; }
     if a.get(1).map(|s| s == "shots").unwrap_or(false) {
         std::fs::create_dir_all(&a[2]).unwrap();
         let mut g = Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 7, None));

@@ -1,66 +1,61 @@
-//! The floating isle: terrain mesh, scenery, seasons and light.
+//! The floating land: ground, water, scenery, seasons and light. Its plan is in `lay.rs`.
 use crate::gfx::*;
 use crate::math::*;
 use crate::models::*;
-use crate::land::{self, Grid, View, CELL, N};
+use crate::land::{self, Grid, View, CELL, F, N, R, UNIT};
+pub use crate::lay::*;
 use crate::tex;
 use crate::trees::{Card, VIEWS};
-use core::cell::Cell;
 
-pub const SEGS: usize = 48;
-/// Typical distance from the middle of the isle to its edge.
-const RADIUS: f32 = 21.6;
-pub const WATER: f32 = -0.32;
+/// How far a change of season has to spread before it is done, and where `wave` rests afterwards.
+const WAVE_DONE: f32 = 145.; pub const WAVE_MAX: f32 = 200.;
 /// Seconds a ripple on the water lasts.
 pub const RIPPLE: f32 = 1.5;
-pub const POND: V3 = v3(5.8, 0., 2.4);
-pub const LAKE: V3 = v3(-11.0, 0., -12.4);
-/// Open water: centre, radius of the surface, and size of the hollow that holds it.
-const POOLS: [(V3, f32, f32, f32); 2] = [(POND, 2.9, 2.5, 1.65), (LAKE, 4.5, 3.9, 2.0)];
-/// True within `edge` of open water.
-pub fn wet(x: f32, z: f32, edge: f32) -> bool { POOLS.iter().any(|p| { let (dx, dz, r) = (x - p.0.x, z - p.0.z, p.1 - 0.07 + edge); dx * dx + dz * dz < r * r }) }
-pub const TOWER: V3 = v3(-4.2, 0., -6.2);
-pub const NEST: V3 = v3(-6.6, 0., 3.6);
-/// The old stone ring, and the windy hill where the giant kite is tied.
-pub const RING: V3 = v3(10.6, 0., 12.6);
-pub const HILL: V3 = v3(14.6, 0., -6.4);
-const GROVE: V3 = v3(-14.4, 0., 8.4);
-pub const ISLET: V3 = v3(23.8, 1.6, -13.4);
-pub const ISLET_R: f32 = 2.5;
-pub const STONES: [V3; 5] = [v3(8.9, 0., 5.6), v3(0.8, 0., 9.4), v3(-15.2, 0., 8.8), v3(10.6, 0., 12.6), v3(24.4, 0., -14.1)];
-pub const BUSHES: [V3; 7] = [v3(2.2, 0., 4.8), v3(-3.6, 0., 7.8), v3(8.6, 0., -2.8), v3(-9.6, 0., -3.6), v3(6.0, 0., 15.4), v3(3.4, 0., -14.6), v3(-18.4, 0., -3.0)];
 /// Hidden moonseeds: in the pond, on the lake, above the tower, over the hilltop, deep in the grove, out over the gap, and in the air by the start.
 pub const SEEDS: [V3; 7] = [v3(5.8, -0.5, 2.4), v3(-11.0, -0.4, -12.4), v3(-4.2, 6.9, -6.2), v3(14.6, 6.6, -5.0), v3(-17.6, 0.9, 10.6), v3(21.3, 3.1, -12.0), v3(0.4, 3.4, 0.6)];
-const TREES: [(f32, f32, f32); 22] = [(-1.8, 5.4, 1.0), (5.0, 7.6, 1.2), (-6.2, 8.6, 1.1), (11.4, 0.6, 0.9), (4.2, -5.4, 1.3), (7.4, -9.2, 1.0), (1.2, -10.4, 1.1), (-11.6, 2.6, 0.9), (-15.8, -6.6, 1.2), (3.0, -1.6, 0.8),
-    // The grove.
-    (-12.6, 6.4, 1.3), (-16.4, 6.0, 1.5), (-12.8, 10.6, 1.4), (-17.8, 8.4, 1.2), (-15.0, 12.4, 1.5), (-10.4, 13.4, 1.1), (-19.2, 4.2, 1.0),
-    (0.6, 17.4, 1.2), (16.6, 6.2, 1.1), (18.0, 1.4, 1.3), (-3.6, -18.0, 1.3), (9.4, -16.0, 1.2)];
 
-pub struct World { grid: &'static mut Grid, view: View, rim: [(f32, f32, f32); SEGS], row: usize, left: usize, baked: f32, pub season: u8, pub prev: u8, pub wave: f32, pub origin: V3,
-    sides: [Cell<Side>; TREES.len()] }
+include!(concat!(env!("OUT_DIR"), "/sizes.rs"));
+/// What grows, sorted by blocks of 8 m, and where each block starts. Eight bytes each: see `shape.rs`.
+static GROWTH: [u8; THINGS * 8] = *include_bytes!(concat!(env!("OUT_DIR"), "/things.bin"));
+static START: [u8; (BLOCKS * BLOCKS + 1) * 2] = *include_bytes!(concat!(env!("OUT_DIR"), "/start.bin"));
+const BLOCKS: usize = 18;
+/// The edge of the land, then that of the Sky Well.
+static RIM: [u8; (RIMS + WELLS) * 12] = *include_bytes!(concat!(env!("OUT_DIR"), "/rim.bin"));
+fn rim(k: usize) -> V3 { let f = |n: usize| { let b = &RIM[k * 12 + n * 4..][..4]; f32::from_le_bytes([b[0], b[1], b[2], b[3]]) }; v3(f(0), f(1), f(2)) }
+/// A tree (`what` 0), bush (1), boulder (2) or dry scrub (3). `look` decides how it looks.
+#[derive(Clone, Copy)] pub struct Thing { pub p: V3, pub s: f32, pub what: u8, look: u8 }
+fn thing(n: usize) -> Thing {
+    count::add(count::FLASH, 2); let b = &GROWTH[n * 8..][..8]; let at = |k: usize| i16::from_le_bytes([b[k], b[k + 1]]) as f32 * 0.01;
+    Thing { p: v3(at(0), land::LOW + u16::from_le_bytes([b[4], b[5]]) as f32 * (UNIT / 64.0), at(2)), s: b[6] as f32 * 0.02, what: b[7] & 3, look: b[7] >> 2 }
+}
+fn block(k: usize) -> core::ops::Range<usize> { let b = &START[k * 2..][..4]; u16::from_le_bytes([b[0], b[1]]) as usize..u16::from_le_bytes([b[2], b[3]]) as usize }
+/// Things looked at closely in one frame, and trees whose showing side is remembered.
+const MOST: usize = 64; const SIDES: usize = 64;
+
+pub struct World { grid: &'static mut Grid, view: View, row: usize, far: usize, fresh: bool, baked: f32, pub season: u8, pub prev: u8, pub wave: f32, pub origin: V3,
+    /// How far away things still grow, so that there are never too many at once; what is in view; and which tree each side is about.
+    reach: f32, grown: f32, crowd: usize, list: [u16; MOST], sides: [Side; SIDES] }
 /// Which side of a tree is showing, which one it is taking over from, the stored size in use, when the side changed, and when the tree was last drawn.
 #[derive(Clone, Copy, Default)]
-struct Side { now: u8, was: u8, level: u8, since: f32, seen: f32 }
+struct Side { who: u16, now: u8, was: u8, level: u8, since: f32, seen: f32 }
 
-/// Within `w` of the line from `a` to `b`.
-fn near_line(x: f32, z: f32, a: V3, b: V3, w: f32) -> bool { let (ex, ez) = (b.x - a.x, b.z - a.z); let k = clamp(((x - a.x) * ex + (z - a.z) * ez) / (ex * ex + ez * ez), 0., 1.); let (dx, dz) = (x - a.x - ex * k, z - a.z - ez * k); dx * dx + dz * dz < w * w }
-fn gauss(x: f32, z: f32, c: V3, r: f32) -> f32 { let (dx, dz) = (x - c.x, z - c.z); if dx * dx + dz * dz > 9.0 * r * r { return 0.0; } expn((dx * dx + dz * dz) / (r * r)) }
-fn height(x: f32, z: f32) -> f32 {
-    let mut h = 0.22 * sin(x * 0.7 + 1.0) * cos(z * 0.6) + 0.12 * sin(x * 1.3 - z * 1.1) + 0.25;
-    h += 2.7 * gauss(x, z, TOWER, 3.4) + 4.2 * gauss(x, z, HILL, 4.6);
-    h += 0.5 * gauss(x, z, v3(-9.5, 0., 4.0), 2.2) + 0.9 * gauss(x, z, GROVE, 6.0) + 0.7 * gauss(x, z, v3(2.0, 0., -17.0), 3.5);
-    // The ring stands on ground that was levelled long ago.
-    h = lerp(h, 0.75, 0.9 * gauss(x, z, RING, 4.2));
-    for (c, _, r, d) in POOLS { h -= d * gauss(x, z, c, r); }
-    h
-}
-/// Ground colours per season: grass, high grass, sand, path.
-const GROUND: [[V3; 4]; 4] = [
-    [rgb(0x7a9450), rgb(0x94a066), rgb(0xbfad86), rgb(0xa08766)],
-    [rgb(0x647f3e), rgb(0x86924e), rgb(0xc6b080), rgb(0xa2835c)],
-    [rgb(0x9a8548), rgb(0xa98d50), rgb(0xad987a), rgb(0x8b6d52)],
-    [rgb(0xd2dbe6), rgb(0xe4eaf2), rgb(0xb0bac6), rgb(0xa0a5b4)],
+/// Ground colours per season: grass, high grass, sand, path; then snow, rock, dune, moss, barley, mud, gems, blossom, cobble.
+const GROUND: [[V3; KINDS]; 4] = [
+    [rgb(0x7a9450), rgb(0x94a066), rgb(0xbfad86), rgb(0xa08766), rgb(0xe6edf6), rgb(0x8a8580), rgb(0xe8c48a), rgb(0x55703e), rgb(0x9aa650), rgb(0x67704a), rgb(0x7a76a0), rgb(0x86a055), rgb(0xa8a090)],
+    [rgb(0x647f3e), rgb(0x86924e), rgb(0xc6b080), rgb(0xa2835c), rgb(0xe2eaf4), rgb(0x8c867e), rgb(0xecc27c), rgb(0x425e34), rgb(0xcaa648), rgb(0x5a6440), rgb(0x766f9c), rgb(0x739048), rgb(0xaaa08c)],
+    [rgb(0x9a8548), rgb(0xa98d50), rgb(0xad987a), rgb(0x8b6d52), rgb(0xe2e8f0), rgb(0x867d76), rgb(0xe2b678), rgb(0x74603a), rgb(0xb08a4a), rgb(0x6c6240), rgb(0x78709a), rgb(0xa08c4c), rgb(0xa09484)],
+    [rgb(0xd2dbe6), rgb(0xe4eaf2), rgb(0xb0bac6), rgb(0xa0a5b4), rgb(0xf0f5fa), rgb(0x9298a4), rgb(0xd6cdc0), rgb(0xb4c0c8), rgb(0xd8d8d4), rgb(0xa8b2b8), rgb(0xa6a8cc), rgb(0xd6dee8), rgb(0xb4b8c2)],
 ];
+/// Light as it falls on the ground, ready to be worked into many cells.
+struct Light { mid: V3, up: V3, sun: V3, dir: V3 }
+impl Light {
+    fn new(e: &Env) -> Light { Light { mid: (e.sky_amb + e.gnd_amb) * (0.5 * land::BOOST), up: (e.sky_amb - e.gnd_amb) * (0.5 * land::BOOST), sun: e.sun * land::BOOST, dir: e.sun_dir } }
+    /// Colour `c` on a slope. The palest kinds of ground would burn out and lose their hue in full sun, so the new ones are eased.
+    #[inline(always)] fn on(&self, c: V3, (a, b): (f32, f32), new: bool) -> u16 {
+        const E: f32 = 2.0 * CELL; let (x, z) = (a * UNIT, b * UNIT); let k = inv_sqrt(x * x + z * z + E * E); let d = ((x * self.dir.x + E * self.dir.y + z * self.dir.z) * k).max(0.0);
+        let c = c.mulv(self.mid + self.up * (E * k) + self.sun * d); pack(if new { ease(c) } else { c })
+    }
+}
 const LEAF: [[V3; 2]; 4] = [[rgb(0xc994a2), rgb(0xe2bcc2)], [rgb(0x466f38), rgb(0x678c48)], [rgb(0xa85c2c), rgb(0xc48a3a)], [rgb(0xbcc8d4), rgb(0xdce4ec)]];
 const BUSH: [[V3; 2]; 4] = [[rgb(0x57783f); 2], [rgb(0x456a34); 2], [rgb(0x8e6334); 2], [rgb(0xb8c6d2); 2]];
 /// Leaves in deep shade, half light and full sun, at both ends of the range that trees differ over.
@@ -76,101 +71,155 @@ fn pack24(c: V3) -> u32 { let f = |v: f32| clamp(v, 0., 255.) as u32; f(c.x) << 
 
 impl World {
     pub fn new(grid: &'static mut Grid) -> Self {
-        let mut w = World { grid, view: View::new(), rim: [(0., 0., 0.); SEGS], row: 0, left: N, baked: -1.0, season: 0, prev: 0, wave: 99., origin: V3::default(), sides: [const { Cell::new(Side { now: 0, was: 0, level: 0, since: -9., seen: -9. }) }; TREES.len()] };
-        let edge = |a: f32| RADIUS + 1.0 * sin(a * 3.0 + 1.0) + 0.7 * sin(a * 5.0) + 0.35 * sin(a * 11.0);
-        for j in 0..SEGS { let a = j as f32 * TAU / SEGS as f32; let r = edge(a); let (x, z) = (r * cos(a), r * sin(a)); w.rim[j] = (x, z, height(x, z)); }
-        for j in 0..N { for i in 0..N {
-            let (x, z) = (land::spot(i), land::spot(j)); let rr = x * x + z * z; w.grid.h[j][i] = 0; w.grid.mat[j][i] = 7 << 5;
-            if rr > 26. * 26. { continue; }
-            let y = height(x, z);
-            if i > 0 && j > 0 && i < N - 1 && j < N - 1 && (rr < 300. || { let r = edge(atan2(z, x)); rr < r * r }) { w.grid.set(i, j, y); }
-            let mut pd = 0.0f32; for (c, _, r, _) in POOLS { pd = pd.max(gauss(x, z, c, r)); }
-            // Paths run between the nest, the ring and the windy hill.
-            let path = (abs(z - 0.9 * sin(x * 0.45) - 1.2) < 0.7 && x > -7.5 && x < 3.2) || near_line(x, z, v3(3.0, 0., 2.0), v3(2.0, 0., 8.6), 0.7) || near_line(x, z, v3(2.0, 0., 8.6), RING, 0.75) || near_line(x, z, v3(3.0, 0., 2.0), v3(11.0, 0., -3.6), 0.7);
-            // Contact shade under anything that stands on the ground.
-            let mut ao = 1.0; let mut under = |c: V3, r: f32, k: f32| ao *= 1.0 - k * gauss(x, z, c, r);
-            for t in TREES { under(v3(t.0, 0., t.1), 1.3 * t.2, 0.5); } for s in STONES { under(s, 0.8, 0.45); } for h in &crate::homes::HOUSES { under(h.at, 2.5, 0.5); } for b in BUSHES { under(b, 1.0, 0.45); } for k in 0..PILLARS { under(pillar(k), 0.8, 0.45); }
-            under(TOWER, 1.9, 0.5); under(NEST, 1.6, 0.5); under(GROVE, 5.5, 0.30);
-            let kind = if pd > 0.24 { 2 } else if path { 3 } else if y > 1.5 { 1 } else { 0u8 };
-            w.grid.mat[j][i] = kind | ((hash((i * 128 + j) as u32) * 7.99) as u8) << 2 | (clamp((ao - 0.3) * 11.4, 0., 7.) as u8) << 5;
-        } }
-        w
+        land::load(grid);
+        World { grid, view: View::new(), row: 0, far: 0, fresh: true, baked: -1.0, season: 0, prev: 0, wave: WAVE_MAX, origin: V3::default(), reach: 60., grown: -1., crowd: 0, list: [0; MOST], sides: [const { Side { who: 0, now: 0, was: 0, level: 0, since: -9., seen: -9. } }; SIDES] }
     }
-    /// Height of the walkable surface, or None over open sky.
+    /// Height of the walkable surface, or None over open sky. Works anywhere on the land.
     pub fn ground(&self, x: f32, z: f32) -> Option<f32> {
         let (dx, dz) = (x - ISLET.x, z - ISLET.z);
         if dx * dx + dz * dz < ISLET_R * ISLET_R { return Some(ISLET.y); }
         self.grid.height(x, z)
     }
     pub fn floor(&self, x: f32, z: f32) -> f32 { self.ground(x, z).unwrap_or(0.0) }
-    /// Ground colour of one sample, before any light falls on it.
-    fn base(&self, i: usize, j: usize) -> V3 {
-        let m = self.grid.mat[j][i]; let k = (m & 3) as usize; let (x, z) = (land::spot(i), land::spot(j));
-        let mut c = if self.wave > 40.0 { GROUND[self.season as usize][k] } else { GROUND[self.prev as usize][k].lerp(GROUND[self.season as usize][k], self.mix(x, z)) };
-        if self.wave < 40.0 { let wv = abs(self.wave - v3(x - self.origin.x, 0., z - self.origin.z).len()); if wv < 1.3 { c = c.lerp(v3(255., 250., 210.), 0.7 * (1.3 - wv) / 1.3); } }
-        c * ((0.88 + 0.034 * (m >> 2 & 7) as f32) * (0.3 + 0.1 * (m >> 5) as f32))
+    /// Which kind of ground is at a point.
+    pub fn kind(&self, x: f32, z: f32) -> u32 { self.grid.kind(x, z) as u32 }
+    /// How steep the ground is along a direction: metres up for each metre forward.
+    pub fn climb(&self, p: V3, d: V3) -> f32 { let d = d.norm(); match (self.grid.height(p.x, p.z), self.grid.height(p.x + d.x * 0.7, p.z + d.z * 0.7)) { (Some(a), Some(b)) => (b - a) * (1.0 / 0.7), _ => 0. } }
+    /// Points away from the nearest open sky, or zero when there is solid ground all around within `r`.
+    pub fn inward(&self, p: V3, r: f32) -> V3 {
+        // Hardly anywhere is near an edge: only the rim, the Sky Well and the holes in between need a closer look.
+        let q = p.x * p.x + p.z * p.z; let (dx, dz) = (p.x - ISLET.x, p.z - ISLET.z); if q < 56. * 56. && dx * dx + dz * dz > (8.5 + r) * (8.5 + r) && r < 6. { return V3::default(); }
+        let mut o = V3::default(); for k in 0..12 { let a = k as f32 * TAU / 12.; let d = v3(cos(a), 0., sin(a)); if self.grid.height(p.x + d.x * r, p.z + d.z * r).is_none() { o = o - d; } }
+        if o.dot(o) > 0.01 { o.norm() } else if self.grid.height(p.x, p.z).is_none() { v3(-p.x, 0., -p.z).norm() } else { V3::default() }
     }
-    /// Works light into the ground colours, a few rows at a time: daylight moves slowly.
-    fn bake(&mut self, e: &Env) {
-        let rows = if self.left > 0 { N } else if self.wave < 41.0 { 16 } else { 1 }; self.left = 0;
-        for _ in 0..rows {
-            let j = self.row; self.row = (self.row + 1) % N;
-            for i in 0..N {
-                let c = self.base(i, j); let h = &self.grid.h; let (x, z) = (land::spot(i), land::spot(j)); if x * x + z * z > 25. * 25. { continue; }
-                let n = if i > 0 && j > 0 && i < N - 1 && j < N - 1 && h[j][i - 1] > 0 && h[j][i + 1] > 0 && h[j - 1][i] > 0 && h[j + 1][i] > 0 {
-                    let k = 8.4 / 255.0; v3((h[j][i - 1] as f32 - h[j][i + 1] as f32) * k, 2.0 * CELL, (h[j - 1][i] as f32 - h[j + 1][i] as f32) * k).norm() } else { v3(0., 1., 0.) };
-                let d = n.dot(e.sun_dir).max(0.0); let l = e.gnd_amb.lerp(e.sky_amb, n.y * 0.5 + 0.5) + e.sun * d;
-                self.grid.lit[j][i] = pack(c.mulv(l) * land::BOOST);
-            }
+    /// For the simulator: does the window hold the same as flash?
+    pub fn window_true(&self, x: f32, z: f32) -> bool { self.grid.height_from(x, z, true) == self.grid.height_from(x, z, false) }
+    /// Ground colour at a point, before any light falls on it. `ring` is how wide the glowing front of a new season is.
+    #[inline(always)] fn hue(&self, x: f32, z: f32, ring: f32, of: impl Fn(&[V3; KINDS]) -> V3) -> V3 {
+        let new = of(&GROUND[self.season as usize]); if self.wave > WAVE_DONE { return new; }
+        let d = v3(x - self.origin.x, 0., z - self.origin.z).len(); let c = of(&GROUND[self.prev as usize]).lerp(new, clamp((self.wave - d) * 0.6, 0., 1.));
+        let off = abs(self.wave - d); if off < ring { c.lerp(v3(255., 250., 210.), 0.7 * (ring - off) * recip(ring)) } else { c }
+    }
+    /// Fills one cell of the window from flash and lights it.
+    #[inline(always)] fn cell(&mut self, l: &Light, i: i32, j: i32) {
+        let w = land::word(i, j); let k = land::slot(i, j); if w.0 == 0 { self.grid.h[k] = 0; self.grid.lit[k] = 0; return; }
+        let c = self.hue(land::spot(i), land::spot(j), 1.3, |g| g[w.kind()]) * w.tone();
+        self.grid.h[k] = if w.high() > 0 { (w.high() << 6) as u16 | w.kind() as u16 } else { 0 }; self.grid.lit[k] = l.on(c, w.lean(), w.kind() > PATH as usize);
+    }
+    /// Lights one cell of the coarse map.
+    fn far_cell(&mut self, l: &Light, k: usize) {
+        let w = land::rough(k); if w.none() { return; } let (a, b, m) = w.kinds(); let at = |k: usize| land::spot((k * land::WIDE) as i32);
+        let c = self.hue(at(k % F), at(k / F), 2.4, |g| g[a].lerp(g[b], m)) * w.tone(); self.grid.flit[k] = l.on(c, w.lean(), a > PATH as usize);
+    }
+    fn cells(&mut self, l: &Light, i: core::ops::Range<i32>, j: core::ops::Range<i32>) { count::add(count::BAKED, i.len() as u32 * j.len() as u32); for j in j { for i in i.clone() { self.cell(l, i, j); } } }
+    /// Moves the window along with the view, and works light into the ground colours, a little at a time: daylight moves slowly.
+    fn bake(&mut self, g: &Gfx, t: f32) {
+        const S: i32 = R as i32; let l = Light::new(&g.env); let (i0, j0) = land::corner(self.grid, g.eye, g.fw, g.rt, g.focal); let (di, dj) = (i0 - self.grid.i0, j0 - self.grid.j0);
+        self.grid.i0 = i0; self.grid.j0 = j0;
+        // After a jump, or at the very start, all of it is new.
+        if self.fresh || !self.grid.full || di.abs() + dj.abs() > S * 3 / 4 { self.cells(&l, i0..i0 + S, j0..j0 + S); self.grid.full = true; }
+        else {
+            if di != 0 { let i = if di > 0 { i0 + S - di..i0 + S } else { i0..i0 - di }; self.cells(&l, i, j0..j0 + S); }
+            if dj != 0 { let j = if dj > 0 { j0 + S - dj..j0 + S } else { j0..j0 - dj }; self.cells(&l, i0..i0 + S, j); }
         }
+        if t == self.baked { return; } self.baked = t; let busy = self.wave < WAVE_MAX;
+        for _ in 0..if busy { 14 } else { 1 } { self.row += 1; let j = j0 + (self.row as i32 - j0 & S - 1); self.cells(&l, i0..i0 + S, j..j + 1); }
+        let many = if core::mem::take(&mut self.fresh) { F * F } else if busy { 504 } else { 32 }; count::add(count::BAKED, many as u32);
+        for _ in 0..many { self.far = if self.far + 1 < F * F { self.far + 1 } else { 0 }; self.far_cell(&l, self.far); }
     }
+    /// Lights everything anew at the next frame, after a leap in time.
+    pub fn refresh(&mut self) { self.fresh = true; }
     /// Push a walker out of solid scenery.
     pub fn collide(&self, p: &mut V3) {
+        let push = |p: &mut V3, c: V3, r: f32| { let (dx, dz) = (p.x - c.x, p.z - c.z); let d = dx * dx + dz * dz; if d < r * r && d > 1e-6 { let k = r * inv_sqrt(d); p.x = c.x + dx * k; p.z = c.z + dz * k; } };
+        let cell = |v: f32| clamp((v + 72.) * 0.125, 0., (BLOCKS - 1) as f32) as usize;
+        for q in cell(p.z - 1.2)..=cell(p.z + 1.2) { for k in cell(p.x - 1.2)..=cell(p.x + 1.2) { for n in block(q * BLOCKS + k) {
+            let t = thing(n); let (r, tall) = match t.what { 0 => (if t.look < 22 { 0.45 } else { 0.38 * t.s }, 5.0 * t.s), 1 => (0.62 * t.s, 0.9 * t.s), 2 => (0.72 * t.s, 0.9 * t.s), _ => (0.4 * t.s, 0.6 * t.s) };
+            if p.y < t.p.y + tall { push(p, t.p, r); }
+        } } }
+        crate::wide::collide(self, p);
+        // The rest stands on the old isle.
+        if p.x * p.x + p.z * p.z > 27. * 27. { return; }
         let mut push = |c: V3, r: f32| { let (dx, dz) = (p.x - c.x, p.z - c.z); let d = dx * dx + dz * dz; if d < r * r && d > 1e-6 { let k = r * inv_sqrt(d); p.x = c.x + dx * k; p.z = c.z + dz * k; } };
         if p.y < 5.4 { push(TOWER, 1.45); }
-        for t in TREES { push(v3(t.0, 0., t.1), 0.45); }
         for s in STONES { push(s, 0.6); }
         for b in BUSHES { push(b, 0.75); }
         for k in 0..PILLARS { push(pillar(k), 0.55); }
         push(HILL, 0.3);
         push(crate::finds::FOLK[1], 0.5);
-        
         for h in &crate::homes::HOUSES { h.collide(p, self.floor(h.at.x, h.at.z)); }
     }
     pub fn set_season(&mut self, s: u8, from: V3) { self.prev = self.season; self.season = s & 3; self.wave = 0.0; self.origin = from; }
     #[inline] fn mix(&self, x: f32, z: f32) -> f32 {
-        if self.wave > 40.0 { return 1.0; }
+        if self.wave > WAVE_DONE { return 1.0; }
         let d = v3(x - self.origin.x, 0., z - self.origin.z).len();
         clamp((self.wave - d) * 0.6, 0., 1.)
     }
-    fn tint(&self, t: &[[V3; 2]; 4], k: usize, x: f32, z: f32) -> V3 { t[self.prev as usize][k].lerp(t[self.season as usize][k], self.mix(x, z)) }
+    pub fn tint(&self, t: &[[V3; 2]; 4], k: usize, x: f32, z: f32) -> V3 { t[self.prev as usize][k].lerp(t[self.season as usize][k], self.mix(x, z)) }
 
     pub fn terrain(&mut self, g: &mut Gfx, t: f32) {
-        if t != self.baked { self.baked = t; self.bake(&g.env); }
-        g.land(&mut self.view, self.grid);
-        // Rocky underside, tapering to a point. Only visible from outside or below.
-        if g.eye.x * g.eye.x + g.eye.z * g.eye.z > 360.0 {
-        const ROCK: [V3; 4] = [rgb(0x86705a), rgb(0x74645a), rgb(0x5a5054), rgb(0x423e4a)];
-        const DROP: [(f32, f32); 4] = [(0.96, -1.4), (0.80, -4.4), (0.48, -8.6), (0.12, -13.0)];
-        let mut prev = [Sv::default(); SEGS];
-        for (q, r) in prev.iter_mut().zip(&self.rim) { *q = g.vert(v3(r.0, r.2 + 0.02, r.1), v3(r.0, 2.0, r.1).norm(), rgb(0x6f6a48)); }
-        for (r, (s, y)) in DROP.iter().enumerate() {
-            let mut row = [Sv::default(); SEGS];
-            for j in 0..SEGS {
-                let n = hash((r * 100 + j) as u32) - 0.5; let s = s + n * 0.12;
-                let p = v3(self.rim[j].0 * s, y + n * 1.2, self.rim[j].1 * s);
-                row[j] = g.vert(p, v3(p.x, -4.0 + n * 9.0, p.z).norm(), ROCK[r]);
+        self.bake(g, t); g.land(&mut self.view, self.grid); self.cliffs(g);
+    }
+    /// The rocky underside of the land, seen from beyond the rim, and the wall inside the Sky Well.
+    fn cliffs(&self, g: &mut Gfx) {
+        const ROCK: [V3; 6] = [rgb(0x6f6a48), rgb(0x86705a), rgb(0x7a685a), rgb(0x64585a), rgb(0x4e4852), rgb(0x3a3646)];
+        // How far in towards the middle, and how deep, each layer lies.
+        const UNDER: [(f32, f32); 4] = [(0.98, -2.2), (0.92, -7.0), (0.72, -15.0), (0.30, -25.0)];
+        if g.eye.x * g.eye.x + g.eye.z * g.eye.z > 60. * 60. || g.eye.y < -1.5 {
+            let mut j = 0; while j < RIMS {
+                // Two pieces at a time when they are far away.
+                let p = rim(j); let d = g.eye - p; let step = if j & 1 == 0 && d.x * d.x + d.z * d.z > 40. * 40. { 2 } else { 1 }; let (here, k) = (j, (j + step) % RIMS); j += step;
+                if d.x * p.x + d.z * p.z < 0. && d.y > -3. || !g.sees(p + v3(0., -9., 0.), 13.) { continue; } let q = rim(k);
+                let point = |g: &Gfx, q: V3, j: usize, r: usize| { if r == 0 { return g.vert(q + v3(0., 0.02, 0.), v3(q.x, 14.0, q.z).norm(), ROCK[0]); }
+                    let (s, y) = UNDER[r - 1]; let n = hash((r * 211 + j) as u32) - 0.5; let s = s + n * (0.02 + 0.03 * r as f32); let p = v3(q.x * s, y + n * (1.0 + 1.4 * r as f32), q.z * s); g.vert(p, v3(p.x, -12.0 + n * 40.0, p.z).norm(), ROCK[r]) };
+                let mut last = (point(g, p, here, 0), point(g, q, k, 0));
+                for r in 1..=UNDER.len() { let next = (point(g, p, here, r), point(g, q, k, r)); g.quad(last.0, next.0, next.1, last.1); last = next; }
             }
-            for j in 0..SEGS { let k = (j + 1) % SEGS; g.quad(prev[j], row[j], row[k], prev[k]); }
-            prev = row;
-        } }
+        }
+        let far = ISLET - g.eye; if far.x * far.x + far.z * far.z > 60. * 60. || !g.sees(ISLET - v3(0., 5., 0.), 12.) { return; }
+        // The well flares out below, where the land is at its thinnest.
+        const WALL: [(f32, f32); 3] = [(0.15, -1.6), (-0.2, -4.6), (2.2, -11.0)];
+        for j in 0..WELLS {
+            let k = (j + 1) % WELLS; let (a, b) = (rim(RIMS + j), rim(RIMS + k)); let o = a - ISLET; if (g.eye.x - a.x) * o.x + (g.eye.z - a.z) * o.z > 0.5 { continue; }
+            let point = |g: &Gfx, q: V3, j: usize, r: usize| { let (ox, oz) = (q.x - ISLET.x, q.z - ISLET.z); if r == 0 { return g.vert(q + v3(0., 0.02, 0.), v3(-ox, 5., -oz).norm(), ROCK[0]); }
+                let (s, y) = WALL[r - 1]; let n = hash((r * 97 + j) as u32) - 0.5; let s = 1.0 + (s + n * 0.9) * inv_sqrt(ox * ox + oz * oz); let p = v3(ISLET.x + ox * s, y + n * 0.9, ISLET.z + oz * s); g.vert(p, v3(-ox, 1.5 + n * 9.0, -oz).norm(), ROCK[r]) };
+            let mut last = (point(g, a, j, 0), point(g, b, k, 0));
+            for r in 1..=WALL.len() { let next = (point(g, a, j, r), point(g, b, k, r)); g.quad(last.1, next.1, next.0, last.0); last = next; }
+        }
+    }
+    /// Is this pool frozen over?
+    fn icy(&self, c: V3) -> bool { (if self.mix(c.x, c.z) >= 1.0 { self.season } else { self.prev }) == 3 }
+    /// The big lake: a sheet of water whose few squares follow the view, small close by and large far off. Its edge lies under the shore.
+    fn mere(&self, g: &mut Gfx, t: f32, ice: bool, deep: V3) {
+        let (c, rad, ..) = POOLS[MERE]; let (ex, ez) = (c.x - g.eye.x, c.z - g.eye.z); let far = sqrt(ex * ex + ez * ez); if g.eye.y < WATER + 0.02 { return; }
+        let half = W as f32 * 0.5 * recip(g.focal); let (lo, hi) = if far > rad + 0.05 { let z = v3(ex, 0., ez).dot(g.fw); let x = v3(ex, 0., ez).dot(g.rt); let s = rad * recip((z - rad).max(0.5)); let m = x * recip(z.max(0.5)); ((m - s).max(-half), (m + s).min(half)) } else { (-half, half) }; if hi - lo < 1e-3 { return; }
+        let drop = (H as f32 - g.cy) * recip(g.focal); let first = if drop > 0.05 { (g.eye.y - WATER) * recip(drop) * 0.96 } else { 0. }.max(NEAR * 1.05);
+        const ROWS: usize = 6; let rows = if far > 34. { 3 } else { ROWS }; let cols = 2 + ((hi - lo) * recip(half) * if far > 34. { 3. } else { 4.4 }) as usize;
+        let at = |g: &Gfx, x: f32, z: f32| {
+            let v = v3(x - g.eye.x, WATER - g.eye.y, z - g.eye.z); let d = v.dot(v); let calm = clamp(1.25 - d * (1.0 / 900.), 0., 1.);
+            let tilt = if ice || calm == 0. { 0. } else { calm * (0.07 * sin(x * 2.3 + t * 1.4) + 0.06 * sin(z * 3.1 - t * 1.9 + x * 0.8)) };
+            let (ox, oz) = (x - c.x, z - c.z); let o = sqrt(ox * ox + oz * oz); let shore = smooth(rad - 3.2, rad - 0.4, o);
+            let e = v * (-inv_sqrt(d)); let f = 1.0 - clamp(e.y + tilt, 0., 1.); let f = f * f; let p = v3(x, WATER, z); let e = &g.env;
+            let c = deep.lerp(rgb(0x7fa89c), 0.45 * shore).mulv(e.sky_amb + e.sun * 0.35).lerp(e.zenith.lerp(e.horizon, 0.4), 0.1 + 0.62 * f);
+            g.project(p, g.fog(p, c))
+        };
+        let mut last = [Sv::default(); ROWS + 1]; let mut some = false;
+        for i in 0..=cols {
+            // Straight lines on the ground, from where the picture starts to the far shore.
+            let d = g.fw + g.rt * (lo + (hi - lo) * i as f32 * recip(cols as f32)); let q = d.dot(d); let b = (ex * d.x + ez * d.z) * recip(q); let s = sqrt(((rad * rad - far * far) * recip(q) + b * b).max(0.));
+            let (t0, t1) = ((b - s).max(first), b + s); let mut line = [Sv::default(); ROWS + 1]; let ok = t1 > t0 && s > 0.;
+            if ok { let (p, q) = (recip(t0), recip(t1)); for (n, v) in line[..=rows].iter_mut().enumerate() { let z = recip(lerp(p, q, n as f32 * recip(rows as f32))); *v = at(g, g.eye.x + d.x * z, g.eye.z + d.z * z); }
+                if some { for n in 0..rows { if far > 34. { g.tri::<OPAQUE>(last[n], line[n], line[n + 1], false); g.tri::<OPAQUE>(last[n], line[n + 1], last[n + 1], false); } else { g.tri::<HALF>(last[n], line[n], line[n + 1], false); g.tri::<HALF>(last[n], line[n + 1], last[n + 1], false); } } } }
+            some = ok; last = line;
+        }
     }
     /// Pools: gently rippling, partly see-through; frozen in winter. Drawn after anyone who is in them, so that what is under water looks it.
     pub fn pools(&self, g: &mut Gfx, t: f32, rings: &[(V3, f32)]) {
-        const SIDES: usize = if S > 1 { 32 } else { 16 }; const OUT: &[f32] = if S > 1 { &[0.22, 0.42, 0.6, 0.76, 0.9, 1.0] } else { &[0.6, 1.0] };
-        let ice = self.season == 3 && self.wave > 14.0; let deep = if ice { rgb(0xb8dcf0) } else { rgb(0x35687a) };
-        for (c, rad, _, _) in POOLS {
-            if !g.sees(c, rad) { continue; }
+        const SIDES: usize = 16; const OUT: [f32; 2] = [0.6, 1.0];
+        for (n, (c, rad, _, _)) in POOLS.into_iter().enumerate() {
+            let d = c - g.eye; let d = d.x * d.x + d.z * d.z; if d > (95. + rad) * (95. + rad) || !g.sees(c, rad) { continue; }
+            let ice = self.icy(c); let deep = if ice { rgb(0xb8dcf0) } else if n > MERE { rgb(0x3f6a5c) } else { rgb(0x35687a) };
+            if n == MERE { self.mere(g, t, ice, deep); } else {
             // Water mirrors more sky at a shallow angle, and each ripple tilts it a little. The shallows are paler.
             let at = |g: &Gfx, x: f32, z: f32, shore: f32| {
                 let tilt = if ice { 0. } else { 0.07 * sin(x * 2.3 + t * 1.4) + 0.06 * sin(z * 3.1 - t * 1.9 + x * 0.8) + if S > 1 { 0.045 * sin(x * 5.3 + z * 4.1 + t * 2.7) } else { 0. } };
@@ -179,16 +228,17 @@ impl World {
                 g.project(p, g.fog(p, c))
             };
             let mid = at(g, c.x, c.z, 0.); let mut last = [mid; SIDES];
-            for (n, r) in OUT.iter().enumerate() {
+            // The small ones, and those far away, do without the paler ring.
+            for (n, r) in OUT[if n > MERE || d > 900. { 1 } else { 0 }..].iter().enumerate() {
                 let mut ring = [mid; SIDES]; let shore = smooth(0.55, 1.0, *r);
                 for (j, q) in ring.iter_mut().enumerate() { let a = j as f32 * TAU / SIDES as f32; *q = at(g, c.x + rad * r * cos(a), c.z + rad * r * sin(a), shore); }
                 for j in 0..SIDES { let k = (j + 1) % SIDES; if n > 0 { g.tri::<HALF>(last[j], ring[j], ring[k], true); g.tri::<HALF>(last[j], ring[k], last[k], true); } else { g.tri::<HALF>(mid, ring[j], ring[k], true); } }
                 last = ring;
-            }
-            if ice { continue; }
+            } }
+            if ice || d > 1600. { continue; }
             for i in 0..3 {
                 let a = i as f32 * 2.1 + 0.4 * sin(t * 0.3 + i as f32);
-                let q = v3(c.x + rad * 0.6 * cos(a), WATER + 0.04, c.z + rad * 0.6 * sin(a));
+                let (r, a) = if n == MERE { (rad * 0.86, a * 0.35 + 2.4) } else { (rad * 0.6, a) }; let q = v3(c.x + r * cos(a), WATER + 0.04, c.z + r * sin(a)); if !g.sees(q, 0.6) { continue; }
                 fan(g, q, 0.36, if S > 1 { 14 } else { 7 }, rgb(0x5d7f45), 0.8 + a);
                 if i == 0 { ell(g, &M::trans(q + v3(0., 0.12, 0.)), v3(0.14, 0.1, 0.14), rgb(0xe0b4c4), 6, 3, 0.1); }
             }
@@ -202,32 +252,38 @@ impl World {
             for j in 0..n { let (a, b) = (edge(g, j, r, col), edge(g, j + 1, r, col)); let (x, y) = (edge(g, j, r - 0.1 - 0.1 * age, V3::default()), edge(g, j + 1, r - 0.1 - 0.1 * age, V3::default())); g.tri::<ADD>(x, a, b, false); g.tri::<ADD>(x, b, y, false); }
         }
     }
-    /// The isle from above, north up, `sc` pixels to the metre, middle at `cx, cy`.
-    pub fn map(&mut self, g: &mut Gfx, cx: f32, cy: f32, sc: f32) {
-        let (cx, cy, sc) = (cx * SF, cy * SF, sc * SF);
-        let (x0, y0, isc) = ((cx - 24. * sc) as i32, (cy - 24. * sc) as i32, recip(sc)); let size = (48. * sc) as i32;
-        let fb = g.px();
-        for py in y0.max(0)..(y0 + size).min(H as i32) { for px in x0.max(0)..(x0 + size).min(W as i32) {
-            let (x, z) = ((px as f32 + 0.5 - cx) * isc, (cy - py as f32 - 0.5) * isc);
-            let (i, j) = ((x * (1.0 / CELL) + (N / 2) as f32 + 0.5) as usize, (z * (1.0 / CELL) + (N / 2) as f32 + 0.5) as usize);
-            if i < 1 || j < 1 || i >= N - 1 || j >= N - 1 || self.grid.h[j][i] == 0 { continue; }
-            let slope = self.grid.at(i - 1, j) - self.grid.at(i + 1, j); let rim = self.grid.h[j][i - 1] == 0 || self.grid.h[j][i + 1] == 0 || self.grid.h[j - 1][i] == 0 || self.grid.h[j + 1][i] == 0;
-            fb[py as usize * W + px as usize] = pack(self.base(i, j) * if rim { 0.55 } else { clamp(0.86 + 0.08 * self.grid.at(i, j) + 0.35 * slope, 0.5, 1.3) });
+    /// The land from above, north up, `sc` pixels to the metre, with the point `mx, mz` at `cx, cy`. Stays inside the left `most` pixels.
+    pub fn map(&mut self, g: &mut Gfx, cx: f32, cy: f32, sc: f32, mx: f32, mz: f32, most: i32) {
+        let (cx, cy, sc) = (cx * SF, cy * SF, sc * SF); let isc = recip(sc); let most = most * S as i32; let near = sc > 1.6 * SF; let fb = g.px();
+        for py in 0..H as i32 { for px in 0..most {
+            let (x, z) = ((px as f32 + 0.5 - cx) * isc + mx, (cy - py as f32 - 0.5) * isc + mz); let cell = |v: f32| floor(v * (1.0 / CELL) + (N / 2) as f32 + 0.5) as i32;
+            let (i, j) = (cell(x), cell(z)); let w = land::word(i, j); if w.high() == 0 { continue; }
+            let y = w.y(); let (a, b) = w.lean(); let slope = (a * 0.5 + b * 0.3) * (UNIT * if near { 1.0 } else { 0.8 }); let step = if near { 1 } else { 2 };
+            let rim = [(-step, 0), (step, 0), (0, -step), (0, step)].iter().any(|d| land::word(i + d.0, j + d.1).high() == 0);
+            let c = if y < WATER && wet(x, z, 0.) { if self.icy(v3(x, 0., z)) { rgb(0xc4dcec) } else { rgb(0x4f86a0) * (1.0 - 0.12 * clamp(WATER - y, 0., 2.)) } } else { self.hue(x, z, 1.3, |g| g[w.kind()]) * (w.tone() * if rim { 0.55 } else { clamp(0.88 + 0.05 * y.min(5.) + 0.6 * slope, 0.5, 1.3) }) };
+            fb[py as usize * W + px as usize] = pack(c);
         } }
-        let grass = self.tint(&[[GROUND[0][0]; 2], [GROUND[1][0]; 2], [GROUND[2][0]; 2], [GROUND[3][0]; 2]], 0, ISLET.x, ISLET.z);
-        g.disc(cx + ISLET.x * sc, cy - ISLET.z * sc, ISLET_R * sc, grass, 0, 65000);
-        let water = if self.season == 3 { rgb(0xc4dcec) } else { rgb(0x4f86a0) };
-        for (c, rad, _, _) in POOLS { g.disc(cx + c.x * sc, cy - c.z * sc, rad * sc, water, 0, 65000); }
-        for (x, z, s) in TREES { let c = self.tint(&LEAF, 0, x, z); let (px, py) = (cx + x * sc, cy - z * sc); g.disc(px + SF, py + SF, 1.5 * s * sc * 0.62, c * 0.45, 0, 65000); g.disc(px, py, 1.5 * s * sc * 0.6, c * 0.85, 0, 65000); }
-        for k in 0..PILLARS { let p = pillar(k); g.disc(cx + p.x * sc, cy - p.z * sc, 1.2 * SF, rgb(0xb5b0a6), 0, 65000); }
+        let on = |x: f32, z: f32| (cx + (x - mx) * sc, cy - (z - mz) * sc); let inside = |x: f32, r: f32| x + r < most as f32;
+        let grass = self.grass(ISLET); let (x, y) = on(ISLET.x, ISLET.z); if inside(x, ISLET_R * sc) { g.disc(x, y, ISLET_R * sc, grass, 0, 65000); }
+        for n in 0..THINGS {
+            let k = thing(n); if k.what != 0 && !(near && k.what == 1) { continue; } let r = if k.what == 1 { 0.5 } else { 0.9 } * k.s * sc; let (x, y) = on(k.p.x, k.p.z); if !inside(x, r + SF) || x < -r || y < -r || y > H as f32 + r { continue; }
+            let c = self.tint(&LEAF, 0, k.p.x, k.p.z) * if self.kind(k.p.x, k.p.z) == MOSS { 0.8 } else { 1.0 };
+            if near { let o = SF.min(0.4 * r); g.disc(x + o, y + o, r, c * 0.45, 0, 65000); g.disc(x, y, r, c * 0.85, 0, 65000); }
+            else { let (x, y) = (x as usize, y as usize); let fb = g.px(); for (dx, dy, k) in [(0, 0, 0.9), (1, 0, 0.7), (0, 1, 0.62), (1, 1, 0.45)] { if x + dx < most as usize && y + dy < H { fb[(y + dy) * W + x + dx] = pack(c * k); } } }
+        }
+        for k in 0..PILLARS { let p = pillar(k); let (x, y) = on(p.x, p.z); let r = (0.5 * sc).max(0.7); if inside(x, r) { g.disc(x, y, r, rgb(0xb5b0a6), 0, 65000); } }
     }
+    /// The colour of grass at a place.
+    pub fn grass(&self, p: V3) -> V3 { GROUND[self.prev as usize][0].lerp(GROUND[self.season as usize][0], self.mix(p.x, p.z)) }
     /// One tree: works out size, side and colours, then hands a single picture to the painter.
-    fn tree(&self, g: &mut Gfx, i: usize, p: V3, s: f32, t: f32, pet: V3) {
+    /// `i` decides how it looks, and `who` tells it from every other tree in view.
+    pub fn tree(&mut self, g: &mut Gfx, i: usize, who: u16, p: V3, s: f32, t: f32, pet: V3) {
         let q = g.project(p, V3::default()); let k = g.focal * q.w * (1.0 / (65000.0 * NEAR)); if q.w == 0.0 || k > g.focal { return; }
         let h = |n: u32| hash(i as u32 * 16 + n + 500);
         let (wide, tall) = (3.7 * s * k * (0.92 + 0.16 * h(0)), 3.6 * s * k * (0.90 + 0.2 * h(1)));
         // Pick the stored size closest to one texel per pixel. Less detail leans towards the smaller ones.
-        let mut side = self.sides[i].get(); let fresh = (0.0..0.3).contains(&(t - side.seen));
+        let at = { let (mut best, mut age) = (0, 1e9f32); for k in 0..4 { let k = (who as usize + k * 7) % SIDES; let s = &self.sides[k]; if s.who == who { best = k; break; } if s.seen < age { best = k; age = s.seen; } } best };
+        let mut side = self.sides[at]; if side.who != who { side = Side { who, since: -9., seen: -9., ..Side::default() }; } let fresh = (0.0..0.3).contains(&(t - side.seen));
         let (mut level, mut per) = (0u8, 128.0 * recip(wide)); let most = 0.55 + 0.65 * g.detail; let kept = per * [1.0, 0.5, 0.25, 0.125][side.level as usize];
         while per > most && level < 3 { per *= 0.5; level += 1; }
         // Some slack, so that a tree near the limit does not flicker between two sizes.
@@ -238,7 +294,7 @@ impl World {
         let near = (floor(a + 0.5) as usize % VIEWS) as u8; let off = { let d = abs(a - side.now as f32); d.min(VIEWS as f32 - d) };
         if !fresh || off > 1.6 { side = Side { now: near, was: near, since: t - 1.0, ..side }; }
         else if off > 0.62 && t - side.since > 0.35 { side = Side { now: near, was: side.now, since: t, ..side }; }
-        side.seen = t; self.sides[i].set(side); let kind = (hash(i as u32 + 77) * 1.99) as usize * VIEWS;
+        side.seen = t; self.sides[at] = side; let kind = (hash(i as u32 + 77) * 1.99) as usize * VIEWS;
         let turn = clamp((t - side.since) * 46.0, 0., 16.) as u8; let (one, two, turn) = if turn >= 16 { (side.now, side.now, 0) } else { (side.was, side.now, turn) };
         let (x, z) = (p.x, p.z); let m = self.mix(x, z); let (old, new) = (self.prev as usize, self.season as usize); let hue = h(4);
         let leaf = |n: usize| { let f = |s: usize| LEAVES[s][0][n].lerp(LEAVES[s][1][n], hue); f(old).lerp(f(new), m) };
@@ -262,39 +318,70 @@ impl World {
         g.card(Card { at: (fix(q.x - wide * 0.5), fix(q.y - tall)), big: (fix(wide * n), fix(tall * n)), step: (fix(texels * recip(wide)), fix(texels * recip(tall))), sway: sway as i32,
             art: [kind as u8 + one, kind as u8 + two], turn, level, flip, cover: cover as u8, fade, glow: (front - across) as i32, slope: (across * 2.0) as i32, w: q.w as u16, ink });
     }
-    pub fn scenery(&self, g: &mut Gfx, t: f32, lamp: f32, night: f32, fruit: &[f32; BUSHES.len()], learned: u8, near: usize, pet: V3) {
-        let bark = rgb(0x7a6552);
-        for (i, &(x, z, s)) in TREES.iter().enumerate() {
-            // Trees right in front of the lens are hidden so they never block the view.
-            let (ex, ez) = (x - g.eye.x, z - g.eye.z); if ex * ex + ez * ez < 9.0 * s && g.eye.y < 5.5 { continue; }
-            if !g.sees(v3(x, 1.6 * s, z), 2.6 * s) { continue; }
-            self.tree(g, i, v3(x, self.floor(x, z) - 0.1, z), s, t, pet);
+    /// Trees, bushes and boulders in view, found block by block, as many as there is time to draw.
+    fn growth(&mut self, g: &mut Gfx, t: f32, pet: V3) {
+        // In a thick wood the far trees stay small and unseen; out in the open they show from far away. This changes little by little,
+        // once for each moment, so that drawing the same moment twice gives the same picture.
+        if t != self.grown { self.grown = t; let n = self.crowd; if n > CROWD { self.reach = (self.reach - 0.4 - 0.1 * (n - CROWD) as f32).max(26.); } else if n + 6 < CROWD { self.reach = (self.reach + 0.35).min(72.); } }
+        let reach = self.reach; let half = W as f32 * 0.5 * recip(g.focal); let w = reach * half; let mut b = [g.eye.x, g.eye.x, g.eye.z, g.eye.z];
+        for s in [-w, w] { let p = g.eye + g.fw * reach + g.rt * s; b = [b[0].min(p.x), b[1].max(p.x), b[2].min(p.z), b[3].max(p.z)]; }
+        let cell = |v: f32| clamp((v + 72.) * 0.125, 0., (BLOCKS - 1) as f32) as usize; let mut n = 0; let r2 = reach * reach;
+        for q in cell(b[2] - 2.)..=cell(b[3] + 2.) { for k in cell(b[0] - 2.)..=cell(b[1] + 2.) {
+            let d = v3(k as f32 * 8. - 68. - g.eye.x, 0., q as f32 * 8. - 68. - g.eye.z); let z = d.dot(g.fw); if z < -9. || z > reach + 6. || abs(d.dot(g.rt)) > z.max(0.) * half + 11. { continue; }
+            for i in block(q * BLOCKS + k) {
+                let k = thing(i); let (x, z) = (k.p.x - g.eye.x, k.p.z - g.eye.z); let d = x * x + z * z; if d > r2 || k.what > 0 && d > 45. * 45. || !g.sees(k.p + v3(0., if k.what == 0 { 1.6 * k.s } else { 0. }, 0.), if k.what == 0 { 2.6 } else { 1.2 } * k.s) { continue; }
+                // Trees right in front of the lens are hidden so they never block the view.
+                if k.what == 0 && d < 9.0 * k.s && g.eye.y < k.p.y + 5.5 * k.s { continue; }
+                if n < MOST { self.list[n] = i as u16; } n += 1;
+            }
+        } }
+        self.crowd = n;
+        for q in 0..n.min(MOST) {
+            let i = self.list[q] as usize; let k = thing(i); let d = v3(k.p.x - g.eye.x, 0., k.p.z - g.eye.z); let far = d.len(); let y = self.seat(g, k.p); let p = v3(k.p.x, y, k.p.z);
+            let most = if k.what == 0 { reach } else { 45f32.min(reach) }; let s = k.s * smooth(most, most - 9., far); if s < 0.1 { continue; } let look = k.look as u32;
+            match k.what {
+                0 => self.tree(g, look as usize, i as u16, p - v3(0., 0.1, 0.), s, t, pet),
+                // A bush is a small round tree that has sunk into the ground up to its leaves.
+                1 => self.tree(g, look as usize, i as u16, p - v3(0., 0.62 * s, 0.), s * 0.46, t, pet),
+                2 => { let c = rgb(0x8c867e).lerp(rgb(0x9b8f86), hash(look + 40)).lerp(rgb(0xdfe6ee), if p.y > 9. || self.icy(p) { 0.45 } else { 0. }); let (a, b) = if far < 14. { (7, 4) } else { (5, 3) }; rough(g, &M::trans(p + v3(0., 0.2 * s, 0.)).ry(look as f32 * 2.), v3(0.8, 0.62, 0.7) * s, c, a, b, 0.16, look + 300, tex::STONE); }
+                _ => { let (a, b) = if far < 14. { (6, 4) } else { (5, 3) }; foliage(g, &M::trans(p + v3(0., 0.15 * s, 0.)).ry(look as f32 * 2.), v3(0.42, 0.36, 0.42) * s, rgb(0x9a8a4e), a, b, look + 90); }
+            }
         }
-        for (i, b) in BUSHES.iter().enumerate() {
-            if !g.sees(*b, 1.2) { continue; }
+    }
+    /// Where something that stands at `p` meets the ground as it is drawn this frame.
+    pub fn seat(&self, g: &Gfx, p: V3) -> f32 { self.grid.drawn(p.x, p.z, p.y, (p - g.eye).dot(g.fw), land::reach(g.focal)) }
+    pub fn scenery(&mut self, g: &mut Gfx, t: f32, lamp: f32, night: f32, fruit: &[f32; BUSHES.len()], learned: u8, near: usize, pet: V3) {
+        let bark = rgb(0x7a6552); self.growth(g, t, pet);
+        // Everything from here to the islet stands on the old isle, and only shows from fairly near. The tower can be seen from anywhere.
+        let away = g.eye.x * g.eye.x + g.eye.z * g.eye.z; let here = |g: &Gfx, p: V3, r: f32, far: f32| { let d = p - g.eye; d.x * d.x + d.z * d.z < far * far && g.sees(p, r) };
+        if away < 64. * 64. { for (i, b) in BUSHES.iter().enumerate() {
+            if !here(g, *b, 1.2, 42.) { continue; }
             let m = M::trans(v3(b.x, self.floor(b.x, b.z) + 0.25, b.z)).ry(i as f32 * 2.0);
             foliage(g, &m, v3(0.72, 0.56, 0.64), self.tint(&BUSH, 0, b.x, b.z), 8, 5, i as u32 + 90);
             let s = clamp(fruit[i], 0., 1.);
             if s > 0.15 { for k in 0..5 { let a = k as f32 * 1.256; ell(g, &m.at(v3(0.6 * cos(a), 0.18 + 0.1 * sin(a * 2.), 0.54 * sin(a))), v3(0.13, 0.14, 0.13) * s, rgb(0xc23a2c), 5, 3, 0.12); } }
-        }
+        } }
+        if here(g, TOWER + v3(0., 4., 0.), 4., 95.) {
         // Lamp tower.
-        let ty = self.floor(TOWER.x, TOWER.z) - 0.2;
+        let ty = self.floor(TOWER.x, TOWER.z) - 0.2; let full = here(g, TOWER + v3(0., 4., 0.), 4., 34.); let n = if full { 9 } else { 5 };
         let m = M::trans(v3(TOWER.x, ty, TOWER.z));
-        for k in 0..3 { let f = k as f32; prism(g, &m.at(v3(0., f * 1.1, 0.)), 1.2 - f * 0.14, 1.06 - f * 0.14, 1.1, 9, if k & 1 == 0 { rgb(0xc9bda6) } else { rgb(0x5f7f85) }, 0.0, tex::STONE); }
-        cone(g, &m.at(v3(0., 3.3, 0.)), 1.05, 1.05, 0.16, 9, rgb(0x75604f), 0.0);
-        cone(g, &m.at(v3(0., 3.46, 0.)), 0.5, 0.5, 0.6, 7, rgb(0x8c8674).lerp(rgb(0xffdf8a), clamp(lamp * 3., 0., 1.)), lamp);
-        cone(g, &m.at(v3(0., 4.06, 0.)), 0.95, 0.03, 0.85, 9, rgb(0x94503f), 0.0);
-        let door = m.ry(-0.6);
+        for k in 0..3 { let f = k as f32; prism(g, &m.at(v3(0., f * 1.1, 0.)), 1.2 - f * 0.14, 1.06 - f * 0.14, 1.1, n, if k & 1 == 0 { rgb(0xc9bda6) } else { rgb(0x5f7f85) }, 0.0, tex::STONE); }
+        cone(g, &m.at(v3(0., 3.3, 0.)), 1.05, 1.05, 0.16, n, rgb(0x75604f), 0.0);
+        cone(g, &m.at(v3(0., 3.46, 0.)), 0.5, 0.5, 0.6, if full { 7 } else { 4 }, rgb(0x8c8674).lerp(rgb(0xffdf8a), clamp(lamp * 3., 0., 1.)), lamp);
+        cone(g, &m.at(v3(0., 4.06, 0.)), 0.95, 0.03, 0.85, n, rgb(0x94503f), 0.0);
+        if full { let door = m.ry(-0.6);
         ell(g, &door.at(v3(0., 0.5, 1.08)), v3(0.34, 0.62, 0.1), rgb(0x5a3b34), 7, 4, 0.0);
-        ell(g, &door.at(v3(0., 1.95, 0.94)), v3(0.17, 0.22, 0.08), rgb(0xffd070), 6, 3, 0.15 + 0.85 * night);
+        ell(g, &door.at(v3(0., 1.95, 0.94)), v3(0.17, 0.22, 0.08), rgb(0xffd070), 6, 3, 0.15 + 0.85 * night); } }
         // Nest: a woven dome with a warm doorway.
+        if here(g, NEST + v3(0., 0.8, 0.), 1.6, 50.) {
         let m = M::trans(v3(NEST.x, self.floor(NEST.x, NEST.z), NEST.z)).ry(2.2);
         rough(g, &m, v3(1.15, 1.05, 1.15), rgb(0x8f7450), 9, 5, 0.06, 200, tex::STONE);
         foliage(g, &m.at(v3(0., 0.95, 0.)), v3(0.55, 0.3, 0.55), self.tint(&BUSH, 0, NEST.x, NEST.z), 6, 4, 210);
         ell(g, &m.at(v3(0., 0.3, 0.86)), v3(0.46, 0.48, 0.36), rgb(0x4a2f3a).lerp(rgb(0xffb35c), 0.25 + 0.6 * night), 7, 4, 0.5);
+        }
         // Humming stones.
         for (i, s) in STONES.iter().enumerate() {
-            let y = self.floor(s.x, s.z) - 0.1;
+            if !here(g, *s + v3(0., 1., 0.), 1.4, 46.) { continue; } let y = self.floor(s.x, s.z) - 0.1;
             let m = M::trans(v3(s.x, y, s.z)).ry(i as f32 * 1.3).rz(0.08 * sin(i as f32 * 2.0));
             prism(g, &m, 0.42, 0.26, 1.35, 6, rgb(0x8c8d8e), 0.0, tex::STONE);
             let on = learned >> i & 1 == 1;
@@ -304,14 +391,14 @@ impl World {
             if on || near == i { ell(g, &m.at(v3(0., 1.65 + 0.06 * sin(t * 2.), 0.)).ry(t), v3(0.13, 0.17, 0.13), c, 4, 2, 1.0); }
         }
         // The old ring: leaning pillars, some still joined by a lintel.
-        if g.sees(RING + v3(0., 1., 0.), 5.5) { for k in 0..PILLARS {
+        if here(g, RING + v3(0., 1., 0.), 5.5, 60.) { for k in 0..PILLARS {
             let p = pillar(k); let y = self.floor(p.x, p.z) - 0.15; let tall = 1.9 + 0.5 * hash(k as u32 + 60) - if k == 4 { 1.1 } else { 0.0 };
             let m = M::trans(v3(p.x, y, p.z)).ry(k as f32 * 1.9).rz(0.07 * sin(k as f32 * 3.1));
             prism(g, &m, 0.44, 0.36, tall, 5, rgb(0x858078), 0.0, tex::STONE);
             if k == 0 || k == 2 { let q = pillar(k + 1); let c = (p + q) * 0.5; rough(g, &M::trans(v3(c.x, y + 2.35, c.z)).ry(-atan2(q.z - p.z, q.x - p.x)), v3(2.0, 0.24, 0.42), rgb(0x8d877d), 8, 4, 0.05, 230 + k as u32, tex::STONE); }
         } }
         // The windy hill: a post, a long string, and a giant kite with a ribbon tail.
-        if g.sees(HILL + v3(2.5, 7.5, -1.2), 6.5) {
+        if here(g, HILL + v3(2.5, 7.5, -1.2), 6.5, 75.) {
             let base = v3(HILL.x, self.floor(HILL.x, HILL.z), HILL.z);
             prism(g, &M::trans(base), 0.12, 0.08, 1.3, 5, bark, 0.0, tex::STONE);
             let k = base + v3(4.4 + 0.9 * sin(t * 0.5), 6.6 + 0.6 * sin(t * 0.83), -2.4 + 1.1 * sin(t * 0.37)); let up = v3(0., 1., 0.);
@@ -324,23 +411,25 @@ impl World {
             let mut a = bot; for i in 0..5 { let b = a + v3(0.32 + 0.14 * sin(t * 2.0 + i as f32), -0.34, 0.2 * sin(t * 2.6 + i as f32 * 1.1)); let c = if i & 1 == 0 { red } else { sand }; let (p, q, w) = (v(g, a, c), v(g, b + side * 0.16, c), v(g, b - side * 0.16, c)); g.tri::<OPAQUE>(p, q, w, false); a = b; }
         }
         // Outlying islet.
-        let m = M::trans(ISLET);
+        if here(g, ISLET - v3(0., 1.5, 0.), 3.2, 80.) { let m = M::trans(ISLET);
         cone(g, &M { y: v3(0., -1., 0.), x: v3(-1., 0., 0.), ..m }, ISLET_R, 0.2, 3.4, 9, rgb(0x74645a), 0.0);
-        fan(g, ISLET, ISLET_R + 0.05, 12, self.tint(&[[GROUND[0][0]; 2], [GROUND[1][0]; 2], [GROUND[2][0]; 2], [GROUND[3][0]; 2]], 0, ISLET.x, ISLET.z), 0.0);
-        // Grass tufts and flowers bend with the wind.
-        let tuft = [[rgb(0x748f48); 2], [rgb(0x5c7a38); 2], [rgb(0x9c8244); 2], [rgb(0xc4ced8); 2]];
+        fan(g, ISLET, ISLET_R + 0.05, 12, self.grass(ISLET), 0.0); }
+        crate::wide::landmarks(self, g, t, night, pet);
+        // Grass, reeds, barley and flowers bend with the wind. For each kind of ground: how many spots have a tuft, how tall it is, and its colours.
+        struct T { much: f32, tall: f32, c: [u32; 4] } const G: [u32; 4] = [0x748f48, 0x5c7a38, 0x9c8244, 0xc4ced8]; const fn k(much: f32, tall: f32, c: [u32; 4]) -> T { T { much, tall, c } }
+        static KIND: [T; KINDS] = [k(0.75, 1.0, G), k(0.85, 1.35, G), k(0.75, 1.0, G), k(0.12, 0.7, G), k(0., 0., G), k(0.10, 0.8, G), k(0.06, 1.0, [0xb09a58; 4]), k(0.7, 1.15, [0x4c6e38, 0x3c5c2e, 0x86683a, 0xa8b8bc]), k(1.0, 2.3, [0xa8b04e, 0xdcb850, 0xbe9450, 0xd8dce0]), k(0.7, 2.1, [0x62784a, 0x566e40, 0x7c6e44, 0xa8b4b4]), k(0.15, 0.8, [0x7a88a0; 4]), k(1.0, 1.1, G), k(0., 0., G)];
         // Tufts grow on a grid that follows the camera, so the meadow is equally thick everywhere.
         let (cx, cz) = (floor((g.eye.x + g.fw.x * 7.5) * (1.0 / 1.5)) as i32, floor((g.eye.z + g.fw.z * 7.5) * (1.0 / 1.5)) as i32);
         for k in 0..121i32 {
             let (gx, gz) = (cx + k % 11 - 5, cz + k / 11 - 5); let i = (gx + 64) as u32 * 131 + (gz + 64) as u32;
-            if hash(i) < 0.25 { continue; }
             let (x, z) = ((gx as f32 + hash(i + 7)) * 1.5, (gz as f32 + hash(i + 13)) * 1.5);
-            if x * x + z * z > 400.0 || wet(x, z, 0.3) || !g.sees(v3(x, 0.8, z), 1.6 + 2.0 * abs(x) * 0.1) { continue; }
-            let p = v3(x, self.floor(x, z), z);
-            let b = 0.10 * sin(t * 2.2 + x);
-            let c = self.tint(&tuft, 0, x, z);
+            let (dx, dz) = (x - g.eye.x, z - g.eye.z); if dx * dx + dz * dz > 190. || abs(dx * g.rt.x + dz * g.rt.z) > (dx * g.fw.x + dz * g.fw.z).max(0.) * (W as f32 * 0.5) * recip(g.focal) + 1.0 { continue; }
+            let kind = &KIND[if x * x + z * z < 400.0 { 0 } else { self.kind(x, z) as usize }]; if hash(i) < 1.0 - kind.much { continue; }
+            let Some(y) = self.grid.height(x, z) else { continue }; let p = v3(x, self.seat(g, v3(x, y, z)), z); if !g.sees(p + v3(0., 0.4, 0.), 0.8) || wet(x, z, 0.3) { continue; }
+            let b = 0.10 * sin(t * 2.2 + x) * kind.tall.min(1.6);
+            let c = rgb(kind.c[self.prev as usize]).lerp(rgb(kind.c[self.season as usize]), self.mix(x, z));
             let far = { let d = p - g.eye; clamp((190.0 - d.dot(d)) * 0.02, 0., 1.) }; if far <= 0.05 { continue; }
-            let h = (0.26 + 0.2 * hash(i + 90)) * far;
+            let h = (0.26 + 0.2 * hash(i + 90)) * far * kind.tall;
             let up = v3(0., 1., 0.);
             // Three thin blades, dark at the root and light at the tip.
             let (lo, hi) = (g.shade(p, up, c * 0.62), g.shade(p, up, c * 1.2)); let near = { let d = p - g.eye; d.dot(d) < 150.0 };
@@ -348,12 +437,12 @@ impl World {
                 if !near && o != 0.0 { break; } let wd = if near { 0.035 } else { 0.07 }; let q = p + g.rt * o;
                 let (l0, r0, tip) = (g.project(q - g.rt * wd, lo), g.project(q + g.rt * wd, lo), g.project(q + g.rt * l + v3(b, h * k, 0.), hi)); g.tri::<OPAQUE>(l0, tip, r0, false);
             }
-            if i % 3 == 0 && self.season < 2 { g.dot(p + v3(b, h + 0.03, 0.), 2, SONG_COL[(i % 5) as usize]); }
+            if i % 3 == 0 && self.season < 2 && kind.tall < 1.4 && kind.much > 0.5 { g.dot(p + v3(b, h + 0.03, 0.), 2, SONG_COL[(i % 5) as usize]); }
         }
     }
 }
-const PILLARS: usize = 7;
-fn pillar(k: usize) -> V3 { let a = k as f32 * TAU / PILLARS as f32 + 0.35; v3(RING.x + 4.0 * cos(a), 0., RING.z + 4.0 * sin(a)) }
+/// Trees and small things that are drawn at once before the far ones make room.
+const CROWD: usize = 30;
 pub const SONG_COL: [V3; 5] = [rgb(0x7fe07a), rgb(0xff9fc4), rgb(0x8fa2ff), rgb(0x7fe9ee), rgb(0xffcf5c)];
 
 /// Light and sky for a time of day in 0..1 (0 = dawn, .25 = noon, .5 = dusk, .75 = midnight).
@@ -375,7 +464,7 @@ pub fn daylight(t: f32, season: u8) -> (Env, f32) {
     let az = t * TAU * 0.9 + 0.5;
     let sd = v3(cos(az) * 0.65, 0.75, sin(az) * 0.65).norm();
     let k = 1.0 / 255.0;
-    let mut e = Env { sun_dir: sd, sun: c(p.sun, q.sun) * (k * lerp(p.s, q.s, f)), sky_amb: c(p.amb, q.amb) * k, gnd_amb: c(p.gnd, q.gnd) * k, zenith: c(p.z, q.z), horizon: c(p.h, q.h), abyss: c(p.a, q.a), fog0: 11., fog1: 66., lamp_pos: V3::default(), lamp: V3::default() };
+    let mut e = Env { sun_dir: sd, sun: c(p.sun, q.sun) * (k * lerp(p.s, q.s, f)), sky_amb: c(p.amb, q.amb) * k, gnd_amb: c(p.gnd, q.gnd) * k, zenith: c(p.z, q.z), horizon: c(p.h, q.h), abyss: c(p.a, q.a), fog0: 12., fog1: 104., lamp_pos: V3::default(), lamp: V3::default() };
     if season == 3 { let gray = rgb(0xc4d2e6) * lerp(1.0, 0.3, night); e.zenith = e.zenith.lerp(gray, 0.35); e.horizon = e.horizon.lerp(gray, 0.4); }
     (e, night)
 }
@@ -396,14 +485,17 @@ pub fn sky_things(g: &mut Gfx, t: f32, day: f32, night: f32) {
         let s = g.project(moon, V3::default());
         if s.w > 0.0 { g.disc(s.x, s.y, 9.0 * SF, rgb(0xeef0ff), 0, s.w as u16); g.disc(s.x - 3. * SF, s.y - 2. * SF, 2.2 * SF, rgb(0xccd2ee), 0, s.w as u16); g.disc(s.x + 3. * SF, s.y + 3. * SF, 1.6 * SF, rgb(0xccd2ee), 0, s.w as u16); }
     }
-    // A slow sea of clouds around and below the isle.
-    for i in 0..16u32 {
-        let r = 37.0 + 18.0 * hash(i + 40);
-        let a = i as f32 * TAU / 16.0 + t * 0.008 + hash(i) * 0.3;
-        let y = -12.0 + 6.0 * hash(i + 80) + if i % 4 == 0 { 18.0 } else { 0.0 };
-        let m = M::trans(v3(r * cos(a), y, r * sin(a))).ry(-a);
+    // A slow sea of clouds around the land and below its rim, some high in the sky, and a few drifting under the Sky Well.
+    for i in 0..20u32 {
+        let under = i >= 18; let a = i as f32 * TAU / 18.0 + t * 0.004 + hash(i) * 0.3; let r = 86.0 + 24.0 * hash(i + 40);
+        let y = -12.0 + 6.0 * hash(i + 80) + if under { -8.0 } else if i % 3 == 0 { 34.0 + 10.0 * hash(i + 90) } else { 0.0 };
+        let m = if under { M::trans(ISLET + v3(9.0 * sin(t * 0.03 + i as f32 * 1.7), y, 9.0 * cos(t * 0.023 + i as f32 * 2.3))) } else { M::trans(v3(r * cos(a), y, r * sin(a))) }.ry(-a);
+        if !g.sees(m.t, 16.) { continue; }
+        // Most of the low ones are hidden behind the rim or, under the well, below the land: see how high the view towards the cloud's top passes over it.
+        if under { let d = ISLET - g.eye; if d.x * d.x + d.z * d.z > 30. * 30. { continue; } }
+        else { let (d, e) = (m.t - g.eye, g.eye); let flat = sqrt(d.x * d.x + d.z * d.z).max(1.); let (dx, dz) = (d.x * recip(flat), d.z * recip(flat)); let b = e.x * dx + e.z * dz; let q = b * b + 66. * 66. - e.x * e.x - e.z * e.z; if q > 0. && { let t = sqrt(q) - b; t > 1. && t < flat && e.y + (y + 6.5 - e.y) * t * recip(flat) < -0.2 } { continue; } }
         // Each cloud is a handful of soft puffs, bright above and shaded below.
-        let s = 3.0 + 2.8 * hash(i + 20);
+        let s = (3.0 + 2.8 * hash(i + 20)) * if under { 1.0 } else { 1.8 };
         let day = g.env.sun + g.env.sky_amb; let lit = v3(212., 210., 206.).mulv(day).lerp(g.env.horizon, 0.35); let dim = lit.lerp(g.env.abyss, 0.55);
         for k in 0..7u32 {
             let u = k as f32 / 6.0 * 2.0 - 1.0; let h = hash(i * 9 + k); let low = k & 1 == 0;
