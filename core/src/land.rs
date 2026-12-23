@@ -135,7 +135,7 @@ pub static GRASS: [u8; 4096] = TEXELS;
 const TEXELS: [u8; 4096] = crate::tex::texture(0);
 #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".data"))]
 static JIT: [[u16; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
-static GLOW: [u8; 32] = { let mut t = [0u8; 32]; let mut i = 0; while i < 32 { let q = i as f32; let a = 1.0 / (1.0 + q * 0.55) - 0.057; t[i] = if a > 0.0 { (a * 34.0) as u8 } else { 0 }; i += 1; } t };
+static GLOW: [u8; 128] = { let mut t = [0u8; 128]; let mut i = 0; while i < 128 { let q = i as f32 * 0.25 + 1.4; let a = 1.0 / (1.0 + q * 0.55) - 0.054; t[i] = if a > 0.0 { (a * 50.0) as u8 } else { 0 }; i += 1; } t };
 
 /// How far ahead the window is used, for a given focal length: as far as it can reach to both edges of the picture, whichever way we look.
 pub fn reach(focal: f32) -> f32 { (14.6 * 2.0 / W as f32 * focal).min(REACH) }
@@ -178,9 +178,8 @@ impl View {
             z += if z < seen * 0.88 { z * 0.09 } else { clamp(z * z * 3.4 * recip(focal * above), 0.06, most) / SF };
         }
         let mut rest = i16::MAX; for s in self.steps[..self.n].iter_mut().rev() { rest = rest.min(s.best); s.rest = rest; }
-        // Light from the Lumkin's antennae. Only as much as the brightest ground can take without overflowing.
-        let l = env.sun + env.sky_amb; let room = 1.0 - clamp(l.x.max(l.y).max(l.z) * 1.05, 0., 1.);
-        let c = env.lamp * (120.0 * clamp(room * 1.6, 0., 1.)); self.lamp = if room > 0.1 { wide(pack(v3(c.x.min(room * 200.), c.y.min(room * 200.), c.z.min(room * 200.)))) } else { 0 };
+        // Light from the Lumkin's antennae. Only as much as the brightest ground can take without overflowing, for each colour by itself: moonlight is nearly all blue.
+        let l = env.sun + env.sky_amb; let cap = |l: f32, c: f32| (c * 45.0).min(200.0 * clamp(1.0 - l * 1.05, 0., 1.)); let c = v3(cap(l.x, env.lamp.x), cap(l.y, env.lamp.y), cap(l.z, env.lamp.z)); let cap = c.x.max(c.y).max(c.z); self.lamp = if cap > 4. { wide(pack(c)) } else { 0 };
         self.lamp_at = ((clamp(env.lamp_pos.x, -200., 200.) * k) as i32 + mid, (clamp(env.lamp_pos.z, -200., 200.) * k) as i32 + mid);
     }
     /// How many distances the ground is looked at this frame.
@@ -225,7 +224,7 @@ impl View {
                     let (du, dv) = ((u.wrapping_sub(pu) >> 4) * r >> 8, (v.wrapping_sub(pv) >> 4) * r >> 8);
                     let skip = (top - to).min(15); let (tu, tv) = (pu + du * skip, pv + dv * skip);
                     let mut add = st.fog;
-                    if self.lamp != 0 { let (a, b) = ((u - self.lamp_at.0) >> 10, (v - self.lamp_at.1) >> 10); if a.abs() < 700 && b.abs() < 700 { let d = (a * a + b * b) >> 14; if d < 32 { add += self.lamp * GLOW[d as usize] as u32; } } }
+                    if self.lamp != 0 { let (a, b) = ((u - self.lamp_at.0) >> 10, (v - self.lamp_at.1) >> 10); if a.abs() < 700 && b.abs() < 700 { let d = (a * a + b * b) >> 12; if d < 128 { add += self.lamp * GLOW[d as usize] as u32; } } }
                     let keep = st.look as u32 & 63; let z = st.look as usize >> 6; let w = st.w as i32; let fall = (pw - w).max(0) / rows; let near = w.max(pw) - fall * skip; let near = if pw == 0 { w } else { near }; let fall = if pw == 0 { 0 } else { fall };
                     // Both coordinates step together in one word: cell and nine bits of fraction, along on top, across below.
                     let both = |u: i32, v: i32| ((v >> 7) as u32) << 16 | (u >> 7) as u32 & 0xffff;

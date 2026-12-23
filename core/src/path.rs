@@ -22,7 +22,7 @@ pub const GAP: f32 = 1.9;
 /// Walls are this high. Whoever can fly may pass over them, once the way in has been opened.
 pub const TALL: f32 = 4.5;
 /// The gap round Glassmere: from the rim outwards. A leap on Gale clears it, a jump on foot does not.
-pub const MOAT: f32 = 7.;
+pub use crate::lay::MOAT;
 /// Boom-nuts grow here, beside the rockfall. How near to the rocks one has to go off.
 pub const NUTS: V3 = v3(2.4, 0., -26.6); pub const BLAST: f32 = 3.4; pub const FUSE: f32 = 2.4;
 /// Seconds a Little Sunrise lasts, and how long E is held for it.
@@ -45,14 +45,16 @@ pub struct Path {
     /// Gale's mane is a cloud while this is above zero. She is startled while `shy` is.
     pub mane: f32, pub shy: f32,
     /// The land that has just turned us back, and how long ago, for the looks and so that nobody repeats themselves.
-    pub back: u8, pub back_t: f32, pub thru: u8, pub thru_t: f32,
-    /// Seconds since the lamp flickered.
-    pub flick: f32,
+    pub back: u8, pub back_t: f32, pub thru: u8, pub thru_t: f32, /** Where on the rim the pet stood when it opened, as an angle. */ pub thru_a: f32,
+    /// Seconds since the lamp flickered. How stirred up the fluff, or the cocoon, is just now. Who has already marvelled at the new wings (top bit: there is something to marvel at).
+    pub flick: f32, pub stir: f32, pub woke: u16,
     /// Lines waiting to be said, one after another.
     lines: [&'static str; 6], lines_n: usize,
 }
-impl Path { pub const fn new() -> Path { Path { can: 0, open: 0, fluff: 0, hold: 0., tap: false, soft: false, shine: 0., hum: 0., hum_n: 9, lesson: 0, lesson_n: 0., nut: 0, nut_at: V3 { x: 0., y: 0., z: 0. }, nut_v: V3 { x: 0., y: 0., z: 0. }, fuse: 0., boom_t: 99., climb: 0., mane: 0., shy: 0., back: 0, back_t: 99., thru: 0, thru_t: 99., flick: 99., lines: [""; 6], lines_n: 0 } } }
+impl Path { pub const fn new() -> Path { Path { can: 0, open: 0, fluff: 0, hold: 0., tap: false, soft: false, shine: 0., hum: 0., hum_n: 9, lesson: 0, lesson_n: 0., nut: 0, nut_at: V3 { x: 0., y: 0., z: 0. }, nut_v: V3 { x: 0., y: 0., z: 0. }, fuse: 0., boom_t: 99., climb: 0., mane: 0., shy: 0., back: 0, back_t: 99., thru: 0, thru_a: 0., thru_t: 99., flick: 99., stir: 0., woke: 0, lines: [""; 6], lines_n: 0 } } }
 
+impl Path { /// Forget the lines that are still waiting.
+    pub fn hush(&mut self) { self.lines_n = 0; } }
 #[allow(dead_code)]
 impl Game {
     pub fn can(&self, k: u16) -> bool { self.path.can & k == k }
@@ -70,7 +72,7 @@ impl Game {
     /// Has the pet what it takes to get in, at this very moment? The bridge and the rockfall are opened by hand: see `crank` and `boom`.
     fn passing(&self, k: usize) -> bool {
         let p = &self.path;
-        match k { CRAG => self.stage == 3 && !self.mount && self.can(CLIMB | COAT), WOOD => p.shine > 0., THISTLE => p.soft, FEN => p.hum > 0.2, SHARD => p.hum > 0.2 && p.hum_n == self.shard_note() && self.by(GATE[k], 6.), _ => false }
+        match k { WOOD => p.shine > 0., THISTLE => p.soft, FEN => p.hum > 0.2, SHARD => p.hum > 0.2 && p.hum_n == self.shard_note() && self.by(GATE[k], 6.), _ => false }
     }
     /// The note the crystals of Shard Hollow are ringing today.
     pub fn shard_note(&self) -> u8 { (self.days * 3 + 2) % 5 }
@@ -83,12 +85,12 @@ impl Game {
         let p = &mut self.path; p.back_t += dt; p.thru_t += dt; p.flick += dt; p.shine = (p.shine - dt).max(0.); p.mane = (p.mane - dt).max(0.); p.shy = (p.shy - dt).max(0.);
         // Notes held down: a hum, once it has been taught.
         let n = i.notes.trailing_zeros() as u8; if i.notes != 0 && n == p.hum_n { p.hum += dt; } else { p.hum = 0.; p.hum_n = if i.notes != 0 { n } else { 9 }; }
-        if p.can & HUM == 0 { p.hum = 0.; }
+        if p.can & HUM == 0 && self.act != Act::Lull { p.hum = 0.; }
         let was = p.hold; p.hold = if i.action { p.hold + dt } else { 0. };
         // A tap on nothing is a hop for joy, but only once it is clear that E is not being held.
         if p.tap && (!i.action || p.hold > 0.35) { p.tap = false; if !i.action && free && !moving { self.hop_for_joy(); } }
         let p = &mut self.path; p.soft = i.action && p.hold > 0.12 && free && !self.mount && (p.can & SOFT != 0 || p.lesson == 1);
-        if self.path.hum > 0.3 && (self.path.hum * 3.) as i32 != ((self.path.hum - dt) * 3.) as i32 { let n = self.path.hum_n as usize % 5; self.synth.play(Tone::Chime, SCALE[n] * 0.5, 0., 0.6, 0.16); let q = self.pos + v3(0., 1.1, 0.); let v = v3(self.rng.range(-0.5, 0.5), 0.5, self.rng.range(-0.5, 0.5)); self.part(q, v, NOTE_COL[TONE[n]], 0.9, 0.); }
+        if self.path.hum > 0.3 && (self.path.hum * 3.) as i32 != ((self.path.hum - dt) * 3.) as i32 { let n = self.path.hum_n as usize % 5; self.synth.play(Tone::Chime, SCALE[n] * 0.5, 0., 0.6, 0.16); if self.lit && free && self.by_tower() { self.synth.play(Tone::Whale, SCALE[n] * 0.25, 0., 0.7, 0.14); } let q = self.pos + v3(0., 1.1, 0.); let v = v3(self.rng.range(-0.5, 0.5), 0.5, self.rng.range(-0.5, 0.5)); self.part(q, v, NOTE_COL[TONE[n]], 0.9, 0.); }
         // Little Sunrise: stand still and hold E.
         if free && !moving && !self.mount && self.grounded && (self.can(SUN) || self.path.lesson == 2) {
             if self.path.hold > 0.3 && self.path.hold < CHARGE && self.rng.f() < dt * 26. { let a = self.rng.f() * TAU; let q = self.pos + v3(cos(a), 0.6, sin(a)); let c = self.wing(); self.part(q, v3(-cos(a) * 1.8, 0.2, -sin(a) * 1.8), c, 0.5, 0.); }
@@ -98,7 +100,7 @@ impl Game {
         if self.mount && self.can(GALE) && i.jump && !self.grounded { if self.path.mane <= 0. { self.synth.play(Tone::Blip, 300., 500., 0.4, 0.14); } self.path.mane = 0.5; }
         p_climb(&mut self.path.climb, dt); self.lessons(dt, moving); self.grow_up();
         if self.msg_t <= 0. && self.path.lines_n > 0 && self.act != Act::Cocoon && self.act != Act::Lull { let l = self.path.lines[0]; self.path.lines.copy_within(1.., 0); self.path.lines_n -= 1; self.tell(l); self.msg_t = 4.6; }
-        if self.room == 0 { self.shy_gale(dt); self.rings_step(dt, i); self.nut_step(dt); }
+        if self.room == 0 { self.shy_gale(dt); self.ground_step(dt); self.rings_step(dt, i); self.nut_step(dt); } else { self.visit(); }
     }
     pub(super) fn hop_for_joy(&mut self) { self.happy = 1.5; self.squash = 0.3; self.synth.play(Tone::Blip, 620., 1800., 0.14, 0.22); let q = self.pos + v3(0., 1.3, 0.); self.burst(q, 3, rgb(0xff9fc4), 0.6); }
     /// E with nothing near: roll the boom-nut if there is one in the paws, otherwise wait and see whether it is a tap or being held.
@@ -169,8 +171,8 @@ impl Game {
     fn rings_step(&mut self, dt: f32, i: &Input) {
         if self.act == Act::Ride || self.act == Act::Cocoon || self.act == Act::Lull { return; }
         for k in 1..LANDS {
-            // A gap needs no wall: the way over is a leap, a glide, or the bridge.
-            if k == GLASS { continue; }
+            // The gap and the cliff need no wall: see `ground.rs`.
+            if k == GLASS || k == CRAG { continue; }
             let shut = self.closed(k); let walled = k == DUNES || k == SHARD; if !shut && !walled { continue; }
             let c = REGIONS[k].at; let (dx, dz) = (self.pos.x - c.x, self.pos.z - c.z); let d2 = dx * dx + dz * dz; let rim = REGIONS[k].r + RIM; if d2 > (rim + 3.) * (rim + 3.) { continue; }
             let d = sqrt(d2).max(0.01); let o = v3(dx, 0., dz) * recip(d); let inner = REGIONS[k].r + IN; let g = v3(self.pos.x - GATE[k].x, 0., self.pos.z - GATE[k].z); let at_gate = g.dot(g) < GAP * GAP * 1.6;
@@ -179,38 +181,43 @@ impl Game {
                 if (k == WOOD || k == SHARD) && self.passing(k) && d < rim + 2.6 { self.open_way(k); continue; }
                 if d > rim + 0.6 { continue; }
                 // Already inside: on the ground that counts as having come in. Anyone still in the air is carried back out by the wind.
-                if d < inner - 1. { if self.grounded { self.open_way(k); } else { self.vel.y = self.vel.y.max(-1.2); self.vel.x += (o.x * 7.5 - self.vel.x) * (dt * 4.).min(1.); self.vel.z += (o.z * 7.5 - self.vel.z) * (dt * 4.).min(1.); } continue; }
-                if self.passing(k) { if k == CRAG && (i.x != 0. || i.y != 0.) { self.path.climb = 1.; } if d < inner { self.open_way(k); } continue; }
+                if d < inner - 1. { if self.grounded { self.open_way(k); self.say("You found a way in! It stays open", ""); } else { self.vel.y = self.vel.y.max(-1.2); self.vel.x += (o.x * 7.5 - self.vel.x) * (dt * 4.).min(1.); self.vel.z += (o.z * 7.5 - self.vel.z) * (dt * 4.).min(1.); } continue; }
+                if self.passing(k) { if d < inner { self.open_way(k); } continue; }
                 if k == THISTLE || k == FEN {
                     // The two soft ones turn you round. All the others are simply solid.
                     let least = rim - LEAN; let v = self.vel.x * o.x + self.vel.z * o.z; let push = 1.2 + 3. * (rim - d);
+                    // Whoever keeps pushing hears why: at a walk the push alone stops them, long before `least`.
+                    if d < rim - 0.3 && v < 0.5 && (i.x != 0. || i.y != 0.) { self.back(k); }
                     if d < rim && v < push { let s = (push - v) * (dt * 14.).min(1.); self.vel.x += o.x * s; self.vel.z += o.z * s; }
                     if d < least { self.pos.x = c.x + o.x * least; self.pos.z = c.z + o.z * least; let v = self.vel.x * o.x + self.vel.z * o.z; if v < 3. { self.vel.x += o.x * (3. - v); self.vel.z += o.z * (3. - v); } self.back(k); }
                     continue;
                 }
             } else if at_gate || self.pos.y > self.world.floor(self.pos.x, self.pos.z) + TALL { continue; }
+            // Beyond the edge of the land there is no wall. While the land is closed the wind keeps its place.
+            if self.world.ground(c.x + o.x * rim, c.z + o.z * rim).is_none() && self.world.ground(self.pos.x, self.pos.z).is_none() { if shut { self.vel.x += (o.x * 7.5 - self.vel.x) * (dt * 4.).min(1.); self.vel.z += (o.z * 7.5 - self.vel.z) * (dt * 4.).min(1.); } continue; }
             // Solid, from both sides.
             if abs(d - rim) < 0.6 { let to = if d < rim && !shut { rim - 0.6 } else { rim + 0.6 }; self.pos.x = c.x + o.x * to; self.pos.z = c.z + o.z * to; let s = if d < rim && !shut { -1. } else { 1. }; let v = (self.vel.x * o.x + self.vel.z * o.z) * s; if v < 0. { self.vel.x -= o.x * v * s; self.vel.z -= o.z * v * s; } if shut { self.back(k); } }
         }
-        // Up a cliff one goes slowly, paw over paw.
-        if self.path.climb > 0.5 && self.grounded { self.vel.x *= 0.45; self.vel.z *= 0.45; }
+        // The boom-nut bush is in the way, too.
+        { let (dx, dz) = (self.pos.x - NUTS.x, self.pos.z - NUTS.z); let d2 = dx * dx + dz * dz; if d2 < 0.64 && d2 > 0.0001 && self.pos.y < self.world.floor(NUTS.x, NUTS.z) + 1. { let k = 0.8 * recip(sqrt(d2)); self.pos.x = NUTS.x + dx * k; self.pos.z = NUTS.z + dz * k; } }
     }
     /// Standing at a way in that is still closed: a word about it, now and then.
-    fn back(&mut self, k: usize) {
+    pub(super) fn back(&mut self, k: usize) {
         if self.path.back != k as u8 || self.path.back_t > 6. {
             let soft = k == THISTLE || k == FEN;
-            self.tell(match k { CRAG if self.can(CLIMB) && self.stage < 3 => "Puff! These cliffs need bigger paws", CRAG if self.can(CLIMB) => "Brrr! Too cold up there without a coat", DUNES if self.can(BOOM) => "Roll a boom-nut here, then stand back!", _ => BACK[k] });
+            self.tell(match k { CRAG if self.pos.y > crate::lay::LEDGE - 0.8 && !self.can(COAT) => "Brrr! Too cold up there without a coat", CRAG if self.pos.y > crate::lay::LEDGE - 0.8 && !self.can(CLIMB) => "Whoosh! Only claws hold on up here", CRAG if self.mount && self.can(CLIMB) => "Gale waits below. E: hop off", CRAG if self.can(CLIMB) && self.stage < 3 => "Puff! These cliffs need bigger paws", CRAG if self.can(CLIMB) => "Brrr! Too cold up there without a coat", DUNES if self.can(BOOM) => "Roll a boom-nut here, then stand back!", _ => BACK[k] });
             if soft { self.squash = 0.25; self.synth.play(Tone::Blip, 260., -120., 0.3, 0.2); let q = self.pos + v3(0., 0.6, 0.); self.burst(q, 10, rgb(REGIONS[k].ink), 1.4); }
             if k == SHARD { let n = self.shard_note() as usize; self.note_flash[n] = 1.; self.synth.play(Tone::Chime, SCALE[n], 0., 1.8, 0.25); }
         }
-        self.path.back = k as u8; self.path.back_t = 0.;
+        // The fluff billows and the pools yawn to the end before they begin again, however long someone keeps pushing.
+        if self.path.back != k as u8 || self.path.back_t > 2.8 || !(k == THISTLE || k == FEN) { self.path.back = k as u8; self.path.back_t = 0.; }
     }
     /// A way in opens, for good.
     pub(super) fn open_way(&mut self, k: usize) {
         if !self.closed(k) { return; }
-        self.path.open |= 1 << k; self.path.thru = k as u8; self.path.thru_t = 0.; self.dirty = true; self.happy = 2.; let q = self.pos + v3(0., 0.8, 0.); self.burst(q, 26, rgb(REGIONS[k].ink), 2.2);
+        self.path.open |= 1 << k; self.path.thru = k as u8; self.path.thru_t = 0.; self.path.thru_a = atan2(self.pos.z - REGIONS[k].at.z, self.pos.x - REGIONS[k].at.x); self.dirty = true; self.happy = 2.; let q = self.pos + v3(0., 0.8, 0.); self.burst(q, 26, rgb(REGIONS[k].ink), 2.2);
         for (i, n) in [0usize, 1, 2, 4].into_iter().enumerate() { self.synth.play(Tone::Chime, SCALE[n], 0., 0.8 + 0.3 * i as f32, 0.2); }
-        self.say(["", "You climbed it! What a view", "Down comes the bridge!", "Good morning, ferns!", "BOOM! The way is open", "Not one sneeze! You are through", "Not one yawn! You are through", "The gate knows your song!"][k], ""); self.msg_t = 4.;
+        self.say(["", "Up on Highcrag! What a view", "Down comes the bridge!", "Good morning, ferns!", "BOOM! The way is open", "Not one sneeze! You are through", "Not one yawn! You are through", "The gate knows your song!"][k], ""); self.msg_t = 4.;
     }
     /// The crank of the bridge stands on the far side of the gap.
     pub fn crank_at(&self) -> V3 { let d = (REGIONS[GLASS].at - GATE[GLASS]).norm(); GATE[GLASS] + d * 1.6 + v3(-d.z, 0., d.x) * 1.9 }
@@ -231,7 +238,7 @@ impl Game {
         if self.path.nut == 1 { if self.mount || self.act != Act::Free { self.path.nut = 0; } return; } if self.path.nut != 2 { return; }
         let mut q = self.path.nut_at + self.path.nut_v * dt; self.path.nut_v.y -= 13. * dt; let y = self.world.floor(q.x, q.z) + 0.25;
         // It stops against the rockfall.
-        let (c, rim) = (REGIONS[DUNES].at, REGIONS[DUNES].r + RIM + 0.5); let (dx, dz) = (q.x - c.x, q.z - c.z); if self.closed(DUNES) && dx * dx + dz * dz < rim * rim { let k = rim * inv_sqrt(dx * dx + dz * dz); q.x = c.x + dx * k; q.z = c.z + dz * k; self.path.nut_v.x = 0.; self.path.nut_v.z = 0.; }
+        let (c, rim) = (REGIONS[DUNES].at, REGIONS[DUNES].r + RIM + 0.95); let (dx, dz) = (q.x - c.x, q.z - c.z); if self.closed(DUNES) && dx * dx + dz * dz < rim * rim { let k = rim * inv_sqrt(dx * dx + dz * dz); q.x = c.x + dx * k; q.z = c.z + dz * k; self.path.nut_v.x = 0.; self.path.nut_v.z = 0.; }
         if q.y < y { q.y = y; self.path.nut_v = v3(self.path.nut_v.x, abs(self.path.nut_v.y) * 0.35, self.path.nut_v.z) * (1. - 1.6 * dt); }
         self.path.nut_at = q; self.path.fuse -= dt; if self.rng.f() < dt * 30. { let u = v3(self.rng.range(-0.6, 0.6), 1.6, self.rng.range(-0.6, 0.6)); self.part(q + v3(0., 0.3, 0.), u, rgb(0xffd060), 0.4, 4.); }
         if self.path.fuse <= 0. { self.boom(q); }
@@ -241,24 +248,23 @@ impl Game {
         // Too close: a somersault and a giggle, nothing worse.
         let d = v3(self.pos.x - at.x, 0., self.pos.z - at.z); if d.dot(d) < 7. && self.act == Act::Free { let n = if d.dot(d) > 0.01 { d.norm() } else { v3(1., 0., 0.) }; self.vel = n * 5. + v3(0., 5., 0.); self.grounded = false; self.happy = 2.; self.say("Boom! Hihi, sooty whiskers", ""); }
         let g = v3(GATE[DUNES].x - at.x, 0., GATE[DUNES].z - at.z); if self.closed(DUNES) && g.dot(g) < BLAST * BLAST { self.open_way(DUNES); }
+        else if self.closed(DUNES) && self.quiet() { self.say("What a BOOM! Now one by the rockfall", ""); }
     }
 
     // ---- the lamp ----
     /// Helped all the near lands, and still small.
     pub fn may_try(&self) -> bool { self.stage < 3 && !self.can(TRIED) && self.done(THISTLE) && self.done(GLASS) && self.done(WOOD) }
     pub(super) fn try_lamp(&mut self) {
-        self.path.flick = 0.; self.hist = [255; 6]; self.learn(TRIED); let c = self.wing(); let q = v3(TOWER.x, self.world.floor(TOWER.x, TOWER.z) + 5.6, TOWER.z); self.burst(q, 40, c, 2.8); self.synth.play(Tone::Whale, 220., 60., 2., 0.25);
+        let again = self.can(TRIED); self.path.flick = 0.; self.hist = [255; 6]; self.learn(TRIED); let c = self.wing(); let q = v3(TOWER.x, self.world.floor(TOWER.x, TOWER.z) + 5.6, TOWER.z); self.burst(q, 40, c, 2.8); self.synth.play(Tone::Whale, 220., 60., 2., 0.25);
+        if again { self.say("A flicker... and out it goes again", ""); self.msg_t = 5.; self.then("First a cocoon. Then you will be big!"); return; }
         self.say("It flickered! In YOUR colours!", ""); self.msg_t = 5.; self.then("Then it went out. So much light!"); self.then("You are still too small to hold it"); self.then("Part moth, aren't you? Spin a cocoon!");
     }
     pub fn wants_cocoon(&self) -> bool { self.can(TRIED) && self.stage < 3 }
     pub fn cocoon_ready(&self) -> bool { self.wants_cocoon() && self.path.fluff >= TUFTS && self.tummy > 0.5 && self.energy > 0.5 }
-    /// After the lamp is lit: what it shone like, who used to answer, and how to hum.
-    pub(super) fn lamp_lit(&mut self) { self.then("But look! It shines in YOUR colours!"); self.then("Seven lights used to answer it..."); self.great_mope(); }
-    fn great_mope(&mut self) { self.then("Great Mope: hold one key and hum"); if !self.can(HUM) { self.path.can |= HUM; self.dirty = true; } }
     pub fn may_end(&self) -> bool { self.lit && self.lights() == 7 }
-    /// Story things at the foot of the tower: 1 the cocoon, 2 the last good night, 3 the Great Mope once more.
-    pub(super) fn tower_near(&self) -> u8 { let (dx, dz) = (self.pos.x - TOWER.x, self.pos.z - TOWER.z); if self.mount || dx * dx + dz * dz > 7.3 || self.pos.y > self.world.floor(TOWER.x, TOWER.z) + 3. { 0 } else if self.cocoon_ready() { 1 } else if self.may_end() { 2 } else if self.lit && !self.can(ENDED) { 3 } else { 0 } }
-    pub(super) fn tower_act(&mut self, k: u8) { match k { 1 => self.cocoon_start(), 2 => self.lull_start(), _ => { self.path.can |= HUM; self.tell("Mmmmm! Hold one key and hum with me"); } } }
+    /// Story things at the foot of the tower: 1 the cocoon, 2 the last good night, 3 the Great Mope once more, 4 a cocoon that still lacks something.
+    pub(super) fn tower_near(&self) -> u8 { let (dx, dz) = (self.pos.x - TOWER.x, self.pos.z - TOWER.z); if self.mount || dx * dx + dz * dz > 7.3 || self.pos.y > self.world.floor(TOWER.x, TOWER.z) + 3. { 0 } else if self.cocoon_ready() { 1 } else if self.may_end() { 2 } else if self.lit && !self.can(ENDED) { 3 } else if self.wants_cocoon() { 4 } else { 0 } }
+    pub(super) fn tower_act(&mut self, k: u8) { match k { 1 => self.cocoon_start(), 2 => self.lull_start(), 4 => self.tell(if self.path.fluff < TUFTS { "Three tufts of fluff, from Thistledown" } else if self.tummy <= 0.5 { "Too hungry to spin. Berries first!" } else { "Too sleepy to spin. A nap first!" }), _ => self.hum_start() } }
 
     // ---- what to do next ----
     /// The story's part of the arrow. A song, a coin and a land take turns.
@@ -297,9 +303,10 @@ impl Game {
         if self.path.lesson == 1 { return Some("hold E and walk softly"); } if self.path.lesson == 2 { return Some("stand still, hold E: shine!"); }
         if self.act != Act::Free || self.room > 0 { return None; }
         if self.path.nut == 1 { return Some("E: roll it, then stand back!"); }
+        if self.wants_cocoon() && self.path.fluff < TUFTS && self.by(self.tuft_next(), 4.5) { return Some("hold E: tiptoe to the fluff"); }
         // By a closed way in with the right skill: what to press.
         for k in 1..LANDS { if !self.closed(k) || !self.way_known(k) { continue; } let c = if k == GLASS { GATE[k] } else { REGIONS[k].at }; let (dx, dz) = (self.pos.x - c.x, self.pos.z - c.z); let r = if k == GLASS { 15. } else { REGIONS[k].r + RIM + 3.5 }; if dx * dx + dz * dz < r * r {
-            return match k { CRAG => Some(if self.mount { "Gale waits below. E: hop off" } else { "walk up the cliff to climb" }), GLASS => Some(if self.mount { "gallop, then Z: leap the gap!" } else { "Gale could leap this gap" }), WOOD => Some("stand still, hold E: shine!"), THISTLE => Some("hold E: tiptoe through"), DUNES => None, SHARD => Some("hold the note the gate sings"), _ => Some("hold a note, and walk in") }; } }
+            return match k { CRAG => Some(if self.mount { "Gale waits below. E: hop off" } else { "walk up the cliff to climb" }), GLASS => Some(if { let d = self.pos - REGIONS[GLASS].at; d.x * d.x + d.z * d.z < crate::lay::GAP_IN * crate::lay::GAP_IN } { "that crank lowers the bridge" } else if self.mount { "gallop, then hold Z: leap!" } else { "Gale could leap this gap" }), WOOD => Some("stand still, hold E: shine!"), THISTLE => Some("hold E: tiptoe through"), DUNES => None, SHARD => Some(["hold A and hum with the gate", "hold S and hum with the gate", "hold D and hum with the gate", "hold F and hum with the gate", "hold G and hum with the gate"][self.shard_note() as usize % 5]), _ => Some("hold a note, and walk in") }; } }
         None
     }
 
@@ -314,10 +321,15 @@ impl Game {
         // A pet from before this story keeps everything it could already do.
         if b[12] & 0x80 == 0 { self.path.can = GALE | if self.stage > 1 { GLIDE } else { 0 } | if self.stage > 2 { FLY } else { 0 }; return; }
         let p = &mut self.path; p.fluff = b[12] >> 2 & 3; p.can = (b[44] >> 4) as u16 | ((b[45] >> 3) as u16) << 4 | (b[13] >> 5 & 3) as u16 * 512; p.open = (b[47] >> 3 & 31) << 1 | (b[48] >> 2 & 3) << 6; let done = (b[48] >> 4 & 15) << 1 | (b[49] >> 5 & 7) << 5; self.tales.chests = (b[50] >> 2 & 63) << 1 | b[14] & 0x80;
+        // Just woken up, and no coat yet: whoever has not marvelled at the wings may still do so.
+        if self.stage == 3 && self.can(TRIED) && !self.can(COAT) { self.path.woke = 0x8000; }
         for k in 1..LANDS { if done >> k & 1 == 1 { self.tales.step[k] = DONE; self.tales.got[k] = [0, 7, 0x77, 7, 0xff, 7, 7, 7][k]; } }
+        self.set_bridge();
     }
     /// Test hooks.
-    pub fn setup_path(&mut self, can: u16, open: u8, done: u8) { self.path = Path::new(); self.path.can = can; self.path.open = open; for k in 1..LANDS { self.tales.step[k] = if done >> k & 1 == 1 { DONE } else { NEW }; } }
+    pub fn setup_path(&mut self, can: u16, open: u8, done: u8) { self.path = Path::new(); self.path.can = can; self.path.open = open; for k in 1..LANDS { self.tales.step[k] = if done >> k & 1 == 1 { DONE } else { NEW }; } self.set_bridge(); }
+    pub fn setup_crank(&mut self) { self.open_way(GLASS); }
+    pub fn feet(&self) -> f32 { self.pos.y }
     pub fn fetch_nut(&mut self) -> bool { let to = NUTS + (NUTS - REGIONS[DUNES].at).norm() * 1.2; self.walk_to(to, 0.9, 25.) && { self.press_e(); self.path.nut == 1 } }
     pub fn path_state(&self) -> (u16, u8, u8, u8, u8) { (self.path.can, self.path.open, (1..LANDS).fold(0u8, |a, k| a | (self.done(k) as u8) << k), self.path.fluff, self.stage) }
 }

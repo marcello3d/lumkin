@@ -12,7 +12,7 @@ const N: usize = 288; const CELL: f32 = 0.5; const LOW: f32 = -2.6; const UNIT: 
 const F: usize = 72; const B: usize = 18;
 /// Out to here the old isle is left alone; the rest of the land has eased in by `NEW`.
 const OLD: f32 = 20.5; const NEW: f32 = 29.0;
-const RIM: f32 = 67.2; const RIMS: usize = 120; const WELLS: usize = 24;
+const RIM: f32 = 67.2; const RIMS: usize = 120; const WELLS: usize = 24; const GAPS: usize = 64;
 fn spot(i: usize) -> f32 { (i as f32 - (N / 2) as f32) * CELL }
 fn far(x: f32, z: f32, c: V3) -> f32 { let (dx, dz) = (x - c.x, z - c.z); sqrt(dx * dx + dz * dz) }
 fn near_line(x: f32, z: f32, a: V3, b: V3, w: f32) -> bool { let (ex, ez) = (b.x - a.x, b.z - a.z); let k = clamp(((x - a.x) * ex + (z - a.z) * ez) / (ex * ex + ez * ez), 0., 1.); let (dx, dz) = (x - a.x - ex * k, z - a.z - ez * k); dx * dx + dz * dz < w * w }
@@ -45,7 +45,9 @@ fn edge(a: f32) -> f32 { RIM + 1.7 * sin(a * 3.0 + 0.6) + 1.2 * sin(a * 5.0 + 2.
 fn well(a: f32) -> f32 { 6.9 + 0.3 * sin(a * 3.0 + 1.0) + 0.15 * sin(a * 7.0) }
 fn well_wall(a: f32) -> f32 { let mut r = well(a); while r > 3. && on_old(ISLET.x + r * cos(a), ISLET.z + r * sin(a)) { r -= 0.1; } r }
 /// Is there land here at all?
-fn solid(x: f32, z: f32) -> bool {
+fn solid(x: f32, z: f32) -> bool { base(x, z) && !chasm(x, z) }
+/// The same without the gap round Glassmere.
+fn base(x: f32, z: f32) -> bool {
     if on_old(x, z) { return true; }
     let r = x * x + z * z; if r > 62. * 62. { let e = edge(atan2(z, x)); if r > e * e { return false; } }
     let (dx, dz) = (x - ISLET.x, z - ISLET.z); let d = dx * dx + dz * dz; d > 60. || { let w = well(atan2(dz, dx)); d > w * w }
@@ -71,7 +73,10 @@ fn height(x: f32, z: f32) -> f32 {
     // Broad swells, with the same small bumps as on the old isle.
     let mut h = 0.95 + 0.55 * sin(x * 0.105 + 1.3) * cos(z * 0.093 - 0.4) + 0.35 * sin(x * 0.19 - z * 0.16 + 2.0) + 0.13 * sin(x * 0.7 + 1.0) * cos(z * 0.6) + 0.07 * sin(x * 1.3 - z * 1.1);
     let near = |n: usize, out: f32, full: f32| { let d = far(x, z, REGIONS[n].at); (d, if d > out { 0. } else { smooth(out, full, d) }) };
-    let (d, w) = near(CRAG, 20., 15.); if d < 20. { h = lerp(h, 0.5, w) + crag(x, z).0; }
+    let (d, w) = near(CRAG, 20., 15.); if d < 23. { h = lerp(h, 0.9, smooth(23., 19.5, d)); }
+    if d < 20. { h = lerp(h, 0.5, w) + crag(x, z).0; let c = REGIONS[CRAG].at; let (lip, foot) = cliff(atan2(z - c.z, x - c.x));
+        // A cliff all round, and a level ledge on top of it, out of which the old mountain rises.
+        if d < foot { let top = LEDGE + 0.16 * sin(x * 0.9 + 1.0) * sin(z * 0.8) + 0.1 * sin(x * 2.1 - z * 1.7); let k = clamp(0.5 + (h - top) / 1.2, 0., 1.); let up = lerp(top, h, k) + 0.6 * k * (1. - k); let t = (foot - d) / (foot - lip); h = lerp(h, up.max(h), if t > 1. { 1. } else { t * t * (3. - 2. * t) }); } }
     let (d, w) = near(WOOD, 20., 14.); if w > 0. { h += w * (0.55 * sin(x * 0.42 + 0.5) * sin(z * 0.38) + 0.3); h = lerp(h, 1.1, smooth(7.5, 4.5, d)); }
     let (d, w) = near(DUNES, 20., 14.); if w > 0. {
         // Long dunes with sharp crests, marching north.
@@ -105,8 +110,11 @@ impl Map {
         let n = 1.6 * sin(x * 0.55 + 0.7) * sin(z * 0.61 + 0.2) + 1.1 * hash((i * 401 + j * 7) as u32) - 0.55; let d = |k: usize| far(x, z, REGIONS[k].at) + n;
         for k in 2..POOLS.len() { let (dx, dz) = (x - POOLS[k].0.x, z - POOLS[k].0.z); if dx * dx + dz * dz < 260. { let out = sqrt(dx * dx + dz * dz) - shore(k, dx, dz); if k == MERE { if out < 1.0 + 0.3 * n && y < 0.12 { return SAND; } } else if out < 0.6 { return MUD; } } }
         // Bare rock along the rim and round the Sky Well says: mind the edge.
-        if r > 62. && r > edge(atan2(z, x)) - 1.1 - 0.4 * n || far(x, z, ISLET) < 7.9 + 0.3 * n { return ROCK; }
-        if far(x, z, REGIONS[CRAG].at) < 17.4 {
+        if r > 62. && r > edge(atan2(z, x)) - 1.1 - 0.4 * n || far(x, z, ISLET) < 7.9 + 0.3 * n || { let g = far(x, z, REGIONS[GLASS].at); g > GAP_IN - 0.9 - 0.35 * n && g < GAP_IN + MOAT + 1.0 + 0.35 * n } { return ROCK; }
+        let q = far(x, z, REGIONS[CRAG].at); if q < 20. { let c = REGIONS[CRAG].at; let (lip, foot) = cliff(atan2(z - c.z, x - c.x)); if q > lip + 0.05 && q < foot + 0.35 { return ROCK; }
+            // Up on the ledge it is cold: snow lies between the stones.
+            if q <= lip + 0.05 && y < LEDGE + 0.5 && crag(x, z).1 > 1.0 { return if n > 0.75 && q > lip - 1.6 { ROCK } else { SNOW }; } }
+        if q < 17.4 {
             if far(x, z, REGIONS[CRAG].at) < TOP + 0.7 { return SNOW; } if crag(x, z).1 < if y > 10. { 0.75 } else { 1.0 } { return PATH; }
             if y > 10.2 + 0.7 * n { return if slope > 2.1 { ROCK } else { SNOW }; }
             if slope > 1.15 || y > 7.5 + n { return ROCK; }
@@ -141,18 +149,22 @@ pub fn build(out: &Path) {
     for j in 1..N - 1 { for i in 1..N - 1 { if m.h[j * N + i] > 0 { m.kind[j * N + i] = m.pick(i, j, spot(i), spot(j)); } } }
     for p in PATHS { for k in 1..p.len() { m.stroke(v3(p[k - 1].0, 0., p[k - 1].1), v3(p[k].0, 0., p[k].1), 0.95); } }
     // The road round the old isle, open where the Sky Well is.
-    let ring = |k: usize| { let a = (-9.0 + 317.0 * k as f32 / 48.0) * (PI / 180.); let r = 21.7 + 0.35 * sin(a * 5.0); v3(r * cos(a), 0., r * sin(a)) };
+    let ring = |k: usize| { let a = (-9.0 + 317.0 * k as f32 / 48.0) * (PI / 180.); let r = 21.7 + 0.35 * sin(a * 5.0) - 1.1 * expn((a - 0.19) * (a - 0.19) * 9.0);  // It keeps clear of the gap.
+        v3(r * cos(a), 0., r * sin(a)) };
     for k in 0..48 { m.stroke(ring(k), ring(k + 1), 0.8); }
     // Contact shade under anything that stands on the ground.
     for t in TREES { m.under(v3(t.0, 0., t.1), 1.3 * t.2, 0.5, false); } for s in STONES { m.under(s, 0.8, 0.45, false); } for h in HOMES { m.under(h, 2.5, 0.5, false); } for b in BUSHES { m.under(b, 1.0, 0.45, false); } for k in 0..PILLARS { m.under(pillar(k), 0.8, 0.45, false); }
     m.under(TOWER, 1.9, 0.5, false); m.under(NEST, 1.6, 0.5, false); m.under(v3(-14.4, 0., 8.4), 5.5, 0.30, false);
     for &(x, z, r, k) in SHADE { m.under(v3(x, 0., z), r, k, true); } m.under(REGIONS[WOOD].at, 13.0, 0.22, true);
+    for j in 0..N { for i in 0..N { let (x, z) = (spot(i), spot(j)); let c = REGIONS[CRAG].at; let q = far(x, z, c); if q < 17. || q > 20.4 { continue; } let (_, foot) = cliff(atan2(z - c.z, x - c.x)); m.ao[j * N + i] *= 1.0 - 0.3 * smooth(foot + 1.1, foot - 0.2, q) * smooth(foot - 1.1, foot - 0.5, q); } }
     // Trees and bushes: a loose grid over the land, thinned out by what sort of place it is.
     let mut things: Vec<Thing> = TREES.iter().enumerate().map(|(n, t)| Thing { x: t.0, z: t.1, s: t.2, what: 0, look: n as u32 }).collect();
     const STEP: f32 = 2.2; const ROW: u32 = 65;
     for n in 0..ROW * ROW {
         let h = |k: u32| hash(n * 8 + k + 9000); let (x, z) = ((n % ROW) as f32 * STEP - 71.5 + 1.7 * h(0), (n / ROW) as f32 * STEP - 71.5 + 1.7 * h(1));
-        let r = sqrt(x * x + z * z); if r < 23.4 || r > 70. || r > edge(atan2(z, x)) - 2.2 || far(x, z, ISLET) < 9.0 || KEEP.iter().any(|k| far(x, z, v3(k.0, 0., k.1)) < k.2) || wet(x, z, 0.9) { continue; }
+        let r = sqrt(x * x + z * z); if r < 23.4 || r > 70. || r > edge(atan2(z, x)) - 2.2 || far(x, z, ISLET) < 9.0 || { let g = far(x, z, REGIONS[GLASS].at); g > GAP_IN - 1.7 && g < GAP_IN + MOAT + 1.9 } || { let g = far(x, z, REGIONS[CRAG].at); g > 15.8 && g < 20.6 } || KEEP.iter().any(|k| far(x, z, v3(k.0, 0., k.1)) < k.2) || wet(x, z, 0.9) { continue; }
+        // The canyon wall and the ring of crystals (see `rings.rs`) stand here, 1.2 metres outside those lands.
+        if [DUNES, SHARD].iter().any(|k| abs(far(x, z, REGIONS[*k].at) - REGIONS[*k].r - 1.2) < 1.3) { continue; }
         let wood = isle(x, z) > 0.8;
         let (i, j) = ((x / CELL + (N / 2) as f32 + 0.5) as usize, (z / CELL + (N / 2) as f32 + 0.5) as usize);
         if [(-2, -2), (2, -2), (-2, 2), (2, 2), (0, 0)].iter().any(|q| m.kind[((j as i32 + q.1) as usize) * N + (i as i32 + q.0) as usize] == PATH) { continue; }
@@ -199,7 +211,7 @@ pub fn build(out: &Path) {
     for q in 0..B { for p in 0..B { let (mut top, mut rough) = (0u32, 0f32); let span = |k: usize| (k * 16).saturating_sub(11)..((k + 1) * 16 + 11).min(N);
         for j in span(q) { for i in span(p) { let k = j * N + i; if m.h[k] == 0 { continue; } top = top.max(m.h[k]); if i < 4 || j < 4 || i >= N - 4 || j >= N - 4 { continue; }
             for d in [4, 4 * N, 4 * N + 4, 4 * N - 4] { let (a, b) = (m.h[k - d], m.h[k + d]); if a > 0 && b > 0 { rough = rough.max((m.h[k] as f32 - (a + b) as f32 * 0.5) * UNIT); } } } }
-        let c = v3(spot(q * 0 + p * 16 + 8), 0., spot(q * 16 + 8)); if far(c.x, c.z, ISLET) < 12. { rough = rough.max(0.6); }
+        let c = v3(spot(q * 0 + p * 16 + 8), 0., spot(q * 16 + 8)); if far(c.x, c.z, ISLET) < 12. { rough = rough.max(0.6); } if abs(far(c.x, c.z, REGIONS[GLASS].at) - GAP_IN - MOAT * 0.5) < MOAT * 0.5 + 5. { rough = rough.max(0.6); }
         bin[(q * B + p) * 2] = ((top as f32 / 2.5).ceil() as u32 + (top > 0) as u32).min(255) as u8; bin[(q * B + p) * 2 + 1] = clamp(rough * 50., 0., 255.) as u8; } }
     fs::write(out.join("blocks.bin"), bin).unwrap();
 
@@ -210,9 +222,17 @@ pub fn build(out: &Path) {
     for k in 0..B * B { start[k + 1] += start[k]; } let many = things.len();
     fs::write(out.join("things.bin"), bin).unwrap(); fs::write(out.join("start.bin"), start.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>()).unwrap();
     // The edges, a little way in so that the ground hides their top.
-    let mut bin = vec![]; let mut put = |x: f32, z: f32| for v in [x, height(x, z), z] { bin.extend(v.to_le_bytes()); };
-    for k in 0..RIMS { let a = k as f32 * TAU / RIMS as f32; let r = edge(a) - 0.25; put(r * cos(a), r * sin(a)); }
-    for k in 0..WELLS { let a = k as f32 * TAU / WELLS as f32; let r = well_wall(a) + 0.3; put(ISLET.x + r * cos(a), ISLET.z + r * sin(a)); }
+    let mut bin: Vec<u8> = vec![]; let put = |bin: &mut Vec<u8>, x: f32, z: f32| for v in [x, height(x, z), z] { bin.extend(v.to_le_bytes()); };
+    // Where the gap round Glassmere has bitten the edge away, or runs into the well, there is no wall. A point just past such a place
+    // is moved to the lip, so that the walls meet. Points without a wall are marked by a height far below.
+    let mut wall = |many: usize, at: &dyn Fn(f32) -> (f32, f32), there: &dyn Fn(f32, f32) -> bool| for k in 0..many { let f = |k: f32| at(k * TAU / many as f32); let k = k as f32; let (mut x, mut z) = f(k); let mut on = there(x, z);
+        if !on { for s in [-1.0f32, 1.0] { let (qx, qz) = f(k + s); if there(qx, qz) { let (mut a, mut b) = (0f32, 1f32); for _ in 0..12 { let m = (a + b) * 0.5; let (px, pz) = f(k + s * m); if there(px, pz) { b = m } else { a = m } } (x, z) = f(k + s * b); on = true; break; } } }
+        put(&mut bin, x, z); if !on { let n = bin.len(); bin[n - 8..n - 4].copy_from_slice(&(-99f32).to_le_bytes()); } };
+    wall(RIMS, &|a| { let r = edge(a) - 0.25; (r * cos(a), r * sin(a)) }, &|x, z| !chasm(x, z) && far(x, z, REGIONS[GLASS].at) > GAP_IN);
+    wall(WELLS, &|a| { let r = well_wall(a) + 0.3; (ISLET.x + r * cos(a), ISLET.z + r * sin(a)) }, &|x, z| !chasm(x, z));
+    let g = REGIONS[GLASS].at; let on = |x: f32, z: f32| base(x, z);
+    wall(GAPS, &|a| { let mut r = lips(a).0 - 0.25; while !base(g.x + r * cos(a), g.z + r * sin(a)) { r -= 0.1; } (g.x + r * cos(a), g.z + r * sin(a)) }, &on);
+    wall(GAPS, &|a| { let r = lips(a).1 + 0.25; (g.x + r * cos(a), g.z + r * sin(a)) }, &on);
     fs::write(out.join("rim.bin"), bin).unwrap();
-    fs::write(out.join("sizes.rs"), format!("pub const THINGS: usize = {many}; pub const RIMS: usize = {RIMS}; pub const WELLS: usize = {WELLS};")).unwrap();
+    fs::write(out.join("sizes.rs"), format!("pub const THINGS: usize = {many}; pub const RIMS: usize = {RIMS}; pub const WELLS: usize = {WELLS}; pub const GAPS: usize = {GAPS};")).unwrap();
 }

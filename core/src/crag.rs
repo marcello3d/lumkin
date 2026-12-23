@@ -260,7 +260,7 @@ pub fn try_it(g: &mut Game) -> bool {
     g.rest(1.); g.press_e(); if g.tale(K) != ASKED { return false; }
     // Two glides; then a walk through the wind, which must leave us be, and a ride that brings us home with one tail missing.
     for k in 0..2 { if !fly(g, POSTS[k], 25., &|g| g.tales.got[K] >> k & 1 == 1) { return false; } }
-    g.rest(3.); let c = WINDS[0]; for x in [-3., 3.] { g.walk_to(c + v3(x, 0., 0.), 0.7, 30.); } if g.tales.n[K] != 0 || g.pos.y > 4. { return false; }
+    g.rest(3.); let c = WINDS[0]; for x in [-3., 3.] { g.walk_to(c + v3(x, 0., 0.), 0.7, 30.); } if g.tales.n[K] != 0 || g.pos.y > g.world.floor(g.pos.x, g.pos.z) + 1. { return false; }
     if ride(g, 0) < top + 4. || flat(g.pos, TOP) > 1.9 { return false; } g.walk_to(meet, 0.5, 8.); g.press_e(); if g.tale(K) != ASKED { return false; }
     if !fly(g, POSTS[2], 25., &|g| g.tales.got[K] == 7) || g.tale(K) != READY { return false; }
     g.rest(2.); if ride(g, 0) < top + 4. || flat(g.pos, TOP) > 1.9 { return false; } g.walk_to(meet, 0.5, 8.); g.press_e(); if g.tale(K) != DONE { return false; }

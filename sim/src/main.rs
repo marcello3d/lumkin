@@ -1,5 +1,5 @@
 //! Mac simulator: plays in a browser at http://localhost:7878, or renders scripted scenes to PNG with `shots`.
-mod tour;
+mod tour; mod ground;
 use lumkin_core::{Game, Input, H, SAVE_LEN, W};
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -39,13 +39,35 @@ fn script(g: &mut Game, dir: &str, s: &str) {
         if k == "q" { let q: Vec<u8> = v.split(',').map(|x| x.parse().unwrap()).collect(); g.setup_quest(q[0], q[1], q[2], q[3], q[4]); continue; }
         if k == "at" { let q: Vec<f32> = v.split(',').map(|x| x.parse().unwrap()).collect(); let s = g.stats(); g.setup(s.0, s.1, s.2, 0.2, q[0], q[1]); g.update(0.033, &Input::default()); continue; }
         if k == "mope" { let q: Vec<f32> = v.split(',').map(|x| x.parse().unwrap()).collect(); g.setup_mope(q[0], q[1], q[2] as u8); continue; }
+        // What has been learned, which lands are open, which stories are done; riding Gale; the crank; the camera somewhere else for one picture; how the pet stands.
+        if k == "ride" { g.setup_ride(v == "1"); continue; } if k == "crank" { g.setup_crank(); continue; } if k == "eye" { let q: Vec<f32> = v.split(',').map(|x| x.parse().unwrap()).collect(); let f = lumkin_core::math::v3; g.setup_eye(f(q[0], q[1], q[2]), f(q[3], q[4], q[5])); continue; }
+        // Turn the pet and the camera to a point; walk (or ride) to one by the arrow keys, 12 seconds at most, holding `j` or `e` if given; the season.
+        if k == "face" { let q: Vec<f32> = v.split(',').map(|x| x.parse().unwrap()).collect(); g.setup_look(q[0], q[1]); g.update(0.033, &Input::default()); continue; } if k == "season" { g.setup_season(v.parse().unwrap()); continue; }
+        if k.starts_with("go") { let q: Vec<f32> = v.split(',').map(|x| x.parse().unwrap()).collect(); for _ in 0..(q.get(2).unwrap_or(&12.) * 30.) as u32 { let (x, z, _) = g.place(); if (x - q[0]).hypot(z - q[1]) < 0.7 { break; } let mut i = g.steer(q[0], q[1]); if k.contains('j') { i.jump = true; } if k.contains('e') { i.action = true; } g.update(1. / 30., &i); g.render(&mut fb, &mut zb); } continue; }
+        if k == "tell" { println!("{v}: {:?} {:?} {} eye {:?} look {:?}", g.place(), g.path_state(), g.feet(), { let e = g.eye(); (e.x, e.y, e.z) }, { let e = g.eye_look(); (e.x, e.y, e.z) }); continue; }
+        // Story states for pictures: `path:can,open,done` in bits, `thru:LAND,SECONDS` a way in that has just opened, `back:LAND,SECONDS` one that has just turned us back,
+        // `nut:1`, `shine:SECONDS`, `turn:YAW` the view, `eye:x,y,z,x,y,z` the camera and what it looks at (just before `shot`), `walk:x,z,SECONDS`, `season:N`.
+        if matches!(k, "path" | "thru" | "back" | "nut" | "boom" | "shine" | "turn" | "walk") { let q: Vec<f32> = v.split(',').map(|x| x.parse().unwrap()).collect(); let p = &mut g.path; match k {
+            "path" => { g.setup_path(q[0] as u16, q[1] as u8, q[2] as u8); if q.get(3).is_none() { for x in g.tales.t.iter_mut() { *x = 100.; } } } "thru" => { p.open |= 1 << q[0] as u8; p.thru = q[0] as u8; p.thru_t = q[1]; g.setup_thru(); } "back" => { p.back = q[0] as u8; p.back_t = q[1]; }
+            "nut" => { p.nut = q[0] as u8; p.fuse = 2.4; } "boom" => g.setup_boom(q[0]), "shine" => p.shine = q[0], "turn" => g.setup_turn(q[0]),
+            _ => { println!("walked there: {}", g.walk_to(lumkin_core::math::v3(q[0], 0., q[1]), 0.5, q[2])); } } continue; }
         if k == "duel" { g.setup_duel(); continue; }
+        // end:PART,SECONDS,DONE puts the story at its ending (see `setup_end`); film:NAME,FROM,STEP,COUNT saves one picture every STEP seconds of play.
+        if k == "end" { let q: Vec<f32> = v.split(',').map(|x| x.parse().unwrap()).collect(); g.setup_end(q[0] as u8, q[1], q.get(2).map_or(0xfe, |d| *d as u8)); g.update(0.01, &Input::default()); continue; }
+        if k == "season" { g.setup_season(v.parse().unwrap()); continue; }
+        if k == "visit" { g.setup_visit(v.parse().unwrap()); g.update(0.01, &Input::default()); continue; }
+        if k == "hold" { let q: Vec<f32> = v.split(',').map(|x| x.parse().unwrap()).collect(); for _ in 0..(q[1] * 30.) as u32 { g.update(1. / 30., &Input { notes: 1 << q[0] as u8, ..Default::default() }); } println!("held: {:?}", g.end_state()); continue; }
+        if k == "film" { let q: Vec<&str> = v.split(',').collect(); let step: f32 = q[1].parse().unwrap(); for n in 0..q[2].parse::<u32>().unwrap() { g.render(&mut fb, &mut zb); worst = worst.max(g.tris); println!("{}{n:02}: {} triangles {:?}", q[0], g.tris, g.end_state()); png(&format!("{dir}/{}{n:02}.png", q[0]), &fb, if W > 240 { 1 } else { 3 }); for _ in 0..(step * 30.) as u32 { g.update(1. / 30., &Input::default()); } } continue; }
         if k == "answer" { for _ in 0..v.parse::<u32>().unwrap() { if let Some(n) = g.duel_answer() { g.update(0.033, &Input { notes: 1 << n, ..Default::default() }); } for _ in 0..4 { g.update(0.033, &Input::default()); } } println!("{:?}", g.fun_state()); continue; }
         if k == "race" { let r = g.try_race(v.parse().unwrap()); println!("race {v}: {:.1} seconds, gate {} (99 is finished)", r.0, r.1); continue; }
+        if k == "path" { let q: Vec<u16> = v.split(',').map(|x| x.parse().unwrap()).collect(); g.setup_path(q[0], q[1] as u8, q[2] as u8); if let Some(n) = q.get(3) { g.setup_fluff(*n as u8); } continue; }
+        if k == "grow" { g.setup_growing(v.parse().unwrap()); continue; }
+        if k == "cocoon" { let to: f32 = v.parse().unwrap(); while (0. ..to).contains(&g.cocoon_time()) { g.update(1. / 30., &Input::default()); g.render(&mut fb, &mut zb); worst = worst.max(g.tris); } continue; }
+        if k == "eye" { let q: Vec<f32> = v.split(',').map(|x| x.parse().unwrap()).collect(); g.setup_eye(lumkin_core::math::v3(q[0], q[1], q[2]), lumkin_core::math::v3(q[3], q[4], q[5])); continue; }
         if k == "in" { g.setup_room(v.parse().unwrap()); continue; }
         if k == "is" { println!("{v}: coins, step, surprise, bells = {:?}", g.progress()); continue; }
         let mut i = Input::default();
-        for c in k.trim_start_matches("wait").chars() { match c { 'u' => i.y = 1., 'd' => i.y = -1., 'l' => i.x = -1., 'r' => i.x = 1., 'j' => i.jump = true, 'e' => i.action = true, 't' => i.menu = true, '[' => i.cam = -1., ']' => i.cam = 1., _ => {} } }
+        for c in k.trim_start_matches("wait").chars() { match c { 'u' => i.y = 1., 'd' => i.y = -1., 'l' => i.x = -1., 'r' => i.x = 1., 'j' => i.jump = true, 'e' => i.action = true, 't' => i.menu = true, '1'..='5' => i.notes = 1 << (c as u8 - b'1'), '[' => i.cam = -1., ']' => i.cam = 1., _ => {} } }
         let n = (v.parse::<f32>().unwrap() * 30.) as i32;
         for _ in 0..n.max(1) { g.update(1. / 30., &i); g.render(&mut fb, &mut zb); worst = worst.max(g.tris); }
         g.update(1. / 30., &Input::default());
@@ -117,6 +139,51 @@ fn main() {
         }
         println!("ran out of time"); return;
     }
+    // Growing up, from the first tuft to the good mornings.
+    if a.get(1).map(|s| s == "cocoon").unwrap_or(false) {
+        use lumkin_core::{math::v3, game::{cocoon::*, path as p}}; let dt = 1. / 30.; let mut bad = 0; let mut say = |ok: bool, what: String| { bad += !ok as u32; println!("{} {what}", if ok { "ok  " } else { "BAD " }); };
+        let can = p::SOFT | p::GALE | p::SUN | p::TRIED; let none = Input::default(); let fluff = |g: &Game| g.path_state().3; let stage = |g: &Game| g.path_state().4;
+        // The tufts, one after another on foot: running must never get one, tiptoeing always.
+        let mut g = new_game(5); g.setup(2, 31, 0, 0.3, -34., 42.); g.setup_path(can, 0x2c, 0x2c);
+        for k in 0..3usize { let c = TUFT_AT[k]; let there = g.walk_to(c, 1., 25.); let mut ran = 0; for f in 0..150 { let mut i = g.steer(c.x, c.z); if f % 50 > 36 { i.x = -i.x; i.y = -i.y; } g.update(dt, &i); ran = ran.max(fluff(&g)); }
+            say(there && ran as usize == k, format!("tuft {k}: running reaches the thistle and gets nothing (has {ran})")); let mut secs = 0.; while fluff(&g) as usize == k && secs < 25. { let (x, z, _) = g.place(); let mut i = if (x - c.x).hypot(z - c.z) > 0.6 { g.steer(c.x, c.z) } else { none }; i.action = true; g.update(dt, &i); secs += dt; }
+            say(fluff(&g) as usize == k + 1, format!("tuft {k}: tiptoeing gathers it after {secs:.1} s: {}", g.said())); }
+        // The places are free of trees, water and other things that E would do, and Gale does not bring one the fluff.
+        for k in 0..3usize { let c = TUFT_AT[k]; let mut g = new_game(5); g.setup(2, 31, 0, 0.3, c.x, c.z); g.setup_path(can, 0x2c, 0x2c); g.setup_fluff(k as u8); let mut hint = 0; let mut push = 0f32; for i in 0..12 { let a = i as f32 * 0.5236; let (x, z) = (c.x + 1.3 * a.sin(), c.z + 1.3 * a.cos()); let mut q = v3(x, 0., z); g.world.collide(&mut q); push = push.max((q.x - x).hypot(q.z - z)); hint += g.busy_at(x, z) as u32; } say(push < 0.01 && hint == 0, format!("tuft {k}: free all round (pushed {push:.2}, {hint} of 12 spots have something else for E)"));
+            let mut g = new_game(5); g.setup(2, 31, 0, 0.3, c.x + 3., c.z + 1.); g.setup_path(can, 0x2c, 0x2c); g.setup_fluff(k as u8); g.setup_ride(true); let near = g.walk_to(c, 1., 12.); for _ in 0..60 { g.update(dt, &none); } let rode = fluff(&g) as usize; g.press_e(); let mut secs = 0.; while fluff(&g) as usize == k && secs < 25. { let (x, z, _) = g.place(); let mut i = if (x - c.x).hypot(z - c.z) > 0.6 { g.steer(c.x, c.z) } else { none }; i.action = true; g.update(dt, &i); secs += dt; } say(near && rode == k && fluff(&g) as usize == k + 1, format!("tuft {k}: not on Gale's back, but after hopping off, in {secs:.1} s")); }
+        // At the tower too soon: it says what is missing, and the tune only makes the lamp flicker once more.
+        for (what, n, tummy, energy, want) in [("no fluff", 1u8, 1f32, 1f32, "Three tufts"), ("hungry", 3, 0.3, 1., "Berries"), ("sleepy", 3, 1., 0.3, "nap"), ("ready", 3, 1., 1., "Round")] {
+            let mut g = new_game(6); g.setup(2, 31, 0, 0.3, -1.5, -3.2); g.setup_path(can, 0x2c, 0x2c); g.setup_fluff(n); g.setup_body(tummy, energy); let near = g.walk_to(lumkin_core::world::TOWER, 2.4, 8.); g.press_e(); let l = g.said().to_string(); say(near && l.contains(want), format!("at the tower, {what}: {l}"));
+            if n == 1 { for q in lumkin_core::game::SONGS[2] { for _ in 0..4 { g.update(dt, &Input { notes: 1 << q, ..none }); } for _ in 0..3 { g.update(dt, &none); } } say(g.watched() && stage(&g) == 2 && fluff(&g) == 1, format!("the lamp's tune again: {}", g.said())); } }
+        // TAB and the letters warm the cocoon as well, and never put the map in front of it.
+        { let mut g = new_game(6); g.setup(2, 31, 0, 0.3, -1.5, -3.2); g.setup_path(can, 0x2c, 0x2c); g.setup_fluff(3); g.setup_growing(0); while g.cocoon_time() < 6. { g.update(dt, &none); } let mut ok = true; for n in 0..12 { let t = g.cocoon_time(); let i = match n % 4 { 0 => Input { menu: true, ..none }, 1 => Input { back: true, ..none }, 2 => Input { ch: b'q', ..none }, _ => Input { shake: true, ..none } }; g.update(dt, &i); ok &= g.cocoon_time() > t + dt + 0.05 && g.watched(); g.update(dt, &none); } say(ok, "TAB, back, a letter and a shake all warm it, no map".into()); }
+        // The cocoon, left alone, pressed now and then, and mashed.
+        for (what, every) in [("left alone", 0u32), ("a key every second", 30), ("keys mashed", 5)] {
+            let mut g = new_game(6); g.setup(2, 31, 0, 0.62, -1.5, -3.2); g.setup_path(can, 0x2c, 0x2c); g.setup_fluff(3); let near = g.walk_to(lumkin_core::world::TOWER, 2.4, 8.); g.press_e(); let began = g.cocoon_time() >= 0.; let mut n = 0u32; let mut early = false;
+            while g.cocoon_time() >= 0. && n < 3000 { let i = Input { jump: every > 0 && n % every == 0, ..none }; g.update(dt, &i); n += 1; early |= g.cocoon_time() < 40. && g.cocoon_time() >= 0. && stage(&g) == 3; }
+            let secs = n as f32 * dt; for _ in 0..30 { g.update(dt, &none); } let y = g.height(); say(near && began && !early && (30. ..52.).contains(&secs) && stage(&g) == 3 && fluff(&g) == 0 && y.abs() < 0.1, format!("cocoon, {what}: {secs:.1} s, then grown, standing on the ground ({y:.2})")); }
+        // Any keys at all, the map and the song book too; each moment is drawn twice, with one painter and with two, and must look the same.
+        std::thread::spawn(|| loop { if !QUEUE.work() { std::thread::yield_now(); } });
+        let (mut fb, mut zb, mut two, mut most) = (vec![0u16; W * H], vec![0u16; W * H], vec![0u16; W * H], 0); for seed in 0..6u32 { let mut r = lumkin_core::math::Rng(seed * 977 + 5); let mut g = new_game(seed); g.setup(2, 31, 0, r.f(), -1.5, -3.2); g.setup_path(can, 0x2c, 0x2c); g.setup_fluff(3); g.setup_growing(0); let (mut same, mut n) = (true, 0u32);
+            while g.cocoon_time() >= 0. && n < 4000 { let b = r.next(); let i = Input { x: [0., 1., -1., 0.][b as usize & 3], y: [0., 1., -1., 0.][b as usize >> 2 & 3], jump: b >> 4 & 7 == 0, action: b >> 7 & 7 == 0, menu: b >> 10 & 63 == 0, back: b >> 16 & 63 == 0, shake: b >> 22 & 63 == 0, notes: if b >> 28 == 0 { 1 << (r.next() % 5) } else { 0 }, ..none }; g.update(r.range(0.01, 0.1), &i); n += 1;
+                if n % 9 == 0 { g.render(&mut fb, &mut zb); most = most.max(g.tris); g.render_on(&mut two, &mut zb, Some(&QUEUE)); same &= fb == two; } }
+            say(same && g.healthy() && stage(&g) == 3 && fluff(&g) == 0, format!("any keys, seed {seed}: grown after {n} steps, pictures the same {same}")); }
+        println!("most triangles in a picture of the cocoon: {most}");
+        // The power goes in the middle of it.
+        for at in [2f32, 12., 24., 40., 43.] {
+            let mut g = new_game(8); g.setup(2, 31, 0, 0.3, -1.5, -3.2); g.setup_path(can, 0x2c, 0x2c); g.setup_fluff(3); g.setup_growing(0); while g.cocoon_time() < at { g.update(dt, &none); }
+            let s = g.snapshot().unwrap(); let mut q = Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 1, Some(&s))); q.update(1., &none); for _ in 0..9 { q.update(0.1, &none); } q.update(0.1, &Input { jump: true, ..none }); q.update(0.1, &none);
+            if at < 41.6 { let had = fluff(&q); let small = stage(&q) == 2 && had == 3; q.walk_to(lumkin_core::world::TOWER, 2.4, 12.); q.press_e(); say(small && q.cocoon_time() >= 0., format!("power gone at {at} s: still small, {had} tufts, and it can be started again")); } else { let near = q.walk_to(v3(-1.7, 0., -2.7), 1.7, 12.); for _ in 0..4 { q.update(dt, &none); } q.press_e(); say(near && stage(&q) == 3 && fluff(&q) == 0 && !q.wants_cocoon() && q.said().contains("big one"), format!("power gone at {at} s: already grown, and still greeted: {}", q.said())); }
+        }
+        // Grown before this story: no cocoon asked for.
+        let mut g = new_game(9); g.setup(3, 31, 127, 0.3, 0., 3.); g.setup_path(p::GALE | p::GLIDE | p::FLY, 0, 0); g.update(dt, &none); say(!g.wants_cocoon() && !g.may_try(), "an old grown pet needs no cocoon".into());
+        // A happy line from everyone, once each.
+        let mut heard: Vec<String> = vec![]; for (who, room, x, z) in [("Miss Fern", 1u8, -9., 0.), ("Mr Moss", 0, 7.6, 11.), ("Pip", 2, 0., 0.), ("the Keeper", 0, -1.7, -2.7), ("Gale", 9, 0., 0.), ("Crumb", 0, -29.8, 46.8), ("Mallow", 0, -42.13, 39.56), ("Tuft", 0, -36.85, 50.11), ("Bodkin", 0, -33.2, 33.75), ("Ollo", 0, 34.2, 9.4), ("Nana Burr", 0, -44.9, 5.5)] {
+            let mut g = new_game(10); g.setup(3, 31, 127, 0.3, x, z + 1.4); g.setup_path(can, 0x2c, 0x2c); g.setup_quest(6, 0, 1, 0, 5); g.setup_growing(2); let mut at = false;
+            if room == 9 { g.setup_ride(false); at = true; } else if room > 0 { g.setup_room(room - 1); let c = if room == 1 { lumkin_core::homes::FERN } else { lumkin_core::homes::PIP }; for _ in 0..90 { let (px, pz, _) = g.place(); if (px - c.x).hypot(pz - c.z) < if room == 1 { 1.4 } else { 2.2 } { at = true; break; } let mut i = g.steer(c.x, c.z); i.action = false; g.update(dt, &i); } } else { at = g.walk_to(v3(x, 0., z), 1.7, 6.); }
+            for _ in 0..4 { g.update(dt, &none); } g.press_e(); let l = g.said().to_string(); let new = !heard.contains(&l) && l.len() > 8; heard.push(l.clone()); for _ in 0..4 { g.update(dt, &none); } g.press_e(); say(at && new, format!("{who}: {l:42} then: {}", g.said())); }
+        println!("{bad} wrong"); return;
+    }
     // naps: fall asleep every way there is with each direction held, and measure any sliding.
     if a.get(1).map(|s| s == "naps").unwrap_or(false) {
         let mut bad = 0;
@@ -133,6 +200,7 @@ fn main() {
     // fuzz SEED FRAMES: mash random keys, checking for crashes, bad numbers and save round trips.
     // Plays the stories of the wide land by themselves: `tale` for all, or `tale 3` for one.
     // Every way in: does it hold without its skill, and open with it? Walks straight at each gate from outside.
+    if a.get(1).map(|s| s == "ground").unwrap_or(false) { ground::run(new_game); return; }
     if a.get(1).map(|s| s == "ways").unwrap_or(false) {
         use lumkin_core::game::path::{self as p, GATE}; use lumkin_core::world::REGIONS; let dt = 1. / 30.; let mut bad = 0;
         // What to do at each: 0 only walk, 1 tiptoe, 2 shine first, 3 hum, 4 gallop and leap, 5 boom-nut.
@@ -150,6 +218,50 @@ fn main() {
             let ok = inside == want; bad += !ok as u32; println!("{} {:13} {:16} {} nearest {:.1} of {:.0}", if ok { "ok  " } else { "BAD " }, REGIONS[k].name, what, if inside { "got in  " } else { "kept out" }, least, REGIONS[k].r);
         }
         println!("{bad} wrong"); return;
+    }
+    // `barge`: an impatient player at the five walls. Runs, jumps, flies and gallops at every side of them without the skill, then from inside tries every side to get out.
+    if a.get(1).map(|s| s == "barge").unwrap_or(false) {
+        use lumkin_core::{game::path::{self as p, GATE}, lay::REGIONS}; let mut bad = 0;
+        let how = |f: u32, m: usize, i: &mut Input| match m { 1 => i.jump = f % 9 < 4, 2 => i.jump = f % 70 > 3, 3 => { i.action = f % 11 < 5; i.jump = f % 50 < 4; } 4 => i.jump = f % 40 < 20, 5 => i.notes = 1 << (f / 30 % 5), _ => {} };
+        for k in [3usize, 4, 5, 6, 7] { let c = REGIONS[k].at; let r = REGIONS[k].r + p::RIM; let skill = [0, 0, 0, p::SUN, p::BOOM, p::SOFT, p::HUM, p::HUM][k];
+            for (m, what) in ["running", "hopping", "flying", "mashing E", "galloping", "playing notes"].into_iter().enumerate() { let (mut got, mut tries, mut opened, mut lost) = (vec![], 0, 0, 0); let mut told = 0; for side in 0..48 { for dt in [1. / 30., 0.09f32] { let t = side as f32 * std::f32::consts::TAU / 48.; let (x, z) = (c.x + (r + 5.) * t.cos(), c.z + (r + 5.) * t.sin());
+                let mut g = new_game(side + 100); g.drop_at(if m == 2 { 3 } else { 1 + (side % 3) as u8 }, 0.3, x, z); g.setup_path(0x7ff & !256 & !skill, 0, 0); if !g.place().2 { continue; } if m == 4 { g.setup_ride(true); } tries += 1; let mut inside = false;
+                for f in 0..(16. / dt) as u32 { let q = g.place(); let d = (q.0 - c.x).hypot(q.1 - c.z); if d < r - 3. && q.2 && g.height() < 0.3 { inside = true; break; } let a = t + 0.35 * (f as f32 * dt * 0.6).sin(); let far = r - 12.; let mut i = g.steer(c.x + far * a.cos() * 0.2, c.z + far * a.sin() * 0.2); how(f, m, &mut i); g.update(dt, &i); if !g.healthy() { lost += 1; break; } }
+                if inside { got.push((side, (dt * 100.) as u32)); } if !g.closed(k) { opened += 1; } told += (g.path.back as usize == k) as u32; } }
+                bad += got.len() + opened + lost; println!("{:<13}{what:<14} {tries} tries from outside: got in {}, left open {opened}, broken {lost}, told why {told} {:?}", REGIONS[k].name, got.len(), &got[..got.len().min(8)]); }
+            // Inside, with everything open: run at each side for a while, then go home through the gate.
+            let (mut stuck, mut tries) = (vec![], 0); for side in 0..24 { for m in [0usize, 1, 4] { let t = side as f32 * std::f32::consts::TAU / 24.; let (x, z) = (c.x + (r - 5.) * t.cos(), c.z + (r - 5.) * t.sin()); let mut g = new_game(side + 200); g.drop_at(1 + (side % 3) as u8, 0.3, x, z); g.setup_path(0, 0xfe, 0); if !g.place().2 { continue; } if m == 4 { g.setup_ride(true); } tries += 1;
+                for f in 0..200 { let mut i = g.steer(c.x + 60. * t.cos(), c.z + 60. * t.sin()); how(f, m, &mut i); if m == 0 { let q = g.place(); if (q.0 - c.x).hypot(q.1 - c.z) > r - 1.5 { i.x = 1.; } } g.update(1. / 30., &i); }
+                let (gx, gz) = (GATE[k].x - c.x, GATE[k].z - c.z); let l = gx.hypot(gz); let to = |off: f32| lumkin_core::math::v3(c.x + gx / l * (r + off), 0., c.z + gz / l * (r + off)); let q = g.place(); let out = (q.0 - c.x).hypot(q.1 - c.z) > r; let ok = out || g.walk_to(to(-3.), 1.6, 40.) && g.walk_to(to(3.5), 1.5, 15.); if !ok { stuck.push((side, m, g.place())); } } }
+            bad += stuck.len(); println!("{:<13}{tries} tries from inside: could not get out {} {:?}", REGIONS[k].name, stuck.len(), &stuck[..stuck.len().min(5)]); }
+        println!("{bad} wrong"); return;
+    }
+    // The lamp and the ending: played through patiently, with keys mashed, left and begun again, saved, and drawn on one core and on two.
+    if a.get(1).map(|s| s == "ending").unwrap_or(false) {
+        std::thread::spawn(|| loop { if !QUEUE.work() { std::thread::yield_now(); } }); let dt = 1. / 30.; let mut bad = 0; let mut tell = |ok: bool, s: String| { bad += !ok as u32; println!("{} {s}", if ok { "ok  " } else { "BAD " }); };
+        let one = |n: usize| Input { notes: 1 << n, ..Default::default() }; let (mut fb, mut zb) = (vec![0u16; W * H], vec![0u16; W * H]); let mut two = fb.clone(); let mut worst = 0; let mut differ = 0; let mut peak = String::new();
+        for mash in [false, true] { for season in 0..4u8 {
+            let mut g = new_game(5 + season as u32); g.setup_end(4, 0., 0xfe); g.setup_end_season(season); g.setup_path(g.can_bits() & !lumkin_core::game::path::ENDED, 0xfe, 0xfe); g.press_e(); let begun = g.end_state().1 == 0 && g.act_code_of().0 == 10;
+            for _ in 0..40 { g.update(dt, &Input::default()); } for (k, n) in lumkin_core::game::SONGS[2].iter().enumerate() { if k == 2 { let wrong = (*n as usize + 1) % 5; g.update(dt, &one(wrong)); for _ in 0..20 { g.update(dt, &Input::default()); } } g.update(dt, &one(*n as usize)); for _ in 0..12 { g.update(dt, &Input::default()); } }
+            let all = g.end_state().3 == 6; for _ in 0..60 { g.update(dt, &Input::default()); } let mut f = 0; while g.end_state().1 == 0 && f < 600 { g.update(dt, &one(3)); f += 1; }
+            let mut seen = [0u32; 9]; let mut keys = lumkin_core::math::Rng(9); let mut frames = 0; let mut saved = None;
+            while g.act_code_of().0 == 10 && frames < 6000 { let st = g.end_state(); let last = st.2 >= 99.; if st.2 < 100. && st.1 >= 3 { seen[st.1 as usize - 3] += 1; } let i = if mash || last { if frames % 2 == 0 { match keys.next() >> 9 & 3 { 0 => one(2), 1 => Input { jump: true, ..Default::default() }, 2 => Input { menu: true, back: true, ..Default::default() }, _ => Input { action: true, ch: b'e', ..Default::default() } } } else { Input::default() } } else { Input::default() }; g.update(dt, &i); frames += 1;
+                if frames % 6 == 0 { g.render(&mut fb, &mut zb); if g.tris > worst { worst = g.tris; peak = format!("{:?}", g.end_state()); } g.render_on(&mut two, &mut zb, Some(&QUEUE)); differ += (fb != two) as u32; } if let Some(s) = g.take_save() { if s[15] & 3 != season { tell(false, "saved the wrong season".into()); } saved = Some(s); } }
+            for _ in 0..300 { g.update(dt, &Input::default()); if let Some(s) = g.take_save() { saved = Some(s); } } let kept = saved.map_or(false, |s| { let q = Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 1, Some(&s)); q.healthy() && q.end_state().5 });
+            let secs: Vec<String> = seen.iter().map(|s| format!("{:.1}", *s as f32 * dt)).collect(); let ok = begun && all && f < 600 && g.act_code_of().0 == 0 && g.healthy() && g.end_state().5 && kept && seen.iter().all(|s| *s as f32 * dt > 2.) && g.season_of() == season;
+            tell(ok, format!("season {season} mashing {mash:<5}: last note {:.1} s, closing {:.1} s, shots {}, ended and kept {kept}", f as f32 * dt, frames as f32 * dt, secs.join(" "))); } }
+        // Left in the middle, and begun again from the foot of the tower.
+        let mut g = new_game(3); g.setup_end(0, 0., 0xfe); for _ in 0..40 { g.update(dt, &Input::default()); } g.update(dt, &one(4)); g.update(dt, &Input { back: true, ..Default::default() }); let out = g.act_code_of().0 == 0; for _ in 0..60 { g.update(dt, &Input::default()); } g.press_e(); let s = g.end_state(); tell(out && s.0 == 10 && s.3 == 0 && !s.5, format!("left and begun again: {s:?}"));
+        // The lamp scene, patiently and with mashing, leads to the lesson; walking off from the lesson, it can be had again.
+        for mash in [false, true] { let mut g = new_game(4); g.setup_end(1, 0., 0x0e); let mut f = 0; while g.end_state().1 == 1 && f < 3000 { let i = if mash && f % 2 == 0 { one(1) } else { Input::default() }; g.update(dt, &i); f += 1; if f % 9 == 0 { g.render(&mut fb, &mut zb); worst = worst.max(g.tris); g.render_on(&mut two, &mut zb, Some(&QUEUE)); differ += (fb != two) as u32; } }
+            let lesson = g.end_state().1 == 2 && g.act_code_of().0 == 10; g.update(dt, &Input::default()); g.update(dt, &Input { back: true, ..Default::default() }); let held_on = g.act_code_of().0 == 10; for _ in 0..40 { g.update(dt, &Input::default()); } g.update(dt, &Input { back: true, ..Default::default() }); let out = held_on && g.act_code_of().0 == 0; for _ in 0..40 { g.update(dt, &Input::default()); } g.press_e(); let again = g.end_state().1 == 2 && g.act_code_of().0 == 10; for _ in 0..90 { g.update(dt, &one(0)); } for _ in 0..150 { g.update(dt, &Input::default()); } let hums = g.can_bits() & lumkin_core::game::path::HUM != 0;
+            g.press_e(); let third = g.end_state().1 == 2 && g.act_code_of().0 == 10; tell(lesson && out && again && hums && third && g.healthy(), format!("lamp scene mashing {mash:<5}: {:.1} s; lesson {lesson}, left {out}, had again {again}, learnt {hums}, once more {third}", f as f32 * dt)); }
+        // Someone who only mashes the five notes, never reads and never holds, still gets there; someone who walks away finds everything as it was.
+        for seed in 1..6u32 { let mut g = new_game(6); g.setup_end(0, 0., 0xfe); let mut r = lumkin_core::math::Rng(seed * 77 + 1); let mut f = 0; while g.end_state().1 == 0 && f < 9000 { let i = one((r.next() >> 9) as usize % 5); for _ in 0..4 { g.update(dt, &i); f += 1; } for _ in 0..2 { g.update(dt, &Input::default()); f += 1; } } tell(g.end_state().1 >= 3, format!("only mashing notes, seed {seed}: the last note after {:.0} s", f as f32 * dt)); }
+        for part in [0u8, 2] { let mut g = new_game(6); g.setup_end(part, 0., 0xfe); for _ in 0..5600 { g.update(dt, &Input::default()); } let away = g.act_code_of().0 == 0; g.update(dt, &Input { ch: b'x', ..Default::default() }); for _ in 0..60 { g.update(dt, &Input::default()); } tell(away && g.act_code_of().0 == 0 && g.height() < 0.5 && g.healthy() && g.season_of() == 0, format!("left alone in part {part}: back on the grass {}", g.height() < 0.5)); }
+        // The real way in: the duel is won, and the lamp scene begins.
+        { let mut g = new_game(8); g.setup(3, 31, 127, 0.6, -3.9, -3.7); g.setup_duel(); let mut f = 0; while g.end_state().1 != 1 && f < 9000 { if let Some(n) = g.duel_answer() { g.update(dt, &one(n as usize)); } g.update(dt, &Input::default()); f += 1; } tell(g.end_state().1 == 1 && g.act_code_of().0 == 10, format!("the duel is won after {:.0} s and the lamp scene begins", f as f32 * dt)); }
+        tell(differ == 0, format!("one core and two: {differ} pictures differ")); tell(worst < 1900, format!("most triangles {worst} at {peak}")); println!("{bad} wrong"); return;
     }
     if a.get(1).map(|s| s == "tale").unwrap_or(false) {
         use lumkin_core::{game::{crag, dunes, fen, glass, shard, thistle, wood}, lay::REGIONS};
@@ -175,6 +287,19 @@ fn main() {
         for (k, x, z, fx, fz) in [(1, 6.5, 47.4, 8.5, 49.5), (2, 34.2, 9.4, 30., 11.), (3, -44.9, 5.5, -42., 8.), (4, 8., -48., 8., -40.5), (5, -29.8, 46.8, -34., 43.), (6, -33.3, -34., -32., -31.), (7, 42., -36., 38., -33.)] { for done in [false, true] { for day in [0.3, 0.8] {
             let mut g = Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 7, None)); g.setup_tale(k, fx, fz); if done { g.tales.step = [3; 8]; g.tales.t = [100.; 8]; g.tales.got = [7; 8]; }
             let d = (fx - x).hypot(fz - z); let l = tour::leg_on(&mut g, lumkin_core::lay::REGIONS[k].name, day, &[(fx, fz), (x + (fx - x) / d * 1.5, z + (fz - z) / d * 1.5)], true, false); println!("{:<13}{:<7}{:<6}thousand instr. typical {:>5} busy {:>5} worst {:>5}", l.name, if done { "after" } else { "before" }, if day > 0.5 { "night" } else { "day" }, l.at(tour::INSTR, 0.5), l.at(tour::INSTR, 0.9), l.at(tour::INSTR, 1.)); } } }
+        return;
+    }
+    // `rim`, or `rim 4` for one land: what the five walls round the lands add to a frame: beside the gate, further round, from a way off and from the middle, looking all round, closed, open and at rest.
+    if a.get(1).map(|s| s == "rim").unwrap_or(false) {
+        use lumkin_core::{game::{path::GATE, rings::OFF}, lay::REGIONS}; use std::sync::atomic::Ordering::Relaxed; let (mut fb, mut zb) = (vec![0u16; W * H], vec![0u16; W * H]);
+        for k in [3usize, 4, 5, 6, 7] { if a.get(2).is_some_and(|q| q.parse() != Ok(k)) { continue; } let c = REGIONS[k].at; let (dx, dz) = (GATE[k].x - c.x, GATE[k].z - c.z); let l = dx.hypot(dz); let (dx, dz) = (dx / l, dz / l); let r = REGIONS[k].r + 1.2;
+            for (what, open, done) in [("closed", 0u8, 0u8), ("open", 0xfe, 0), ("at rest", 0xfe, 0xfe)] { for (place, turn, at) in [("gate", 0f32, r + 3.), ("round", 0.6, r + 2.5), ("inside", 0.3, r - 4.), ("far", 0.2, r + 22.), ("middle", 0., 5.)] {
+                let mut l = [tour::Leg { name: String::new(), rows: vec![] }, tour::Leg { name: String::new(), rows: vec![] }];
+                for off in [0usize, 1] { OFF.store(off == 1, Relaxed); let mut g = new_game(7); let (s, q) = turn.sin_cos(); let o = (dx * q - dz * s, dz * q + dx * s); let day = 0.7; g.setup(3, 31, 5, day, c.x + o.0 * at, c.z + o.1 * at); g.setup_path(0x7ff & !256, open, done); g.tales.t = [100.; 8]; g.setup_ride(false);
+                    for _ in 0..10 { g.rest(0.033); g.render(&mut fb, &mut zb); } for _ in 0..90 { tour::frame(&mut g, &Input { cam: 1., ..Default::default() }, &mut fb, &mut zb, &mut l[off]); } }
+                OFF.store(false, Relaxed); let mut more: Vec<i64> = (0..90).map(|f| l[0].rows[f][0] as i64 - l[1].rows[f][0] as i64).collect(); more.sort(); let mut cost: Vec<i64> = (0..90).map(|f| l[0].rows[f][tour::INSTR] as i64 - l[1].rows[f][tour::INSTR] as i64).collect(); cost.sort();
+                let mut px = [0u32; 2]; for (n, k) in [7usize, 8].into_iter().enumerate() { px[n] = l[0].at(k, 0.5).saturating_sub(l[1].at(k, 0.5)); }
+                println!("{:<13}{:<8}{:<7} pieces drawn typical {:>4} worst {:>4}   thousand instr. typical {:>4} worst {:>5}  (whole frame typical {:>5}, was {:>5}; worst {:>5}, was {:>5}) pixels {px:?}", REGIONS[k].name, what, place, more[45], more[89], cost[45], cost[89], l[0].at(tour::INSTR, 0.5), l[1].at(tour::INSTR, 0.5), l[0].at(tour::INSTR, 1.), l[1].at(tour::INSTR, 1.)); } } }
         return;
     }
     if a.get(1).map(|s| s == "paths").unwrap_or(false) { tour::paths(|| Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 7, None)), a[2].parse().unwrap()); return; }

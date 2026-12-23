@@ -7,7 +7,7 @@ pub const PLACE: Place = Place { region: K, r: REGIONS[K].r, collide, stand, dra
 /// Crumb, his clay oven, and the table on the green.
 pub(super) const CRUMB: V3 = v3(-29.8, 0., 46.8); const OVEN: V3 = v3(-30.1, 0., 48.8); const TABLE: V3 = v3(-36.6, 0., 44.8);
 /// The round houses, their doors towards the green, and who lives there: Mallow, Tuft and Bodkin. Then what colour the petals of each roof are.
-const HOME: [V3; 3] = [v3(-44., 0., 40.), v3(-36.5, 0., 52.), v3(-34., 0., 32.)]; const FOLKS: [V3; 3] = [v3(-42.13, 0., 39.56), v3(-36.85, 0., 50.11), v3(-33.2, 0., 33.75)];
+const HOME: [V3; 3] = [v3(-44., 0., 40.), v3(-36.5, 0., 52.), v3(-34., 0., 32.)]; pub(super) const FOLKS: [V3; 3] = [v3(-42.13, 0., 39.56), v3(-36.85, 0., 50.11), v3(-33.2, 0., 33.75)];
 const PETAL: [V3; 3] = [rgb(0xe0b04c), rgb(0xb48ac4), rgb(0xd27a72)];
 /// Seconds the buns stay warm; when they begin to feel cool; how long neighbours are merry; how long a bun flies to its new owner.
 const WARM: f32 = 60.; const COOL: f32 = 15.; const MERRY: f32 = 3.; const FLY: f32 = 0.55;
@@ -86,16 +86,16 @@ fn update(g: &mut Game, dt: f32) {
 
 // ---- drawing ----
 /// The place on the pet's back where the buns lie.
-fn back(g: &Game) -> M {
+pub(super) fn back(g: &Game) -> M {
     let k = stage_scale(g.stage); let up = if g.mount { 1.16 + 0.07 * abs(sin(g.walk)) * g.speed } else { 0.03 * abs(sin(g.walk)) * g.speed };
     let m = M::trans(g.pos + v3(0., up, 0.)).ry(g.yaw); m.at(v3(0., if g.mount { 0.47 } else { 0.8 }, -0.12) * k).scale(v3(k, k, k))
 }
 /// A round bun, floury on top. `warm` from 0 to 1.
-fn bun(g: &mut Gfx, m: &M, warm: f32, night: f32) {
+pub(super) fn bun(g: &mut Gfx, m: &M, warm: f32, night: f32) {
     let c = rgb(0xa89074).lerp(rgb(0xd8924a), warm); let lit = 0.05 + 0.12 * night; ell(g, m, v3(0.175, 0.12, 0.175), c, 7, 4, lit); ell(g, &m.at(v3(0., 0.06, 0.)), v3(0.115, 0.08, 0.115), c.lerp(rgb(0xfff2dc), 0.6), 5, 3, lit);
 }
 /// Wisps of steam: fewer and thinner as `k` goes from 1 to 0.
-fn steam(g: &mut Gfx, p: V3, k: f32, size: f32, t: f32) {
+pub(super) fn steam(g: &mut Gfx, p: V3, k: f32, size: f32, t: f32) {
     let c = g.env.horizon.lerp(rgb(0xffffff), 0.6).mulv(g.env.sky_amb * 0.6 + v3(0.4, 0.4, 0.4)); let n = 1 + (k * 3.9) as usize;
     for i in 0..n { let a = t * 0.8 + i as f32 / n as f32; let a = a - floor(a); let q = p + v3(0.07 * sin(t * 2.3 + i as f32 * 2.), a * 0.75 * size, 0.07 * cos(t * 1.9 + i as f32)); let s = g.project(q, c); if s.w == 0. { continue; }
         let r = size * (0.08 + 0.13 * a) * (0.6 + 0.4 * k) * smooth(1., 0.6, a) * g.focal * s.w * (1. / (65000. * NEAR)); if r > 0.7 && s.x > -r && s.x < W as f32 + r { g.disc(s.x, s.y, r.min(12. * SF), c, 2, s.w as u16); } }

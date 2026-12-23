@@ -6,7 +6,7 @@ use crate::models::*;
 use crate::tex;
 use crate::world::*;
 use crate::Game;
-use crate::game::{crag, dunes, fen, glass, shard, thistle, wood};
+use crate::game::{crag, dunes, fen, glass, ground, shard, thistle, wood};
 
 /// What a region's own file adds to the world. Every hook is optional: write `Place { draw, ..NOTHING }`.
 /// To add one: make `core/src/yours.rs`, declare it in `game.rs` next to `fun` (`#[path = "yours.rs"] pub mod yours;`, with
@@ -34,7 +34,7 @@ pub struct Place {
 }
 pub const NOTHING: Place = Place { region: 0, r: 0., collide: |_, _| {}, stand: |_, _| None, draw: |_, _, _| {}, see: 60., update: |_, _| {}, hint: |_| None, act: |_| {}, mark: |_, _, _, _| {}, note: |_, _| false, goal: |_| None };
 /// Everyone who has something to add.
-pub static PLACES: &[Place] = &[crag::PLACE, glass::PLACE, wood::PLACE, dunes::PLACE, thistle::PLACE, fen::PLACE, shard::PLACE];
+pub static PLACES: &[Place] = &[crag::PLACE, glass::PLACE, wood::PLACE, dunes::PLACE, thistle::PLACE, fen::PLACE, shard::PLACE, ground::BRIDGE_P, ground::CLIFF_P];
 impl Place { pub fn near(&self, p: V3, more: f32) -> bool { let c = REGIONS[self.region].at; let (dx, dz, r) = (p.x - c.x, p.z - c.z, self.r + more); dx * dx + dz * dz < r * r } }
 
 /// Keeps track of where the pet is, and shows a region's name as it arrives.
@@ -144,7 +144,7 @@ pub fn landmarks(w: &mut World, g: &mut Gfx, t: f32, night: f32, pet: V3) {
     if d < 85. * 85. && g.sees(v3(c.x, 2., c.z), 12.) {
         for (k, (x, z, h)) in RUSH.into_iter().enumerate() {
             let p = v3(x, w.floor(x, z), z); let e = far(g, p); if !g.sees(p + up * (h * 0.5), h * 0.6) { continue; } let near = e < 400.; let sway = v3(0.09 * h * sin(t * 0.7 + k as f32), h, 0.07 * h * cos(t * 0.6 + k as f32 * 2.));
-            let (r, top) = (0.07f32, p + sway); let ink = |g: &Gfx, p: V3, k: f32| { let c = g.shade(p, up, rgb(0x6c8446) * k); g.project(p, c) }; let (a, b, c) = (ink(g, p - g.rt * (r * 1.4), 0.6), ink(g, p + g.rt * (r * 1.4), 0.7), ink(g, top, 1.1)); g.tri::<OPAQUE>(a, c, b, false);
+            let (r, top) = (0.07f32, p + sway); let ink = |g: &Gfx, p: V3, k: f32| { let c = g.shade(p, up, rgb(0x6c8446) * k); g.project(p, c) }; let wide = (r * 1.4).max(0.6 * (p - g.eye).dot(g.fw) * recip(g.focal)); let end = top - up * 0.7; let (a, b, c, d) = (ink(g, p - g.rt * wide, 0.6), ink(g, p + g.rt * wide, 0.7), ink(g, end - g.rt * (wide * 0.8), 1.1), ink(g, end + g.rt * (wide * 0.8), 1.0)); g.tri::<OPAQUE>(a, c, b, false); g.tri::<OPAQUE>(b, c, d, false);
             ell(g, &M::trans(top - up * 0.35), v3(0.2, 0.62, 0.2), rgb(0x7a4a2c), if near { 7 } else { 4 }, if near { 4 } else { 3 }, 0.0);
             if near { let l = ink(g, p + sway * 0.45 + g.rt * 0.75 + up * 0.5, 1.2); let (a, b) = (ink(g, p + g.rt * 0.02, 0.6), ink(g, p + g.rt * 0.2, 0.7)); g.tri::<OPAQUE>(a, l, b, false); }
         }

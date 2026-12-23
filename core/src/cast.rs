@@ -32,7 +32,7 @@ impl Game {
             20..=22 => thistle::folk(&mut g, &m, k - 20, d, wave, false, n, t),
             23 => fen::bulla(self, &mut g, z, d, 0., n),
             24 => for i in 0..3 { fen::singer(&mut g, &m.at(v3([-0.75, 0., 0.75][i], 0., 0.)), i, d, wave, 0., n, t + i as f32 * 1.9); },
-            26.. => { let mut p = self.pose(n); p.stage = k as u8 - 25; p.speed = 0.; p.walk = 0.; p.sleep = 0.; p.blink = 0.; p.squash = 0.; p.ride = 1.; p.air = 0.; p.swim = 0.; p.chew = 0.; p.flap = 0.; p.happy = 0.; p.look = 0.; p.crown = false; p.scarf = (k == 28) as u8; p.wing = rgb(0x7fc4c0); p.t = t; steed(&mut g, m, 1.2, wave, wave > 0., true, t); rider(&mut g, m, &p, 1.2, wave, wave) }
+            26.. => { let mut p = self.pose(n); p.stage = k as u8 - 25; p.speed = 0.; p.walk = 0.; p.sleep = 0.; p.blink = 0.; p.squash = 0.; p.ride = 1.; p.air = 0.; p.swim = 0.; p.chew = 0.; p.flap = 0.; p.happy = 0.; p.look = 0.; p.crown = false; p.scarf = (k == 28) as u8; p.wing = rgb(0x7fc4c0); p.t = t; steed(&mut g, m, 1.2, wave, wave > 0., true, t); rider(&mut g, m, &p, 1.2, wave, wave); }
             _ => shard::glint(&mut g, m.scale(v3(1.12, 1.12, 1.12)), t, wave, d, 1., n),
         }
         g.who_end(); g.finish(); g.tris - was

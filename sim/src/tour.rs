@@ -16,7 +16,7 @@ impl Leg {
     /// The value that a share `q` of all frames stays below.
     pub fn at(&self, k: usize, q: f32) -> u32 { let mut v: Vec<u32> = self.rows.iter().map(|r| r[k]).collect(); v.sort(); v[((v.len() - 1) as f32 * q) as usize] }
 }
-fn frame(g: &mut Game, i: &Input, fb: &mut [u16], zb: &mut [u16], leg: &mut Leg) {
+pub fn frame(g: &mut Game, i: &Input, fb: &mut [u16], zb: &mut [u16], leg: &mut Leg) {
     for c in &count::N { c.store(0, Relaxed); }
     g.update(1. / 30., i); let t = instructions(); g.render(fb, zb); let t = instructions() - t; let n = |k: usize| count::N[k].load(Relaxed);
     leg.rows.push([g.tris, n(count::CMDS), n(count::SAMPLES), n(count::FLASH), n(count::BAKED), n(count::GROUND), n(count::CARDS), n(count::TRIS), n(count::DISCS), (t / 1000) as u32, n(count::GROUND) + n(count::CARDS) + n(count::TRIS) + n(count::DISCS)]);
@@ -41,6 +41,7 @@ pub fn run(mut new: impl FnMut() -> Box<Game>) {
 pub fn paths(mut new: impl FnMut() -> Box<Game>, share: usize) {
     let mut all = vec![]; let mut n = 0;
     for (k, p) in lumkin_core::lay::PATHS.iter().enumerate() { if k % 4 != share { continue; } for ride in [true, false] { for back in [false, true] {
+        if ride && k == 0 { continue; }  // Up the cliff of Highcrag: paws only.
         let mut w = p.to_vec(); if back { w.reverse(); } let l = leg_on(&mut new(), &format!("path {k}{}{}", if back { " back" } else { "" }, if ride { " on Gale" } else { " on foot" }), 0.3, &w, false, ride); n += 1; all.extend(l.rows);
     } } }
     let l = Leg { name: String::new(), rows: all }; println!("share {share}: {n} trips done; ground samples {} / {} / {}, thousand instr. {} / {} / {} (typical, busy, worst)", l.at(2, 0.5), l.at(2, 0.95), l.at(2, 1.), l.at(9, 0.5), l.at(9, 0.95), l.at(9, 1.));

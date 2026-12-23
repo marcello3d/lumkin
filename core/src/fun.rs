@@ -31,7 +31,9 @@ pub struct Fun {
     /// 1 when afloat. Then rings on the water: where, and how old.
     pub swim: f32, pub rings: [(V3, f32); 6], pub ring_i: usize, pub ring_t: f32,
 }
-impl Fun { pub const fn new() -> Fun { Fun { mopes: [NO; 3], wait: 16., cheered: 0, run: 0, gate: 0, clock: 0., best: [0; 2], cap: 9, cap_t: 0., chain: 0, duel: [0; 5], round: 0, told: "", told_t: 0., asked: false, away: 0., show: 0, show_t: 0., chat: 0, swing: 0., lift: 0., puffs: 0, dash: v3(0., 0., 0.), dash_t: 0., dashes: 0, dash_k: 9, wish_n: 0, wish_t: 45., swim: 0., rings: [(v3(0., 0., 0.), 9.); 6], ring_i: 0, ring_t: 0. } } }
+impl Fun { /// Everyone home: no mopes about for now.
+    pub(super) fn mopes_home(&mut self) { self.mopes = [NO; 3]; }
+    pub const fn new() -> Fun { Fun { mopes: [NO; 3], wait: 16., cheered: 0, run: 0, gate: 0, clock: 0., best: [0; 2], cap: 9, cap_t: 0., chain: 0, duel: [0; 5], round: 0, told: "", told_t: 0., asked: false, away: 0., show: 0, show_t: 0., chat: 0, swing: 0., lift: 0., puffs: 0, dash: v3(0., 0., 0.), dash_t: 0., dashes: 0, dash_k: 9, wish_n: 0, wish_t: 45., swim: 0., rings: [(v3(0., 0., 0.), 9.); 6], ring_i: 0, ring_t: 0. } } }
 
 /// The sky whale's round, at the angle `a`: how far from the middle, and how high the cloud puffs hang. It climbs to pass the shoulder of Highcrag.
 pub(super) fn whale_path(a: f32) -> (f32, f32) { let d = wrap_angle(a - 1.405); (40., 9. + 5.6 * expn(d * d * 9.)) }
@@ -126,7 +128,7 @@ impl Game {
             let a = self.cam_yaw + self.rng.range(-0.7, 0.7); let q = self.pos + v3(sin(a) * 8.5, 0., cos(a) * 8.5);
             let hid = HOUSES.iter().any(|h| { let (d, o) = (q - self.pos, h.at - self.pos); let t = clamp((o.x * d.x + o.z * d.z) * (1. / 72.25), 0., 1.); let (x, z) = (o.x - d.x * t, o.z - d.z * t); x * x + z * z < 3.2 }) || abs(self.world.floor(q.x, q.z) - self.pos.y) > 3.5;
             if let (Some(y), false) = (self.world.ground(q.x, q.z), wet(q.x, q.z, 0.4) || hid) { if let Some(i) = self.fun.mopes.iter().position(|m| !m.on) {
-                let know = self.learned.count_ones(); let n = if know < 2 { 1 } else if know < 4 { 2 } else { 3 }; let r = self.rng.next();
+                let know = self.learned.count_ones(); let n = if know < 2 || self.can(ENDED) { 1 } else if know < 4 { 2 } else { 3 }; let r = self.rng.next();
                 self.fun.mopes[i] = Mope { p: v3(q.x, y, q.z), tune: [(r >> 4) as u8 % 5, (r >> 12) as u8 % 5, (r >> 20) as u8 % 5], n, on: true, ..NO };
                 let c = v3(q.x, y + 0.5, q.z); self.burst(c, 10, rgb(0x6a5a88), 1.); self.synth.play(Tone::Blip, 240., -140., 0.4, 0.2);
                 if self.fun.cheered == 0 { self.say("A Mope! Play its note to cheer it up", ""); self.msg_t = 6.; }
@@ -142,7 +144,7 @@ impl Game {
             if m.on && !m.met && !calm && !self.mount && self.fun.away < 20. && r < 1.4 && abs(d.y) < 1.1 {
                 // It only wants company: it stops beside the pet and sighs, once. It never takes anything.
                 m.met = true; self.synth.play(Tone::Blip, 300., -110., 0.5, 0.14); let q = m.p + v3(0., 0.9, 0.); self.part(q, v3(0., 0.5, 0.), NOTE_COL[m.tune[0] as usize], 1.2, 0.);
-                self.say("It looks sad. Play the note it shows!", ""); self.msg_t = 5.;
+                self.say(if self.can(ENDED) { "Good night? Play the note it shows!" } else { "It looks sad. Play the note it shows!" }, ""); self.msg_t = 5.;
             }
             self.fun.mopes[i] = m;
         }
@@ -162,9 +164,9 @@ impl Game {
         if m.tune[m.at as usize] as usize == n { m.at += 1; } else { m.at = if m.at == 2 && m.tune[0] == m.tune[1] && m.tune[1] as usize == n { 2 } else { (m.tune[0] as usize == n) as u8 }; }
         let c = m.p + v3(0., 0.7, 0.);
         if m.at >= m.n {
-            m.at = 0; m.glad = 1.3; self.fun.cheered = (self.fun.cheered + 1).min(63); let won = 1 + m.n; self.bells = (self.bells + won).min(99);
+            m.at = 0; m.glad = 1.3; self.fun.cheered = (self.fun.cheered + 1).min(63); let won = if self.can(ENDED) { 2 } else { 1 + m.n }; self.bells = (self.bells + won).min(99);
             self.love(0.06, 1.); self.burst(c, 22, rgb(0xffe08a), 2.); self.chord(&[1, 2, 4], 2.);
-            let k = self.fun.cheered; if k == 5 || k == 15 || k == 30 { self.bells = (self.bells + 10).min(99); self.say_n("", k as u32, " Mopes cheered! 10 extra bells"); } else { self.say_n("Cheered up! It gave you ", won as u32, if won == 1 { " bell" } else { " bells" }); } self.wish(0);
+            let k = self.fun.cheered; if self.can(ENDED) { self.say_n("Good night to you too! ", won as u32, " bells"); } else if k == 5 || k == 15 || k == 30 { self.bells = (self.bells + 10).min(99); self.say_n("", k as u32, " Mopes cheered! 10 extra bells"); } else { self.say_n("Cheered up! It gave you ", won as u32, if won == 1 { " bell" } else { " bells" }); } self.wish(0);
         } else if m.at > 0 { self.burst(c, 5, NOTE_COL[n], 1.); }
         self.fun.mopes[near.1] = m;
     }
@@ -224,6 +226,7 @@ impl Game {
         if self.curios < 8 { let (x, z) = finds::ring(self.curios as usize); return (Some(v3(x, 0., z)), "Dig for treasure: warm, hot!"); }
         if let Some(at) = self.tale_next() { return (Some(at), "Someone far away needs a friend"); }
         if self.sparks != 0xf_ffff { return (None, "Lost sparks are hiding. See TAB"); }
+        if (self.favour as usize) < finds::FAVOURS.len() { return (None, "A favour for the Keeper: see TAB"); }
         (None, "You are a champion! Explore and play")
     }
     // ---- wishes ----
@@ -285,6 +288,8 @@ impl Game {
             for k in from..=(from + 1).min(last) { self.ring(g, self.gate_at(k), if k > 0 { self.gate_at(k - 1) } else { self.pos }, k == from); } }
         else if let Near::Race(2) = self.race_near() { for k in 0..2 { self.ring(g, SKY[k], TOWER, k == 0); } }
         for m in self.fun.mopes.iter().filter(|m| m.on) { let c = m.p + v3(0., 0.62 + 0.08 * sin(self.t * 2.4 + m.age), 0.); if g.sees(c, 1.2) { if m.glad <= 0. { shadow(g, m.p + v3(0., 0.04, 0.), 0.45, 0.8); } let d = self.pos - m.p; let a = atan2(d.x, d.z);
+            // Once they have all been told good night they stay as golden as they were then.
+            if self.can(ENDED) { self.paper_lamp(g, c, 0.46 * if m.glad > 0. { clamp(m.glad * 1.5, 0.1, 1.) } else { 1. }, 1., 91); continue; }
             mope(g, M::trans(c).ry(a), if m.glad > 0. { 0.55 * clamp(m.glad * 1.5, 0.1, 1.) } else { 0.55 }, NOTE_COL[TONE[m.tune[0] as usize]], if m.glad > 0. { 1. } else { 0. }, 0., self.t + m.age); } }
         if self.act == Act::Duel { let d = g.eye - TOWER; let c = self.duel_at(); g.glow(c, 4.6, rgb(0x6a58c8) * 0.5); mope(g, M::trans(c).ry(atan2(d.x, d.z)).rx(0.42), 2.0 - 0.3 * self.fun.round as f32, rgb(0x9a86e0), self.fun.round as f32 * 0.4, 0.45, self.t); }
     }

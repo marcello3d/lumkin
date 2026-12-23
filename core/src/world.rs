@@ -19,8 +19,8 @@ include!(concat!(env!("OUT_DIR"), "/sizes.rs"));
 static GROWTH: [u8; THINGS * 8] = *include_bytes!(concat!(env!("OUT_DIR"), "/things.bin"));
 static START: [u8; (BLOCKS * BLOCKS + 1) * 2] = *include_bytes!(concat!(env!("OUT_DIR"), "/start.bin"));
 const BLOCKS: usize = 18;
-/// The edge of the land, then that of the Sky Well.
-static RIM: [u8; (RIMS + WELLS) * 12] = *include_bytes!(concat!(env!("OUT_DIR"), "/rim.bin"));
+/// The edge of the land, then that of the Sky Well, then the inner and the outer lip of the gap round Glassmere. Where there is no wall, the height is far below.
+static RIM: [u8; (RIMS + WELLS + 2 * GAPS) * 12] = *include_bytes!(concat!(env!("OUT_DIR"), "/rim.bin"));
 fn rim(k: usize) -> V3 { let f = |n: usize| { let b = &RIM[k * 12 + n * 4..][..4]; f32::from_le_bytes([b[0], b[1], b[2], b[3]]) }; v3(f(0), f(1), f(2)) }
 /// A tree (`what` 0), bush (1), boulder (2) or dry scrub (3). `look` decides how it looks.
 #[derive(Clone, Copy)] pub struct Thing { pub p: V3, pub s: f32, pub what: u8, look: u8 }
@@ -33,24 +33,26 @@ fn block(k: usize) -> core::ops::Range<usize> { let b = &START[k * 2..][..4]; u1
 const MOST: usize = 64; const SIDES: usize = 64;
 
 pub struct World { grid: &'static mut Grid, view: View, row: usize, far: usize, fresh: bool, baked: f32, pub season: u8, pub prev: u8, pub wave: f32, pub origin: V3,
+    /// The drawbridge of Glassmere lies over the gap and carries whoever steps on it.
+    pub bridge: bool,
     /// How far away things still grow, so that there are never too many at once; what is in view; and which tree each side is about.
     reach: f32, grown: f32, crowd: usize, list: [u16; MOST], sides: [Side; SIDES] }
 /// Which side of a tree is showing, which one it is taking over from, the stored size in use, when the side changed, and when the tree was last drawn.
 #[derive(Clone, Copy, Default)]
 struct Side { who: u16, now: u8, was: u8, level: u8, since: f32, seen: f32 }
 
-/// Ground colours per season: grass, high grass, sand, path; then snow, rock, dune, moss, barley, mud, gems, blossom, cobble.
+/// Ground colours per season: grass, high grass, sand, path; then snow (left to burn out in full sun, as snow does), rock, dune, moss, barley, mud, gems, blossom, cobble.
 const GROUND: [[V3; KINDS]; 4] = [
-    [rgb(0x7a9450), rgb(0x94a066), rgb(0xbfad86), rgb(0xa08766), rgb(0xe6edf6), rgb(0x8a8580), rgb(0xe8c48a), rgb(0x55703e), rgb(0x9aa650), rgb(0x67704a), rgb(0x7a76a0), rgb(0x86a055), rgb(0xa8a090)],
-    [rgb(0x647f3e), rgb(0x86924e), rgb(0xc6b080), rgb(0xa2835c), rgb(0xe2eaf4), rgb(0x8c867e), rgb(0xecc27c), rgb(0x425e34), rgb(0xcaa648), rgb(0x5a6440), rgb(0x766f9c), rgb(0x739048), rgb(0xaaa08c)],
-    [rgb(0x9a8548), rgb(0xa98d50), rgb(0xad987a), rgb(0x8b6d52), rgb(0xe2e8f0), rgb(0x867d76), rgb(0xe2b678), rgb(0x74603a), rgb(0xb08a4a), rgb(0x6c6240), rgb(0x78709a), rgb(0xa08c4c), rgb(0xa09484)],
-    [rgb(0xd2dbe6), rgb(0xe4eaf2), rgb(0xb0bac6), rgb(0xa0a5b4), rgb(0xf0f5fa), rgb(0x9298a4), rgb(0xd6cdc0), rgb(0xb4c0c8), rgb(0xd8d8d4), rgb(0xa8b2b8), rgb(0xa6a8cc), rgb(0xd6dee8), rgb(0xb4b8c2)],
+    [rgb(0x7a9450), rgb(0x94a066), rgb(0xbfad86), rgb(0xa08766), v3(222., 232., 246.), rgb(0x8a8580), rgb(0xe8c48a), rgb(0x55703e), rgb(0x9aa650), rgb(0x67704a), rgb(0x7a76a0), rgb(0x86a055), rgb(0xa8a090)],
+    [rgb(0x647f3e), rgb(0x86924e), rgb(0xc6b080), rgb(0xa2835c), v3(220., 230., 245.), rgb(0x8c867e), rgb(0xecc27c), rgb(0x425e34), rgb(0xcaa648), rgb(0x5a6440), rgb(0x766f9c), rgb(0x739048), rgb(0xaaa08c)],
+    [rgb(0x9a8548), rgb(0xa98d50), rgb(0xad987a), rgb(0x8b6d52), v3(220., 228., 240.), rgb(0x867d76), rgb(0xe2b678), rgb(0x74603a), rgb(0xb08a4a), rgb(0x6c6240), rgb(0x78709a), rgb(0xa08c4c), rgb(0xa09484)],
+    [rgb(0xd2dbe6), rgb(0xe4eaf2), rgb(0xb0bac6), rgb(0xa0a5b4), v3(228., 236., 248.), rgb(0x9298a4), rgb(0xd6cdc0), rgb(0xb4c0c8), rgb(0xd8d8d4), rgb(0xa8b2b8), rgb(0xa6a8cc), rgb(0xd6dee8), rgb(0xb4b8c2)],
 ];
 /// Light as it falls on the ground, ready to be worked into many cells.
 struct Light { mid: V3, up: V3, sun: V3, dir: V3 }
 impl Light {
     fn new(e: &Env) -> Light { Light { mid: (e.sky_amb + e.gnd_amb) * (0.5 * land::BOOST), up: (e.sky_amb - e.gnd_amb) * (0.5 * land::BOOST), sun: e.sun * land::BOOST, dir: e.sun_dir } }
-    /// Colour `c` on a slope. The palest kinds of ground would burn out and lose their hue in full sun, so the new ones are eased.
+    /// Colour `c` on a slope. The palest kinds of ground would burn out and lose their hue in full sun, so the new ones are eased, all but the snow.
     #[inline(always)] fn on(&self, c: V3, (a, b): (f32, f32), new: bool) -> u16 {
         const E: f32 = 2.0 * CELL; let (x, z) = (a * UNIT, b * UNIT); let k = inv_sqrt(x * x + z * z + E * E); let d = ((x * self.dir.x + E * self.dir.y + z * self.dir.z) * k).max(0.0);
         let c = c.mulv(self.mid + self.up * (E * k) + self.sun * d); pack(if new { ease(c) } else { c })
@@ -72,14 +74,22 @@ fn pack24(c: V3) -> u32 { let f = |v: f32| clamp(v, 0., 255.) as u32; f(c.x) << 
 impl World {
     pub fn new(grid: &'static mut Grid) -> Self {
         land::load(grid);
-        World { grid, view: View::new(), row: 0, far: 0, fresh: true, baked: -1.0, season: 0, prev: 0, wave: WAVE_MAX, origin: V3::default(), reach: 60., grown: -1., crowd: 0, list: [0; MOST], sides: [const { Side { who: 0, now: 0, was: 0, level: 0, since: -9., seen: -9. } }; SIDES] }
+        World { grid, view: View::new(), row: 0, far: 0, fresh: true, baked: -1.0, season: 0, prev: 0, wave: WAVE_MAX, origin: V3::default(), bridge: false, reach: 60., grown: -1., crowd: 0, list: [0; MOST], sides: [const { Side { who: 0, now: 0, was: 0, level: 0, since: -9., seen: -9. } }; SIDES] }
     }
     /// Height of the walkable surface, or None over open sky. Works anywhere on the land.
     pub fn ground(&self, x: f32, z: f32) -> Option<f32> {
         let (dx, dz) = (x - ISLET.x, z - ISLET.z);
         if dx * dx + dz * dz < ISLET_R * ISLET_R { return Some(ISLET.y); }
-        self.grid.height(x, z)
+        let h = self.grid.height(x, z); if self.bridge { if let Some(y) = self.deck(x, z) { return Some(h.map_or(y, |h| h.max(y))); } } h
     }
+    /// Height of the lowered drawbridge above a point it covers. It bends up a little in the middle.
+    pub fn deck(&self, x: f32, z: f32) -> Option<f32> {
+        let (dx, dz) = (x - BRIDGE.x, z - BRIDGE.z); if dx * dx + dz * dz > 100. { return None; }
+        let (a, s) = (dx * OUT.x + dz * OUT.z, dx * OUT.z - dz * OUT.x); if a < -0.7 || a > MOAT + 1.1 || abs(s) > WIDE_B { return None; }
+        Some(self.deck_at(a))
+    }
+    /// The same by distance from the inner lip.
+    pub fn deck_at(&self, a: f32) -> f32 { let end = |a: f32| self.grid.height(BRIDGE.x + OUT.x * a, BRIDGE.z + OUT.z * a).unwrap_or(0.9); let k = (a + 0.7) * (1.0 / (MOAT + 1.8)); lerp(end(-0.8), end(MOAT + 1.2), k) + 0.1 + 0.9 * k * (1.0 - k) }
     pub fn floor(&self, x: f32, z: f32) -> f32 { self.ground(x, z).unwrap_or(0.0) }
     /// Which kind of ground is at a point.
     pub fn kind(&self, x: f32, z: f32) -> u32 { self.grid.kind(x, z) as u32 }
@@ -88,9 +98,11 @@ impl World {
     /// Points away from the nearest open sky, or zero when there is solid ground all around within `r`.
     pub fn inward(&self, p: V3, r: f32) -> V3 {
         // Hardly anywhere is near an edge: only the rim, the Sky Well and the holes in between need a closer look.
-        let q = p.x * p.x + p.z * p.z; let (dx, dz) = (p.x - ISLET.x, p.z - ISLET.z); if q < 56. * 56. && dx * dx + dz * dz > (8.5 + r) * (8.5 + r) && r < 6. { return V3::default(); }
-        let mut o = V3::default(); for k in 0..12 { let a = k as f32 * TAU / 12.; let d = v3(cos(a), 0., sin(a)); if self.grid.height(p.x + d.x * r, p.z + d.z * r).is_none() { o = o - d; } }
-        if o.dot(o) > 0.01 { o.norm() } else if self.grid.height(p.x, p.z).is_none() { v3(-p.x, 0., -p.z).norm() } else { V3::default() }
+        let q = p.x * p.x + p.z * p.z; let (dx, dz) = (p.x - ISLET.x, p.z - ISLET.z); let g = p - REGIONS[GLASS].at; let g = g.x * g.x + g.z * g.z; let (a, b) = (GAP_IN - 0.5 - r, GAP_IN + MOAT + 0.6 + r);
+        if q < 56. * 56. && dx * dx + dz * dz > (8.5 + r) * (8.5 + r) && r < 6. && (g < a * a || g > b * b) { return V3::default(); }
+        let none = |x: f32, z: f32| self.grid.height(x, z).is_none() && !(self.bridge && self.deck(x, z).is_some());
+        let mut o = V3::default(); for k in 0..12 { let a = k as f32 * TAU / 12.; let d = v3(cos(a), 0., sin(a)); if none(p.x + d.x * r, p.z + d.z * r) { o = o - d; } }
+        if o.dot(o) > 0.01 { o.norm() } else if none(p.x, p.z) { v3(-p.x, 0., -p.z).norm() } else { V3::default() }
     }
     /// For the simulator: does the window hold the same as flash?
     pub fn window_true(&self, x: f32, z: f32) -> bool { self.grid.height_from(x, z, true) == self.grid.height_from(x, z, false) }
@@ -104,12 +116,12 @@ impl World {
     #[inline(always)] fn cell(&mut self, l: &Light, i: i32, j: i32) {
         let w = land::word(i, j); let k = land::slot(i, j); if w.0 == 0 { self.grid.h[k] = 0; self.grid.lit[k] = 0; return; }
         let c = self.hue(land::spot(i), land::spot(j), 1.3, |g| g[w.kind()]) * w.tone();
-        self.grid.h[k] = if w.high() > 0 { (w.high() << 6) as u16 | w.kind() as u16 } else { 0 }; self.grid.lit[k] = l.on(c, w.lean(), w.kind() > PATH as usize);
+        self.grid.h[k] = if w.high() > 0 { (w.high() << 6) as u16 | w.kind() as u16 } else { 0 }; self.grid.lit[k] = l.on(c, w.lean(), w.kind() > PATH as usize && w.kind() != SNOW as usize);
     }
     /// Lights one cell of the coarse map.
     fn far_cell(&mut self, l: &Light, k: usize) {
         let w = land::rough(k); if w.none() { return; } let (a, b, m) = w.kinds(); let at = |k: usize| land::spot((k * land::WIDE) as i32);
-        let c = self.hue(at(k % F), at(k / F), 2.4, |g| g[a].lerp(g[b], m)) * w.tone(); self.grid.flit[k] = l.on(c, w.lean(), a > PATH as usize);
+        let c = self.hue(at(k % F), at(k / F), 2.4, |g| g[a].lerp(g[b], m)) * w.tone(); self.grid.flit[k] = l.on(c, w.lean(), a > PATH as usize && a != SNOW as usize);
     }
     fn cells(&mut self, l: &Light, i: core::ops::Range<i32>, j: core::ops::Range<i32>) { count::add(count::BAKED, i.len() as u32 * j.len() as u32); for j in j { for i in i.clone() { self.cell(l, i, j); } } }
     /// Moves the window along with the view, and works light into the ground colours, a little at a time: daylight moves slowly.
@@ -169,22 +181,45 @@ impl World {
             let mut j = 0; while j < RIMS {
                 // Two pieces at a time when they are far away.
                 let p = rim(j); let d = g.eye - p; let step = if j & 1 == 0 && d.x * d.x + d.z * d.z > 40. * 40. { 2 } else { 1 }; let (here, k) = (j, (j + step) % RIMS); j += step;
-                if d.x * p.x + d.z * p.z < 0. && d.y > -3. || !g.sees(p + v3(0., -9., 0.), 13.) { continue; } let q = rim(k);
+                if d.x * p.x + d.z * p.z < 0. && d.y > -3. || !g.sees(p + v3(0., -9., 0.), 13.) { continue; } let q = rim(k); if p.y < -50. || q.y < -50. { continue; }
                 let point = |g: &Gfx, q: V3, j: usize, r: usize| { if r == 0 { return g.vert(q + v3(0., 0.02, 0.), v3(q.x, 14.0, q.z).norm(), ROCK[0]); }
                     let (s, y) = UNDER[r - 1]; let n = hash((r * 211 + j) as u32) - 0.5; let s = s + n * (0.02 + 0.03 * r as f32); let p = v3(q.x * s, y + n * (1.0 + 1.4 * r as f32), q.z * s); g.vert(p, v3(p.x, -12.0 + n * 40.0, p.z).norm(), ROCK[r]) };
                 let mut last = (point(g, p, here, 0), point(g, q, k, 0));
                 for r in 1..=UNDER.len() { let next = (point(g, p, here, r), point(g, q, k, r)); g.quad(last.0, next.0, next.1, last.1); last = next; }
             }
         }
-        let far = ISLET - g.eye; if far.x * far.x + far.z * far.z > 60. * 60. || !g.sees(ISLET - v3(0., 5., 0.), 12.) { return; }
+        self.gap(g); let far = ISLET - g.eye; if far.x * far.x + far.z * far.z > 60. * 60. || !g.sees(ISLET - v3(0., 5., 0.), 12.) { return; }
         // The well flares out below, where the land is at its thinnest.
         const WALL: [(f32, f32); 3] = [(0.15, -1.6), (-0.2, -4.6), (2.2, -11.0)];
         for j in 0..WELLS {
-            let k = (j + 1) % WELLS; let (a, b) = (rim(RIMS + j), rim(RIMS + k)); let o = a - ISLET; if (g.eye.x - a.x) * o.x + (g.eye.z - a.z) * o.z > 0.5 { continue; }
+            let k = (j + 1) % WELLS; let (a, b) = (rim(RIMS + j), rim(RIMS + k)); if a.y < -50. || b.y < -50. { continue; } let o = a - ISLET; if (g.eye.x - a.x) * o.x + (g.eye.z - a.z) * o.z > 0.5 { continue; }
             let point = |g: &Gfx, q: V3, j: usize, r: usize| { let (ox, oz) = (q.x - ISLET.x, q.z - ISLET.z); if r == 0 { return g.vert(q + v3(0., 0.02, 0.), v3(-ox, 5., -oz).norm(), ROCK[0]); }
                 let (s, y) = WALL[r - 1]; let n = hash((r * 97 + j) as u32) - 0.5; let s = 1.0 + (s + n * 0.9) * inv_sqrt(ox * ox + oz * oz); let p = v3(ISLET.x + ox * s, y + n * 0.9, ISLET.z + oz * s); g.vert(p, v3(-ox, 1.5 + n * 9.0, -oz).norm(), ROCK[r]) };
             let mut last = (point(g, a, j, 0), point(g, b, k, 0));
             for r in 1..=WALL.len() { let next = (point(g, a, j, r), point(g, b, k, r)); g.quad(last.1, next.1, next.0, last.0); last = next; }
+        }
+    }
+    /// The rock faces of the gap round Glassmere, in ledges, darker and bluer towards the clouds.
+    #[inline(never)] fn gap(&self, g: &mut Gfx) {
+        const ROCK: [V3; 6] = [rgb(0x7d7a52), rgb(0x96806a), rgb(0x84736a), rgb(0x6f6a72), rgb(0x5c5f74), rgb(0x4c5470)];
+        // How far each layer stands out into the gap, how deep it lies, and how much it wavers.
+        const WALL: [(f32, f32, f32); 5] = [(0.06, -0.3, 0.16), (0.42, -1.5, 0.5), (-0.1, -3.4, 0.7), (0.3, -6.2, 1.0), (-1.6, -11.5, 1.4)];
+        let c = REGIONS[GLASS].at; let (ex, ez) = (g.eye.x - c.x, g.eye.z - c.z); let e = ex * ex + ez * ez; if e > 72. * 72. || g.eye.y < -3. { return; }
+        for side in 0..2 { let s = if side == 0 { 1.0f32 } else { -1.0 }; let r0 = GAP_IN + MOAT * side as f32;
+            // From inside one never sees the inner face, and from outside never the outer one that is near.
+            if side == 0 && e < r0 * r0 { continue; }
+            let dusk = 1.0 + 0.7 * (1.0 - g.env.sun.x.min(1.0)); let mut last: Option<(usize, [Sv; 6])> = None; let col = |g: &Gfx, j: usize, p: V3, n: usize, back: f32| { let (ox, oz) = (p.x - c.x, p.z - c.z); let l = inv_sqrt(ox * ox + oz * oz) * s; let (ox, oz) = (ox * l, oz * l); let mut out = [Sv::default(); 6];
+                // The top reaches back under the turf, so that no sky shows between them.
+                let (x, z) = (p.x - ox * back, p.z - oz * back); out[0] = g.vert(v3(x, self.grid.height(x, z).unwrap_or(p.y) - 0.07, z), v3(ox * 0.5, 1.6, oz * 0.5).norm(), self.grass(p) * 0.9);
+                for r in 0..n { let (o, y, w) = WALL[r]; let (h, h2) = (hash((side * 3000 + r * 131 + j) as u32) - 0.5, hash((side * 3000 + r * 171 + j + 900) as u32) - 0.5); let o = o + h * w; let n = v3(ox + h2 * 1.1 * oz, 0.6 + h * 1.3, oz - h2 * 1.1 * ox).norm();
+                    // Faces that never see the sun still catch the open sky and the pale clouds below.
+                    let shade = lerp(1.0 + 0.75 * g.env.sun.x.min(1.0), 1.0, smooth(-0.15, 0.4, n.dot(g.env.sun_dir))); out[r + 1] = g.vert(v3(p.x + ox * o, p.y + y + h2 * w * 0.8, p.z + oz * o), n, ROCK[r + 1] * ((0.92 + 0.6 * h2 + 0.3 * h) * dusk * shade)); }
+                out };
+            let mut j = 0; while j < GAPS { let i = j; let a = rim(RIMS + WELLS + side * GAPS + i); let d = g.eye - a; let step = if i & 1 == 0 && d.x * d.x + d.z * d.z > 27. * 27. && rim(RIMS + WELLS + side * GAPS + i + 1).y > -50. { 2 } else { 1 }; j += step; let k = (i + step) % GAPS; let (a, b) = (rim(RIMS + WELLS + side * GAPS + i), rim(RIMS + WELLS + side * GAPS + k)); if a.y < -50. || b.y < -50. { continue; }
+                let d = g.eye - a; if (d.x * (a.x - c.x) + d.z * (a.z - c.z)) * s < 0. { continue; } let m = (a + b) * 0.5; let far = d.x * d.x + d.z * d.z; if far > 60. * 60. || !g.sees(m - v3(0., 3., 0.), 5.4) { continue; }
+                let (n, back) = if far > 34. * 34. { (3, 2.2) } else if far > 20. * 20. { (4, 1.2) } else { (5, 0.8) }; let p = match last { Some((j, p)) if j == i => p, _ => col(g, i, a, n, back) }; let q = col(g, k, b, n, back);
+                for r in 0..n { if side == 1 { g.quad(p[r], q[r], q[r + 1], p[r + 1]); } else { g.quad(q[r], p[r], p[r + 1], q[r + 1]); } }
+                last = Some((k, q)); }
         }
     }
     /// Is this pool frozen over?

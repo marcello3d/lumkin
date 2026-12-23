@@ -710,11 +710,11 @@ pub fn hole(g: &mut Gfx, m: M) {
     for k in 0..7 { let a = k as f32 * 0.8976; ell(g, &m.at(v3(0.68 * cos(a), 0.06, 0.68 * sin(a))), v3(0.19, 0.12, 0.19), rgb(0x86705a), 5, 3, 0.0); }
 }
 /// The Lumkin on Gale: snuggled into her mane, belly down, chin on her crest. `puff` 0 to 1 is the Cloud Mane.
-pub fn rider(g: &mut Gfx, m: M, p: &Pose, walk: f32, speed: f32, puff: f32) {
+pub fn rider(g: &mut Gfx, m: M, p: &Pose, walk: f32, speed: f32, puff: f32) -> M {
     let bob = 0.07 * abs(sin(walk)) * speed; let small = [0.0, 0.05, 0.03, 0.0][p.stage.min(3) as usize];
     // Lying along the slope from her back up to her neck.
     let at = m.at(v3(0., 1.06 + bob + small, 0.10 + small)).rx(-0.30 + 0.10 * speed + 0.05 * sin(walk + 0.6) * speed);
-    lumkin(g, at.scale(v3(0.9, 0.9, 0.9)), p); nest(g, &m, bob, speed, puff, p.t);
+    let at = at.scale(v3(0.9, 0.9, 0.9)); lumkin(g, at, p); nest(g, &m, bob, speed, puff, p.t); at
 }
 /// Thick locks of mane on her shoulders, tucked round the rider like a blanket. They swell into a cloud when she floats.
 #[inline(never)]

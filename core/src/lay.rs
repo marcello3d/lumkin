@@ -41,13 +41,26 @@ pub fn region_at(x: f32, z: f32) -> Option<usize> {
     for (k, r) in REGIONS.iter().enumerate() { let (dx, dz) = (x - r.at.x, z - r.at.z); let d = (dx * dx + dz * dz) * recip(r.r * r.r); if d < best.0 { best = (d, Some(k)); } }
     best.1
 }
+/// Two ways in lie in the ground itself. Round Glassmere runs a gap down to the clouds: from this far out, and this wide.
+pub const GAP_IN: f32 = 18.2; pub const MOAT: f32 = 8.;
+/// Distances from the middle of Glassmere to the two lips of the gap, in direction `a`. The gap is never narrower than `MOAT`.
+pub fn lips(a: f32) -> (f32, f32) { (GAP_IN - 0.2 + 0.2 * sin(a * 7.0 + 0.4), GAP_IN + MOAT + 0.25 + 0.25 * sin(a * 9.0 + 0.6)) }
+/// Is this point in the gap?
+pub fn chasm(x: f32, z: f32) -> bool { let c = REGIONS[GLASS].at; let (dx, dz) = (x - c.x, z - c.z); let d = dx * dx + dz * dz; d > 17.7 * 17.7 && d < 26.8 * 26.8 && { let (a, b) = lips(atan2(dz, dx)); d > a * a && d < b * b } }
+/// The drawbridge over it: where it meets the inner lip, the way it points from there, and half its width.
+pub const BRIDGE: V3 = v3(29.9, 0., 5.4); pub const OUT: V3 = v3(-0.9898, 0., -0.1423); pub const WIDE_B: f32 = 1.5;
+/// Round Highcrag stands a cliff: the height of its top, and the distances from the middle of its lip and of its foot in direction `a`.
+pub const LEDGE: f32 = 4.35;
+pub fn cliff(a: f32) -> (f32, f32) { let r = 17.55 + 0.3 * sin(a * 5.0 + 1.0) + 0.22 * sin(a * 13.0) + 0.1 * sin(a * 23.0 + 2.0); (r, r + 1.25) }
 /// Round spots where nothing grows by chance, so that built things have room: x, z, radius. Add your own here.
 pub const KEEP: &[(f32, f32, f32)] = &[
+    (22.5, 4.4, 4.0), (30.6, 5.6, 3.6),   // The two ends of the bridge over the gap.
     (8., 48., 3.5),                       // Highcrag: the summit is a level round of radius 1.7.
     (-48., 4., 7.0),                      // Deepwood: a glade for the giant hollow tree.
     (8., -48., 8.0),                      // Amber Dunes: level sand for the ring of ruins.
     (-34., 42., 9.5), (-27., 48., 4.0),   // Thistledown: the village green, and a knoll for the windmill.
     (42., -36., 7.5),                     // Shard Hollow: the floor of the dell.
+    (6.0, -26.6, 4.6), (26.2, -30.4, 3.6), // The rockfall and the crystal gate: nothing in front of them that would hide them.
 ];
 
 // ---- water ----
@@ -78,21 +91,23 @@ pub const GRASS: u32 = 0; pub const HIGH: u32 = 1; pub const SAND: u32 = 2; pub 
 pub const MOSS: u32 = 7; pub const BARLEY: u32 = 8; pub const MUD: u32 = 9; pub const GEMS: u32 = 10; pub const BLOOM: u32 = 11; pub const COBBLE: u32 = 12; pub const KINDS: usize = 13;
 /// From the old isle to every region, and one great ring that joins the regions.
 pub const PATHS: &[&[(f32, f32)]] = &[
-    &[(6.8, 20.6), (9.0, 26.0), (6.5, 30.5), (8.0, 33.4)],
-    &[(21.4, 3.6), (27.0, 6.5), (32.5, 4.5), (36.4, 7.0)],
+    &[(6.8, 20.6), (8.6, 25.4), (7.2, 29.8), (8.0, 33.4)],
+    &[(20.6, 3.4), (22.2, 4.3), (29.9, 5.4), (33.4, 5.2)],
     &[(-21.6, 1.5), (-28.0, 0.0), (-34.0, 3.5), (-40.0, 1.5), (-43.6, 3.0)],
     &[(3.4, -21.4), (5.0, -28.0), (10.0, -35.0), (8.0, -45.0)],
     &[(-12.3, 17.9), (-17.0, 25.0), (-24.0, 31.0), (-29.0, 37.5), (-34.0, 42.0)],
     &[(-14.8, -15.8), (-21.0, -22.0), (-27.5, -25.0), (-29.0, -32.0), (-34.2, -33.2)],
     &[(13.6, -16.9), (18.0, -26.0), (27.0, -31.0), (34.0, -32.5), (42.0, -36.0)],
-    // The great ring.
-    &[(8.0, 33.4), (-6.0, 35.5), (-20.0, 41.0), (-34.0, 42.0)],
+    // The great ring. It goes round the foot of Highcrag, and along the gap.
+    &[(8.2, 26.2), (0.0, 27.2), (-7.4, 31.6), (-13.6, 38.4), (-20.0, 41.0), (-34.0, 42.0)],
     &[(-34.0, 42.0), (-38.0, 32.0), (-43.0, 22.0), (-46.5, 12.0), (-43.6, 3.0)],
     &[(-43.6, 3.0), (-47.0, -8.0), (-45.0, -18.0), (-37.0, -24.5), (-27.5, -25.0)],
     &[(-29.0, -32.0), (-25.0, -40.0), (-14.0, -46.0), (-2.0, -49.0), (8.0, -45.0)],
     &[(8.0, -45.0), (18.0, -48.0), (28.0, -45.0), (36.0, -40.0), (42.0, -36.0)],
-    &[(42.0, -36.0), (44.0, -26.0), (47.0, -17.0), (44.0, -9.5)],
-    &[(44.0, -9.5), (35.5, -2.0), (33.0, 6.0), (35.0, 16.0), (42.0, 23.5), (38.0, 32.0), (25.0, 36.0), (8.0, 33.4)],
+    &[(18.0, -26.0), (26.5, -25.4), (33.2, -20.8), (40.5, -19.3), (47.5, -19.4), (53.5, -22.0)],
+    &[(8.2, 26.2), (17.0, 27.2), (24.0, 29.6), (22.6, 22.0), (19.8, 14.0), (20.6, 7.4), (20.9, 3.6)],
+    // Round the shore of Glassmere.
+    &[(33.4, 5.2), (34.4, 0.6), (37.8, -4.2), (43.0, -7.2), (49.0, -7.8), (55.4, -5.6), (60.6, -1.4), (63.4, 5.0), (63.2, 12.0), (60.2, 18.2), (54.6, 22.4), (47.6, 23.8), (40.4, 21.8), (35.4, 17.2), (32.8, 11.2), (33.4, 5.2)],
 ];
 /// Contact shade under the landmarks in `wide.rs`: x, z, radius, strength.
 pub const SHADE: &[(f32, f32, f32, f32)] = &[(-48., 4., 3.2, 0.55), (-27., 48., 1.9, 0.5), (45.6, -39.6, 2.0, 0.5), (8., -48., 1.8, 0.3)];

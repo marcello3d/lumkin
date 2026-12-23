@@ -67,11 +67,11 @@ fn human(g: &mut Gfx, m: M, t: f32, wave: f32, night: f32, k: Wear, coat: V3, ha
     match k {
         Wear::Fern if near < 3 => { let b = m.at(v3(-0.015, sh - 0.17, 0.165)).rx(-0.3).rz(0.12); for (o, h, c) in [(0.0f32, 0.0f32, rgb(0x8a3c34)), (0.012, 0.012, rgb(0xeee4cc))] { crate::models::cone(g, &crate::models::square(&b.at(v3(0., -0.075 + h, o * 0.4)), 0.072 - o, 0.022 - o * 0.5), 1., 1., 0.17 - 0.012, 4, c, 0.0); } }
         Wear::Moss => { let p = hold[2] + v3(0., 0., 0.05); tube(g, &m, SOFT, 5, 3, near, &[v3(p.x - 0.01, 0.0, p.z + 0.02), v3(p.x - 0.01, 0.02, p.z + 0.02), v3(p.x + 0.008, 0.35, p.z), v3(p.x, 0.72, p.z), v3(p.x + 0.01, 0.80, p.z - 0.01), v3(p.x + 0.01, 0.83, p.z - 0.01)], &[0.005, 0.016, 0.018, 0.02, 0.032, 0.008], 1.0, &|_| rgb(0x7a5838)); }
-        Wear::Keeper => { // The lantern, always lit.
+        Wear::Keeper => { // The lantern. A night below zero says that it is out.
             let p = hold[2] + v3(-0.005, -0.06 + 0.004 * br, 0.055); let o = m.at(p).rz(0.08 * sin(t * 1.6)); let brass = rgb(0x8a6636);
             if near < 2 { stroke(g, &o, &[v3(-0.045, -0.035, 0.), v3(-0.03, 0.035, 0.), v3(0., 0.05, 0.), v3(0.03, 0.035, 0.), v3(0.045, -0.035, 0.)], 0.006, v3(0., 0.2, 1.), brass); }
-            skin(g, &o, SOFT, 6, 3, near, &[[-0.205, 0., 0.01, 0.01], [-0.2, 0., 0.06, 0.06], [-0.175, 0., 0.058, 0.058]], &|_| (brass, brass)); ell(g, &o.at(v3(0., -0.115, 0.)), v3(0.05, 0.068, 0.05), rgb(0xffe09a), 6, 4, 0.75 + 0.25 * night); skin(g, &o, SOFT, 6, 3, near, &[[-0.055, 0., 0.03, 0.03], [-0.05, 0., 0.068, 0.068], [-0.01, 0., 0.01, 0.01]], &|_| (brass, brass));
-            g.glow(o.pt(v3(0., -0.115, 0.)), 0.5, rgb(0xffc060) * (0.22 + 0.5 * night)); }
+            skin(g, &o, SOFT, 6, 3, near, &[[-0.205, 0., 0.01, 0.01], [-0.2, 0., 0.06, 0.06], [-0.175, 0., 0.058, 0.058]], &|_| (brass, brass)); ell(g, &o.at(v3(0., -0.115, 0.)), v3(0.05, 0.068, 0.05), if night < 0. { rgb(0x6a6672) } else { rgb(0xffe09a) }, 6, 4, if night < 0. { 0. } else { 0.75 + 0.25 * night }); skin(g, &o, SOFT, 6, 3, near, &[[-0.055, 0., 0.03, 0.03], [-0.05, 0., 0.068, 0.068], [-0.01, 0., 0.01, 0.01]], &|_| (brass, brass));
+            if night >= 0. { g.glow(o.pt(v3(0., -0.115, 0.)), 0.5, rgb(0xffc060) * (0.22 + 0.5 * night)); } }
         _ => {}
     }
     // The head, a little to one side and never quite still.
