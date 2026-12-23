@@ -24,7 +24,7 @@ static mut CORE1: Stack<6144> = Stack::new();
 
 static mut GRID: lumkin_core::land::Grid = lumkin_core::land::Grid::ZERO;
 #[inline(never)]
-fn new_game(seed: u32, save: Option<&[u8; lumkin_core::SAVE_LEN]>) -> &'static mut Game { unsafe { (*addr_of_mut!(GAME)).write(Game::new(&mut *addr_of_mut!(GRID), seed, save)) } }
+fn new_game(seed: u32, save: Option<&[u8; lumkin_core::SAVE_LEN]>) -> &'static mut Game { unsafe { Game::new_in(&mut *addr_of_mut!(GAME), &mut *addr_of_mut!(GRID), seed, save) } }
 
 fn input(m: u32, ch: u8, shake: bool, tilt: [f32; 2]) -> Input {
     let on = |b| m & b != 0;
@@ -44,9 +44,11 @@ fn main() -> ! {
     dog.set_timeout(MwdtStage::Stage0, Duration::from_secs(8)); // a panic needs 3 s to print and restart, a save or a screenshot step far less
     dog.enable();
     board::paint_stack();
+    let quick = board::fetch::quick();
     let mut usb = Remote::new(p.USB_DEVICE, p.GPIO20, p.GPIO19);
     let _ = writeln!(usb, "lumkin {}, last reset {:?}", env!("CARGO_PKG_VERSION"), reset_reason(Cpu::ProCpu)); // CoreMwdt1 = the watchdog
 
+    let _ = writeln!(usb, "flash: {}", if quick { "four wires" } else { "two wires" });
     let mut snd = Sound::new(p.I2S0, p.DMA_CH1, p.GPIO41, p.GPIO43, p.GPIO42);
     let mut bus = board::bus(p.I2C0, p.GPIO8, p.GPIO9);
     let codec = sound::codec(&mut bus);

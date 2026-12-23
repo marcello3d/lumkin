@@ -90,7 +90,17 @@ pub struct Game {
 
 impl Game {
     pub fn new(grid: &'static mut crate::land::Grid, seed: u32, save: Option<&[u8; SAVE_LEN]>) -> Game {
-        let mut g = Game {
+        let mut slot = core::mem::MaybeUninit::uninit(); Game::new_in(&mut slot, grid, seed, save);
+        // Safety: `new_in` fills every field.
+        unsafe { slot.assume_init() }
+    }
+    /// The same, built where it will stay, one field at a time: the Cardputer has no room to put it together on the stack.
+    pub fn new_in<'a>(slot: &'a mut core::mem::MaybeUninit<Game>, grid: &'static mut crate::land::Grid, seed: u32, save: Option<&[u8; SAVE_LEN]>) -> &'a mut Game {
+        // Never inlined, so that no two fields are on the stack at once.
+        #[inline(never)] unsafe fn put<T>(at: *mut T, make: impl FnOnce() -> T) { unsafe { at.write(make()) } }
+        // Safety: every field is written exactly once; the pattern does not compile if one is missing.
+        macro_rules! fill { ($p:expr, $($f:ident : $v:expr),* $(,)?) => {{ let p: *mut Game = $p; let _ = |g: Game| { let Game { $($f: _),* } = g; }; $( unsafe { put(&raw mut (*p).$f, || $v); } )* unsafe { &mut *p } }}; }
+        let g = fill!(slot.as_mut_ptr(),
             scene: Scene::Title, world: World::new(grid), synth: Synth::new(), rng: Rng(seed | 1), t: 0., scene_t: 0., prev: Input::default(),
             name: *b"LUMKIN  ", name_n: 0, warm: 0.,
             pos: v3(-2.6, 0., 2.6), vel: V3::default(), yaw: 0.6, speed: 0., walk: 0., grounded: true, flap: 0., squash: 0., blink: 0., happy: 0., look: 0., idle: 0., target: None, flaps: 0, wing_air: 1.,
@@ -101,7 +111,7 @@ impl Game {
             flowers: [Flower { p: V3::default(), age: -1., k: 0 }; 40], fi: 0,
             msg: [0; 40], msg_n: 0, msg_t: 0., fade: 1., save_t: 0., dirty: false, safe: v3(-2.6, 0.5, 2.6), resume: false, tris: 0,
             mount: false, steed: v3(2.2, 0., 11.4), steed_yaw: 2.4, steed_to: v3(2.2, 0., 11.4), steed_speed: 0., steed_walk: 0., bells: 0, scarf: 0, bell: [1.; 12], mute: true, loud: LOUD, loud_t: 0., log: log::Log::new(), fps: 30., show_fps: true, clock: || 0, prof: [0; 8],
-        };
+        );
         g.pos.y = g.world.floor(g.pos.x, g.pos.z);
         if let Some(s) = save { g.resume = g.load(s); }
         g
