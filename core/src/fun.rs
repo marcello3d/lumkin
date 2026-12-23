@@ -70,7 +70,7 @@ impl Game {
         if self.fun.run > 0 { return Near::None; }
         let d = |c: V3, r: f32| { let (dx, dz) = (self.pos.x - c.x, self.pos.z - c.z); dx * dx + dz * dz < r * r };
         if self.mount && d(RIDE[0], 2.4) { return Near::Race(1); }
-        if !self.mount && self.stage == 3 && self.grounded && d(TOWER, 1.2) && self.pos.y > self.world.floor(TOWER.x, TOWER.z) + 3.5 { return Near::Race(2); }
+        if !self.mount && self.stage == 3 && self.can(FLY) && self.grounded && d(TOWER, 1.2) && self.pos.y > self.world.floor(TOWER.x, TOWER.z) + 3.5 { return Near::Race(2); }
         Near::None
     }
     pub(super) fn start_race(&mut self, k: u8) {
@@ -120,7 +120,7 @@ impl Game {
     fn mopes(&mut self, dt: f32) {
         let night = self.day > 0.54 && self.day < 0.95; let calm = self.act != Act::Free || self.fun.run > 0 || self.whale_t > 0. || self.evolve > 0.;
         let out = self.fun.mopes.iter().filter(|m| m.on).count();
-        if !calm && !self.mount && self.fun.away < 20. && self.scene_t > 24. && out < if night { 3 } else { 1 } { self.fun.wait -= dt; }
+        if !calm && !self.mount && self.fun.away < 20. && self.scene_t > 24. && out < if night { 3 } else if self.stage == 3 && !self.lit { 2 } else { 1 } { self.fun.wait -= dt; }
         if self.fun.wait <= 0. {
             self.fun.wait = if night { 12. } else { 24. } + self.rng.f() * 10.;
             let a = self.cam_yaw + self.rng.range(-0.7, 0.7); let q = self.pos + v3(sin(a) * 8.5, 0., cos(a) * 8.5);
@@ -196,6 +196,7 @@ impl Game {
     pub(super) fn guide(&self) -> (Option<V3>, &'static str) {
         if self.fun.run > 0 { return (Some(self.gate_at(self.fun.gate as usize)), "Race through the rings!"); }
         if let Some(g) = self.tale_goal() { return g; }
+        if let Some(g) = self.path_goal() { return g; }
         let songs = self.learned.count_ones() as u8;
         if self.quest < 6 && (self.qs > 0 || songs > self.quest) {
             let (from, want, ..) = QUESTS[self.quest as usize]; let who = |k: u8| if k == 3 { KEEPER } else { FOLK[k as usize % 3] };
@@ -215,10 +216,9 @@ impl Game {
         }
         if self.quest < 6 { return (Some(FOLK[QUESTS[self.quest as usize].0 as usize]), FIND_THEM[QUESTS[self.quest as usize].0 as usize]); }
         if self.seeds != 127 { let (mut at, mut best) = (SEEDS[0], 1e9f32); for k in 0..7 { if self.seeds >> k & 1 == 0 { let d = SEEDS[k] - self.pos; let d = d.dot(d); if d < best { best = d; at = SEEDS[k]; } } } return (Some(at), "Find the seven moonseeds"); }
-        if self.stage < 3 { return (None, "Feed, rest and play to grow up"); }
-        if !self.lit { return (Some(TOWER), "Play Lantern Lull at the lamp tower"); }
+                if !self.lit { return (Some(TOWER), "Play Lantern Lull at the lamp tower"); }
         if self.done { return (Some(KEEPER), "Tell the Keeper it is done!"); }
-        if self.fun.best[0] == 0 { return (Some(RIDE[0]), "Ride Gale: win a star!"); }
+        if self.can(GALE) && self.fun.best[0] == 0 { return (Some(RIDE[0]), "Ride Gale: win a star!"); }
         if self.fun.best[1] == 0 { return (Some(TOWER), "Sky rings: start on the tower top"); }
         if !self.hunting || (self.favour as usize) < finds::FAVOURS.len() && !self.fun.asked { return (Some(KEEPER), "Say hello to the Keeper"); }
         if self.curios < 8 { let (x, z) = finds::ring(self.curios as usize); return (Some(v3(x, 0., z)), "Dig for treasure: warm, hot!"); }

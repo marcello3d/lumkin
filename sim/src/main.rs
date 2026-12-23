@@ -75,6 +75,19 @@ fn main() {
         let mut g = Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 7, None));
         script(&mut g, &a[2], &a[3]); return;
     }
+    // cast DIR [NAME]: every character from the front, three quarters, the side and behind, then waving, at play distance and at night.
+    if a.get(1).map(|s| s == "cast").unwrap_or(false) {
+        std::fs::create_dir_all(&a[2]).unwrap(); let only: Option<Vec<usize>> = a.get(3).map(|s| s.split(',').map(|x| x.parse().unwrap()).collect());
+        let mut g = Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 7, None)); g.drop_at(3, 0.25, 0., 3.4); let (mut fb, mut zb) = (vec![0u16; W * H], vec![0u16; W * H]);
+        for (k, (name, _)) in lumkin_core::game::cast::CAST.iter().enumerate() {
+            if only.as_ref().map_or(false, |o| !o.contains(&k)) { continue; } let mut n = 0;
+            for (i, (turn, near, wave, night)) in [(0., 0., 0., false), (0.7, 0., 0., false), (1.571, 0., 0., false), (2.7, 0., 0., false), (-0.5, 0., 1., false), (0.45, if k == 11 { 18. } else { 4.6 }, 0., false), (0.45, 0., 0., true)].iter().enumerate() {
+                let q = g.portrait(&mut fb, &mut zb, k, *turn, *near, 1.3, *wave, *night); if i == 5 { n = q; } png(&format!("{}/{k:02}-{i}.png", a[2]), &fb, 1);
+            }
+            println!("{k:2} {name:<18} {n} triangles at play distance");
+        }
+        return;
+    }
     if a.get(1).map(|s| s == "bench").unwrap_or(false) {
         let mut g = Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 7, None)); let (mut fb, mut zb) = (vec![0u16; W * H], vec![0u16; W * H]);
         let t = std::time::Instant::now(); for _ in 0..600 { g.update(0.033, &Input::default()); g.render(&mut fb, &mut zb); } println!("{:?} per frame on this Mac", t.elapsed() / 600); return;
@@ -112,6 +125,25 @@ fn main() {
     if a.get(1).map(|s| s == "whale").unwrap_or(false) { for s in 1..5 { let mut g = Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), s, None)); println!("whale: (puffs of 12, landed) {:?}", g.try_whale()); } return; }
     // fuzz SEED FRAMES: mash random keys, checking for crashes, bad numbers and save round trips.
     // Plays the stories of the wide land by themselves: `tale` for all, or `tale 3` for one.
+    // Every way in: does it hold without its skill, and open with it? Walks straight at each gate from outside.
+    if a.get(1).map(|s| s == "ways").unwrap_or(false) {
+        use lumkin_core::game::path::{self as p, GATE}; use lumkin_core::world::REGIONS; let dt = 1. / 30.; let mut bad = 0;
+        // What to do at each: 0 only walk, 1 tiptoe, 2 shine first, 3 hum, 4 gallop and leap, 5 boom-nut.
+        let cases: [(usize, u8, u16, u8, u8, bool, &str); 17] = [(5, 1, 0, 0, 0, false, "no skill"), (5, 1, p::SOFT, 0, 0, false, "running"), (5, 1, p::SOFT, 1, 0, true, "tiptoe"), (3, 2, p::SOFT, 0, 0, false, "no skill"), (3, 2, p::SUN, 2, 0, true, "shining"),
+            (2, 2, p::SOFT, 0, 0, false, "on foot"), (2, 2, p::GALE, 4, 0, true, "leaping on Gale"), (1, 2, p::CLIMB | p::COAT, 0, 0, false, "small"), (1, 3, p::CLIMB, 0, 0, false, "no coat"), (1, 3, p::CLIMB | p::COAT, 0, 0, true, "coat and claws"),
+            (4, 3, p::SOFT, 0, 0, false, "no nut"), (4, 3, p::BOOM, 5, 0, true, "boom-nut"), (6, 3, p::FLY, 0, 0, false, "silent"), (6, 3, p::HUM, 3, 0, true, "humming"), (7, 3, p::FLY, 0, 0, false, "silent"), (7, 3, p::HUM, 3, 1, false, "wrong note"), (7, 3, p::HUM, 3, 0, true, "right note")];
+        for (k, stage, can, how, off, want, what) in cases {
+            let mut g = new_game(77); let c = REGIONS[k].at; let (mut ox, mut oz) = (GATE[k].x - c.x, GATE[k].z - c.z); let l = (ox * ox + oz * oz).sqrt(); ox /= l; oz /= l; let start = if how == 4 { 14. } else { 6. };
+            g.setup(stage, 7, 0, 0.3, GATE[k].x + ox * start, GATE[k].z + oz * start); g.setup_path(can, 0, 0); if how == 4 { g.setup_ride(true); }
+            if how == 2 { for _ in 0..45 { g.update(dt, &Input { action: true, ..Default::default() }); } }
+            if how == 5 { let ok = g.fetch_nut(); if !ok { println!("could not pick up a nut"); } g.walk_to(lumkin_core::math::v3(GATE[k].x + ox * 2.2, 0., GATE[k].z + oz * 2.2), 0.6, 20.); let i = g.steer(GATE[k].x, GATE[k].z); g.update(dt, &i); g.update(dt, &i); g.press_e(); for _ in 0..90 { let mut i = g.steer(GATE[k].x + ox * 12., GATE[k].z + oz * 12.); i.jump = false; g.update(dt, &i); } }
+            let mut least = 99f32; let mut inside = false;
+            for f in 0..600 { let (x, z, _) = g.place(); let d = ((x - c.x).powi(2) + (z - c.z).powi(2)).sqrt(); least = least.min(d); if d < REGIONS[k].r - 1. { inside = true; break; }
+                let mut i = g.steer(c.x, c.z); if how == 1 { i.action = true; } if how == 3 { i.notes = 1 << ((g.shard_note() + off) % 5); } if how == 4 { let q = ((x - GATE[k].x).powi(2) + (z - GATE[k].z).powi(2)).sqrt(); i.jump = q < 1.2 + p::MOAT || d < REGIONS[k].r + 1.; } else if how == 0 { i.jump = f % 40 < 14; } g.update(dt, &i); }
+            let ok = inside == want; bad += !ok as u32; println!("{} {:13} {:16} {} nearest {:.1} of {:.0}", if ok { "ok  " } else { "BAD " }, REGIONS[k].name, what, if inside { "got in  " } else { "kept out" }, least, REGIONS[k].r);
+        }
+        println!("{bad} wrong"); return;
+    }
     if a.get(1).map(|s| s == "tale").unwrap_or(false) {
         use lumkin_core::{game::{crag, dunes, fen, glass, shard, thistle, wood}, lay::REGIONS};
         let all: [fn(&mut Game) -> bool; 7] = [crag::try_it, glass::try_it, wood::try_it, dunes::try_it, thistle::try_it, fen::try_it, shard::try_it]; let mut told = 0;
@@ -209,3 +241,5 @@ fn client(mut s: std::net::TcpStream, dir: &std::path::Path) {
         if s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: {ty}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n{extra}\r\n", body.len()).as_bytes()).is_err() || s.write_all(&body).is_err() { return; }
     }
 }
+
+fn new_game(seed: u32) -> Box<Game> { Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), seed, None)) }

@@ -259,7 +259,7 @@ fn cut(g: &mut Gfx, m: &M, r: f32, h: f32, turn: f32, warm: f32) {
     for j in 1..N - 1 { face(at(3, 0), at(3, j), at(3, j + 1), 0); }
 }
 /// Glint: a soft apricot body with two mittens and round eyes on short stalks, under three lumps of cut glass that curl to a tip.
-fn glint(g: &mut Gfx, m: M, t: f32, hello: f32, d: f32, warm: f32, night: f32) {
+pub(super) fn glint(g: &mut Gfx, m: M, t: f32, hello: f32, d: f32, warm: f32, night: f32) {
     let (skin, hem, pale) = (rgb(0xe4ac7c), rgb(0xb0705a), rgb(0xf6dcb8)); let b = 0.012 * sin(t * 2.); let warm = warm * (0.75 + 0.35 * night + 0.15 * sin(t * 3.1));
     let shell = m.at(v3(0., 0.2, -0.2)).rx(-0.18 + 0.03 * sin(t * 1.3));
     if d > 25. { ell(g, &m.at(v3(0., 0.2, 0.1)), v3(0.24, 0.2, 0.5), skin, 5, 3, 0.); ell(g, &shell.at(UP * 0.36), v3(0.4, 0.42, 0.4), rgb(0xc4dcec), 5, 3, 0.2 * warm); return; }

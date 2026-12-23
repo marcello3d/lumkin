@@ -9,7 +9,7 @@ const K: usize = WOOD;
 pub const PLACE: Place = Place { region: K, r: REGIONS[K].r, see: 62., collide, draw, update, hint, act, note, mark, goal, ..NOTHING };
 const TREE: V3 = REGIONS[K].at; const UP: V3 = v3(0., 1., 0.);
 /// Nana Burr, between the doorway of the hollow tree and its next root, by the path.
-const NANA: V3 = v3(-44.9, 0., 5.5);
+pub(super) const NANA: V3 = v3(-44.9, 0., 5.5);
 const TITTER: usize = 0; const GLIM: usize = 1; const TUFT: usize = 2; const RAN: u8 = 64; const AGAIN: u8 = 128;
 /// Two sets of hiding places: Titter's, Glim's, Tuft's, and where Titter runs to. Then the bend in that run, and the trunk that Tuft peeks round.
 const HIDES: [[V3; 4]; 2] = [[v3(-41.3, 0., -3.0), v3(-56.5, 0., 7.0), v3(-50.1, 0., 11.8), v3(-50.1, 0., -2.8)], [v3(-53.9, 0., -7.2), v3(-37.2, 0., 6.8), v3(-42.3, 0., 9.6), v3(-55.4, 0., 0.1)]];
@@ -146,7 +146,7 @@ fn draw(s: &Game, g: &mut Gfx, night: f32) {
     if d < 25. { shadow(g, p + UP * 0.04, 0.52, 0.8); } nana(g, M::trans(p).ry(yaw).scale(v3(1.2, 1.2, 1.2)), t, close, d);
 }
 /// A Nib: a puff of moss on two feet, with big bright eyes.
-fn puff(g: &mut Gfx, m: M, k: usize, t: f32, d: f32) {
+pub(super) fn puff(g: &mut Gfx, m: M, k: usize, t: f32, d: f32) {
     let c = COATS[k]; let b = 0.012 * sin(t * 3. + k as f32 * 2.); let shine = if k == GLIM { 0.3 } else { 0. };
     if d < 9. { for s in [-1.0f32, 1.] { ell(g, &m.at(v3(0.08 * s, 0.03, 0.05)), v3(0.05, 0.035, 0.075), rgb(0x5c4a34), 4, 3, 0.); } }
     fur(g, &m.at(v3(0., 0.2, 0.)), v3(0.2 - b, 0.18 + b, 0.19 - b), c, 7, 4, shine);
@@ -160,7 +160,7 @@ fn puff(g: &mut Gfx, m: M, k: usize, t: f32, d: f32) {
     }
 }
 /// Nana Burr: a round old burl of bark grown over with lichen, who looks at the world through two acorn cups.
-fn nana(g: &mut Gfx, m: M, t: f32, hello: f32, d: f32) {
+pub(super) fn nana(g: &mut Gfx, m: M, t: f32, hello: f32, d: f32) {
     let (bark, dark, moss, pale) = (rgb(0x9c7c5c), rgb(0x5e4836), rgb(0x6c8648), rgb(0x9fae82)); let b = 0.014 * sin(t * 1.8); let m = m.rz(0.03 * sin(t * 0.9));
     if d > 25. { ell(g, &m.at(v3(0., 0.42, 0.)), v3(0.42, 0.42, 0.38), bark, 5, 3, 0.); ell(g, &m.at(v3(0., 0.8, -0.05)), v3(0.32, 0.17, 0.3), moss, 4, 3, 0.); return; }
     for s in [-1.0f32, 1.] { ell(g, &m.at(v3(0.17 * s, 0.05, 0.14)).ry(0.3 * s), v3(0.1, 0.06, 0.17), dark, 5, 3, 0.); }

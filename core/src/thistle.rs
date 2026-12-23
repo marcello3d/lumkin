@@ -5,7 +5,7 @@ const K: usize = THISTLE;
 pub const PLACE: Place = Place { region: K, r: REGIONS[K].r, collide, stand, draw, update, hint, act, mark, goal, ..NOTHING };
 
 /// Crumb, his clay oven, and the table on the green.
-const CRUMB: V3 = v3(-29.8, 0., 46.8); const OVEN: V3 = v3(-30.1, 0., 48.8); const TABLE: V3 = v3(-36.6, 0., 44.8);
+pub(super) const CRUMB: V3 = v3(-29.8, 0., 46.8); const OVEN: V3 = v3(-30.1, 0., 48.8); const TABLE: V3 = v3(-36.6, 0., 44.8);
 /// The round houses, their doors towards the green, and who lives there: Mallow, Tuft and Bodkin. Then what colour the petals of each roof are.
 const HOME: [V3; 3] = [v3(-44., 0., 40.), v3(-36.5, 0., 52.), v3(-34., 0., 32.)]; const FOLKS: [V3; 3] = [v3(-42.13, 0., 39.56), v3(-36.85, 0., 50.11), v3(-33.2, 0., 33.75)];
 const PETAL: [V3; 3] = [rgb(0xe0b04c), rgb(0xb48ac4), rgb(0xd27a72)];
@@ -149,7 +149,7 @@ fn house(g: &mut Gfx, m: &M, c: V3, d: f32, night: f32) {
     if near { ell(g, &m.at(v3(0.24, 0.55, 1.17)), v3(0.05, 0.05, 0.05), bud, 4, 3, 0.2); for x in [-1.0f32, 1.0] { ell(g, &m.at(v3(0.78 * x, 1.0, 0.8)).ry(-0.77 * x), v3(0.2, 0.2, 0.08), rgb(0xffd488), 6, 3, lit); } }
 }
 /// One of the three neighbours: a small pear-shaped body for all, and for each its own colours and its own ears, crest or tail.
-fn folk(g: &mut Gfx, m: &M, k: usize, d: f32, wave: f32, hold: bool, night: f32, t: f32) {
+pub(super) fn folk(g: &mut Gfx, m: &M, k: usize, d: f32, wave: f32, hold: bool, night: f32, t: f32) {
     let (coat, pale, trim) = [(rgb(0x8aa05e), rgb(0xe8e2b8), rgb(0x5f8248)), (rgb(0xa892bc), rgb(0xf0e6ec), rgb(0xf4ecf4)), (rgb(0xbe7850), rgb(0xf2d6a8), rgb(0x7f4a3c))][k]; let lit = 0.06 * night;
     if d > 400. { ell(g, &m.at(v3(0., 0.42, 0.)), v3(0.28, 0.44, 0.26), coat, 5, 3, lit); if d < 1000. { ell(g, &m.at(v3(0., 0.92, 0.)), v3(0.22, 0.14, 0.2), trim, 4, 3, lit); } return; }
     let near = d < 100.; let b = 0.012 * sin(t * 2.2); if near { shadow(g, m.t + v3(0., 0.05, 0.), 0.42, 0.8); }
@@ -176,7 +176,7 @@ fn folk(g: &mut Gfx, m: &M, k: usize, d: f32, wave: f32, hold: bool, night: f32,
     if hold { bun(g, &m.at(v3(0., 0.42, 0.34)), 1., night); }
 }
 /// Crumb: a stout mole in soft taupe with broad pink paws, a long snout white with flour, an apron, and a baker's cap that has risen like dough.
-fn crumb(s: &Game, g: &mut Gfx, p: V3, d: f32, night: f32) {
+pub(super) fn crumb(s: &Game, g: &mut Gfx, p: V3, d: f32, night: f32) {
     let t = s.t; let step = s.tales.step[K]; let to = v3(s.pos.x - p.x, 0., s.pos.z - p.z); let near = smooth(9., 6., to.len()); let out = -2.0; let yaw = out + wrap_angle(atan2(to.x, to.z) - out) * near;
     let glad = if step >= READY { abs(sin(t * 4.)) * 0.09 * near } else { 0. }; let b = 0.018 * sin(t * 2.); let m = M::trans(p + v3(0., glad, 0.)).ry(yaw); let lit = 0.06 * night;
     let (coat, pink, linen, flour) = (rgb(0x8d7a88), rgb(0xe0a294), rgb(0xe9e0cc), rgb(0xfbf5ea));

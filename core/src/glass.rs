@@ -153,7 +153,7 @@ fn draw(s: &Game, g: &mut Gfx, night: f32) {
     }
 }
 /// Ollo: a plump newt, green as a pond, with a flat head, a long finned tail, a hat of woven reeds, and an oar taller than himself.
-fn ollo(s: &Game, g: &mut Gfx, p: V3, d: f32, night: f32) {
+pub(super) fn ollo(s: &Game, g: &mut Gfx, p: V3, d: f32, night: f32) {
     let t = s.t; let to = v3(s.pos.x - p.x, 0., s.pos.z - p.z); let near = smooth(8., 5., to.len()); let out = 1.45; let yaw = out + wrap_angle(atan2(to.x, to.z) - out) * near; let step = s.tales.step[K];
     let glad = if step >= READY { abs(sin(t * 4.)) * 0.08 * near } else { 0. }; let breath = 0.02 * sin(t * 2.1); let m = M::trans(p + v3(0., glad, 0.)).ry(yaw);
     let (back, belly, reed) = (rgb(0x5f9a78), rgb(0xf4cf9a), rgb(0xd8b45e)); let lit = 0.06 * night;

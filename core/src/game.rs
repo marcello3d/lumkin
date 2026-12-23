@@ -27,15 +27,18 @@ const NP: usize = 70;
 #[path = "thistle.rs"] pub mod thistle;
 #[path = "fen.rs"] pub mod fen;
 #[path = "shard.rs"] pub mod shard;
+#[cfg(feature = "count")] #[path = "cast.rs"] pub mod cast;
 use fun::*;
-use tales::Tales;
+#[path = "path.rs"] pub mod path; #[path = "cocoon.rs"] pub mod cocoon; #[path = "ending.rs"] pub mod ending; #[path = "rings.rs"] pub mod rings;
+use path::*;
+use tales::*;
 /// All buttons are "held" state; the game finds the edges itself.
 #[derive(Clone, Copy, Default)]
 pub struct Input { pub x: f32, pub y: f32, pub jump: bool, pub action: bool, pub menu: bool, pub back: bool, pub cam: f32, pub notes: u8, pub ch: u8, pub shake: bool, pub tilt: [f32; 2] }
 
 #[derive(Clone, Copy, PartialEq, Debug)] pub enum Scene { Title, Egg, Name, Play }
-#[derive(Clone, Copy, PartialEq, Debug)] pub(crate) enum Act { Free, Shop, Dig, Eat, Sleep, Dance, Learn(u8), Ride, Duel }
-#[derive(Clone, Copy, PartialEq)] enum Near { None, Bush(u8), Nest, Stone(u8), Whale, Steed, Keep(u8), Keeper, Folk(u8), Chest(u8), Hole(u8), House(u8), Door, Shelf, Race(u8), Spot(u8) }
+#[derive(Clone, Copy, PartialEq, Debug)] pub(crate) enum Act { Free, Shop, Dig, Eat, Sleep, Dance, Learn(u8), Ride, Duel, Cocoon, Lull }
+#[derive(Clone, Copy, PartialEq)] enum Near { None, Bush(u8), Nest, Stone(u8), Whale, Steed, Keep(u8), Keeper, Folk(u8), Chest(u8), Hole(u8), House(u8), Door, Shelf, Race(u8), Spot(u8), Story(u8), Nut, Crank }
 
 pub const SONGS: [[u8; 6]; 5] = [[0, 2, 3, 4, 3, 1], [2, 3, 2, 1, 0, 1], [4, 3, 1, 2, 0, 0], [0, 3, 1, 4, 2, 4], [0, 4, 0, 3, 0, 1]];
 const SONG_NAMES: [&str; 5] = ["Season Round", "Bloom Jig", "Lantern Lull", "Feather Air", "Whale Call"];
@@ -65,7 +68,7 @@ pub struct Game {
     /// Game days, and this week's surprise: 0 waiting, 1 found, 2 finished.
     days: u8, gift: u8, grow: f32, pal: V3, detail: f32, over: f32,
     curios: u8, sparks: u32, favour: u8, done: bool, hunting: bool, warmth: f32, lit: bool, lit_t: f32,
-    pub wide: wide::Wide, pub tales: Tales,
+    pub wide: wide::Wide, pub tales: Tales, pub path: Path,
     fun: Fun, cam_yaw: f32, cam: V3, cam_look: V3, parts: [Part; NP], pi: usize, flowers: [Flower; 40], fi: usize,
     msg: [u8; 40], msg_n: usize, msg_t: f32, fade: f32, save_t: f32, dirty: bool, safe: V3, resume: bool, pub tris: u32,
     mount: bool, steed: V3, steed_yaw: f32, steed_to: V3, steed_speed: f32, steed_walk: f32, bells: u8, scarf: u8, bell: [f32; 12],
@@ -87,7 +90,7 @@ impl Game {
             tummy: 0.7, joy: 0.7, energy: 0.9, glow: 0., stage: 0, learned: 0, seeds: 0, fruit: [1.; BUSHES.len()],
             act: Act::Free, act_t: 0., learn_i: 0, hist: [255; 6], hist_t: 0., note_flash: [0.; 8],
             day: 0.1, feather: 0., whale_t: 0., whale_a: 0., evolve: 0., page: 0, room: 0, cut: false, quest: 0, qs: 0, days: 0, gift: 0, grow: 0., pal: V3::default(), detail: 1., over: -1., curios: 0, sparks: 0, favour: 0, done: false, hunting: false, warmth: 0., lit: false, lit_t: 0.,
-            wide: wide::Wide::new(), tales: Tales::new(), fun: Fun::new(), cam_yaw: 0.6, cam: v3(0., 6., -12.), cam_look: V3::default(), parts: [Part { p: V3::default(), v: V3::default(), c: V3::default(), life: 0., g: 0. }; NP], pi: 0,
+            wide: wide::Wide::new(), tales: Tales::new(), path: Path::new(), fun: Fun::new(), cam_yaw: 0.6, cam: v3(0., 6., -12.), cam_look: V3::default(), parts: [Part { p: V3::default(), v: V3::default(), c: V3::default(), life: 0., g: 0. }; NP], pi: 0,
             flowers: [Flower { p: V3::default(), age: -1., k: 0 }; 40], fi: 0,
             msg: [0; 40], msg_n: 0, msg_t: 0., fade: 1., save_t: 0., dirty: false, safe: v3(-2.6, 0.5, 2.6), resume: false, tris: 0,
             mount: false, steed: v3(2.2, 0., 11.4), steed_yaw: 2.4, steed_to: v3(2.2, 0., 11.4), steed_speed: 0., steed_walk: 0., bells: 0, scarf: 0, bell: [1.; 12], mute: true, log: log::Log::new(), fps: 30., show_fps: true, clock: || 0, prof: [0; 8],
@@ -111,6 +114,7 @@ impl Game {
         b[55] = ((wrap_angle(self.yaw) + PI) * 40.) as u8; b[56] = 1 | self.fun.best[1].min(127) << 1; b[59] = self.fun.best[0]; 
         // Gale's place reaches 25 m from the middle. When she is farther off, she is found beside the pet next time.
         if abs(self.steed.x) > 25. || abs(self.steed.z) > 25. { b[57] = ASTRAY; b[58] = ASTRAY; } else { b[57] = (self.steed.x * 5.) as i8 as u8; b[58] = (self.steed.z * 5.) as i8 as u8; }
+        self.path_save(&mut b);
         let c = Self::sum(&b[..60]); b[60..].copy_from_slice(&c.to_le_bytes()); b
     }
     fn load(&mut self, b: &[u8; SAVE_LEN]) -> bool {
@@ -119,9 +123,10 @@ impl Game {
         let f = |i: usize, lo: f32, hi: f32| { let x = f32::from_bits(u(20 + i * 4)); if x >= lo && x <= hi { x } else { lo.max(0.5f32.min(hi)) } };
         self.tummy = f(0, 0., 1.); self.joy = f(1, 0., 1.); self.energy = f(2, 0., 1.); self.glow = f(3, 0., 1e6); self.day = f(4, 0., 1.);
         self.name.copy_from_slice(&b[4..12]); for c in self.name.iter_mut() { if !(32..=122).contains(c) { *c = b' '; } }
-        self.name_n = (b[16] as usize).clamp(1, 8); self.stage = b[12].clamp(1, 3); self.learned = b[13] & 31; self.seeds = b[14] & 127; self.bells = b[17].min(99); self.scarf = b[18].min(6); self.mute = b[19] != 1;
-        self.sparks = u(40) & 0xf_ffff; self.curios = b[44].min(8); self.favour = b[45].min(FAVOURS.len() as u8); self.done = b[46] & 1 != 0; self.hunting = b[46] & 2 != 0; self.fun.cheered = b[46] >> 2; self.fun.wish_n = b[43] & 127; self.fun.asked = b[43] >> 7 == 1; if self.fun.wish_n >= 99 { self.fun.wish_t = 0.; } self.fun.best = [b[59], b[56] >> 1];
-        self.quest = b[47].min(6); self.qs = b[48].min(3); self.days = b[49] % 21; self.gift = b[50].min(2); self.grow = if self.gift > 0 { 1. } else { 0. };
+        self.name_n = (b[16] as usize).clamp(1, 8); self.stage = (b[12] & 3).max(1); self.learned = b[13] & 31; self.seeds = b[14] & 127; self.bells = b[17].min(99); self.scarf = b[18].min(6); self.mute = b[19] != 1;
+        self.sparks = u(40) & 0xf_ffff; self.curios = (b[44] & 15).min(8); self.favour = (b[45] & 7).min(FAVOURS.len() as u8); self.done = b[46] & 1 != 0; self.hunting = b[46] & 2 != 0; self.fun.cheered = b[46] >> 2; self.fun.wish_n = b[43] & 127; self.fun.asked = b[43] >> 7 == 1; if self.fun.wish_n >= 99 { self.fun.wish_t = 0.; } self.fun.best = [b[59], b[56] >> 1];
+        self.quest = (b[47] & 7).min(6); self.qs = b[48] & 3; self.days = (b[49] & 31) % 21; self.gift = (b[50] & 3).min(2); self.grow = if self.gift > 0 { 1. } else { 0. };
+        self.path_load(b);
         self.lit = b[15] & 4 != 0; self.world.season = b[15] & 3; self.world.prev = self.world.season;
         // Older saves have no place in them, and nobody should wake up in mid-air beyond the edge.
         if b[56] & 1 == 1 {
@@ -151,8 +156,6 @@ impl Game {
     fn burst(&mut self, p: V3, n: usize, c: V3, sp: f32) { for _ in 0..n { let (a, u) = (self.rng.f() * TAU, self.rng.f()); let v = v3(cos(a) * sp, (1.0 + u * 1.5) * sp, sin(a) * sp); self.part(p, v, c, 0.5 + 0.6 * u, 4.0); } }
     fn love(&mut self, joy: f32, glow: f32) {
         self.joy = clamp(self.joy + joy, 0., 1.); self.glow += glow; self.happy = 2.2; self.dirty = true;
-        let want = if self.glow > 60. { 3 } else if self.glow > 22. { 2 } else { 1 };
-        if want > self.stage && self.stage > 0 && self.evolve <= 0. { self.evolve = 4.0; for (i, n) in [0, 2, 3, 4].iter().enumerate() { let f = SCALE[*n]; self.synth.play(Tone::Chime, f, 0., 1.5 + i as f32 * 0.6, 0.2); } }
     }
     fn whale_at(&self) -> M {
         let a = self.whale_a; let (r, y) = whale_path(a); let r = r + self.fun.swing; let y = y - 1.5 + self.fun.lift + 1.1 * sin(a * 2.0) + smooth(6., 0., self.whale_t) * 14.0 + smooth(54., 60., self.whale_t) * 14.0;
@@ -164,6 +167,8 @@ impl Game {
         if self.warmth > 0.8 && self.grounded && !self.mount { return Near::None; }
         if self.fun.run > 0 { return Near::None; }
         if self.qs == 3 && self.quest < 6 && d(self.chest_at(self.quest as usize), 1.6) { return Near::Chest(self.quest); }
+        if self.tower_near() > 0 { return Near::Story(self.tower_near()); }
+        if self.nut_near() { return Near::Nut; } if self.closed(GLASS) && self.by(self.crank_at(), 1.8) { return Near::Crank; }
         for (i, s) in STONES.iter().enumerate() { if d(*s, 2.2) { return Near::Stone(i as u8); } }
         for (i, b) in BUSHES.iter().enumerate() { if d(*b, 1.8) && self.fruit[i] >= 1. { return Near::Bush(i as u8); } }
         if let Near::Race(k) = self.race_near() { return Near::Race(k); }
@@ -226,7 +231,7 @@ impl Game {
         self.camera(dt, &i);
     }
     /// Test hook: jump to a state (used by the simulator and remote checks).
-    pub fn setup(&mut self, stage: u8, learned: u8, seeds: u8, day: f32, x: f32, z: f32) { self.stage = stage; self.learned = learned; self.seeds = seeds; self.day = day; self.glow = [0., 1., 23., 61.][stage as usize & 3]; self.pos = v3(x, self.world.floor(x, z), z); self.vel = V3::default(); self.scene = Scene::Play; self.room = 0; self.scene_t = 20.; self.name = *b"MOMO    "; self.name_n = 4; self.fade = 0.; self.world.refresh(); if self.firm() { self.safe = self.pos; } self.wide.settle(self.pos); }
+    pub fn setup(&mut self, stage: u8, learned: u8, seeds: u8, day: f32, x: f32, z: f32) { self.stage = stage; self.learned = learned; self.seeds = seeds; self.day = day; self.glow = [0., 1., 23., 61.][stage as usize & 3]; self.path = Path::new(); self.path.can = ALL & !ENDED; self.path.open = 0xfe; self.pos = v3(x, self.world.floor(x, z), z); self.vel = V3::default(); self.scene = Scene::Play; self.room = 0; self.scene_t = 20.; self.name = *b"MOMO    "; self.name_n = 4; self.fade = 0.; self.world.refresh(); if self.firm() { self.safe = self.pos; } self.wide.settle(self.pos); }
     /// For pictures: put the camera anywhere.
     pub fn setup_eye(&mut self, eye: V3, look: V3) { self.cam = eye; self.cam_look = look; }
     pub fn window_true(&self, x: f32, z: f32) -> bool { self.world.window_true(x, z) }
@@ -240,10 +245,10 @@ impl Game {
     pub fn place(&self) -> (f32, f32, bool) { (self.pos.x, self.pos.z, self.room == 0 && self.world.ground(self.pos.x, self.pos.z).is_some()) }
     pub fn healthy(&self) -> bool { let ok = |v: V3| v.dot(v) < 1e6; ok(self.pos) && ok(self.vel) && ok(self.cam) && ok(self.cam_look) && abs(self.yaw) < 1e5 && abs(self.cam_yaw) < 1e5 && self.t >= 0. }
     pub fn stats(&self) -> (u8, u8, u8, f32) { (self.stage, self.learned, self.seeds, self.glow) }
-    pub(crate) fn act_code(&self) -> u8 { match self.act { Act::Free => 0, Act::Shop => 1, Act::Dig => 2, Act::Eat => 3, Act::Sleep => 4, Act::Dance => 5, Act::Learn(_) => 6, Act::Ride => 7, Act::Duel => 8 } }
+    pub(crate) fn act_code(&self) -> u8 { match self.act { Act::Free => 0, Act::Shop => 1, Act::Dig => 2, Act::Eat => 3, Act::Sleep => 4, Act::Dance => 5, Act::Learn(_) => 6, Act::Ride => 7, Act::Duel => 8, Act::Cocoon => 9, Act::Lull => 10 } }
     fn go(&mut self, s: Scene) { self.scene = s; self.scene_t = 0.; self.fade = 0.8; }
 
-    fn start_over(&mut self) { self.fun = Fun::new(); self.wide = wide::Wide::new(); self.tales = Tales::new(); self.world.refresh(); self.pos = v3(-2.6, self.world.floor(-2.6, 2.6), 2.6); self.safe = self.pos + v3(0., 0.5, 0.); self.vel = V3::default(); self.mount = false; self.steed = v3(2.2, 0., 11.4); self.steed_to = self.steed;
+    fn start_over(&mut self) { self.fun = Fun::new(); self.wide = wide::Wide::new(); self.tales = Tales::new(); self.path = Path::new(); self.world.refresh(); self.pos = v3(-2.6, self.world.floor(-2.6, 2.6), 2.6); self.safe = self.pos + v3(0., 0.5, 0.); self.vel = V3::default(); self.mount = false; self.steed = v3(2.2, 0., 11.4); self.steed_to = self.steed;
         self.name = *b"LUMKIN  "; self.name_n = 0; self.warm = 0.; self.stage = 0; self.learned = 0; self.seeds = 0; self.bells = 0; self.scarf = 0; self.tummy = 0.7; self.joy = 0.7; self.energy = 0.9; self.glow = 0.;
         self.curios = 0; self.sparks = 0; self.favour = 0; self.done = false; self.hunting = false; self.lit = false; self.room = 0; self.quest = 0; self.qs = 0; self.days = 0; self.gift = 0; self.grow = 0.; self.fruit = [1.; BUSHES.len()]; self.bell = [1.; 12];
         self.world.season = 0; self.world.prev = 0; self.resume = false; self.dirty = false; self.over = -1.; self.day = 0.02; self.go(Scene::Egg);
@@ -267,7 +272,7 @@ impl Game {
             let was = self.evolve; self.evolve -= dt; self.yaw += dt * 9.;
             let a = self.t * 7.; let q = self.pos + v3(cos(a), 0.2 + (4. - self.evolve) * 0.4, sin(a)); let c = self.wing(); self.part(q, v3(0., 0.8, 0.), c, 1.0, 0.);
             if was > 1.5 && self.evolve <= 1.5 { self.stage = (self.stage + 1).min(3); let q = self.pos; self.burst(q + v3(0., 0.8, 0.), 36, rgb(0xfff0b0), 2.4); self.dirty = true;
-                if self.stage == 2 { self.say("Wings! Press Z twice", ""); } else { self.say("Hold Z to fly!", ""); } }
+                if self.stage == 2 { self.say("Little wings! Press Z twice", ""); } else { self.say("Hold Z to fly!", ""); } }
             return;
         }
         self.lit_t = (self.lit_t - dt).max(0.);
@@ -286,8 +291,11 @@ impl Game {
                     Near::Nest => self.sleep(),
                     Near::Stone(s) => { self.set(Act::Learn(s)); self.learn_i = 0; }
                     Near::Keep(k) => self.keep_open(k as usize),
-                    Near::Spot(k) => (PLACES[k as usize].act)(self),
+                    Near::Spot(k) => { let chat = (PLACES[k as usize].hint)(self).map_or(false, |h| h.starts_with("E: talk")); let r = PLACES[k as usize].region; let was = self.done(r); (PLACES[k as usize].act)(self); if r == THISTLE && chat && self.crumb_near() && self.crumb_knits() { return; } if chat && was && self.quiet_after() { self.then(CLUES[r]); } }
                     Near::Whale => { self.set(Act::Ride); self.happy = 4.; self.synth.play(Tone::Whale, 180., 90., 2.2, 0.4); self.love(0.4, 6.); self.say("Steer into the cloud puffs!", ""); }
+                    Near::Story(k) => self.tower_act(k), Near::Nut => self.nut_take(),
+                    Near::Crank => { let c = self.crank_at(); self.face(c); self.open_way(GLASS); }
+                    Near::Steed if !self.can(GALE) => self.meet_gale(),
                     Near::Steed => { self.mount = true; self.pos = self.steed; self.yaw = self.steed_yaw; self.happy = 2.; self.love(0.1, 0.5); self.synth.play(Tone::Blip, 700., -900., 0.35, 0.25); self.synth.play(Tone::Blip, 900., -700., 0.5, 0.15); }
                     Near::Folk(k) => { let c = self.folk_at(k); self.yaw = atan2(c.x - self.pos.x, c.z - self.pos.z); self.log.add(log::TALK + k as usize, 1); self.talk(k); }
                     Near::House(k) => { self.hop_off(); self.enter(k) }
@@ -297,13 +305,13 @@ impl Game {
                     Near::Chest(k) => self.open(k),
                     Near::Hole(k) => { let q = self.pos; self.burst(q, 10, rgb(0x8a6a48), 1.5); let n = HOLES[(k as usize + 1) % 3]; self.pos = v3(n.x, self.world.floor(n.x, n.z) + 0.3, n.z); self.vel = v3(0., 5., 0.); self.grounded = false; self.happy = 1.5; let q = self.pos; self.burst(q, 14, rgb(0x8a6a48), 1.8); self.synth.play(Tone::Blip, 300., 1400., 0.3, 0.25); }
                     Near::Keeper => { self.log.add(log::TALK + 3, 1); let y = atan2(KEEPER.x - self.pos.x, KEEPER.z - self.pos.z); self.yaw = y;
-                        if self.quest < 6 && self.qs == 1 && QUESTS[self.quest as usize].1 == Want::Meet(3) { self.reveal(); } else if !self.hunting { self.hunting = true; self.dirty = true; self.say("A treasure map! Press TAB", ""); for n in [1usize, 2, 4] { self.synth.play(Tone::Chime, SCALE[n], 0., 1., 0.2); } }
+                        if self.keeper_tells() {} else if self.quest < 6 && self.qs == 1 && QUESTS[self.quest as usize].1 == Want::Meet(3) { self.reveal(); } else if !self.hunting { self.hunting = true; self.dirty = true; self.say("The light is gone. I looked everywhere!", ""); self.msg_t = 4.6; self.then("It said good night to the whole land"); self.then("Here, a treasure map! Press TAB"); for n in [1usize, 2, 4] { self.synth.play(Tone::Chime, SCALE[n], 0., 1., 0.2); } }
                         else if self.done { self.done = false; self.fun.asked = false; self.favour += 1; self.bells = (self.bells + 5).min(99); self.love(0.3, 5.); self.say("Thank you! 5 bells for you", ""); let q = self.pos + v3(0., 1., 0.); self.burst(q, 20, rgb(0xffe08a), 1.6); for n in [2usize, 3, 4] { self.synth.play(Tone::Chime, SCALE[n], 0., 1.2, 0.2); } }
                         else if self.bells >= 10 && (self.fun.asked || self.favour as usize >= FAVOURS.len()) { self.bells -= 10; self.scarf = self.scarf % 6 + 1; self.love(0.2, 3.); self.say("A new scarf for you!", ""); let q = self.pos + v3(0., 1., 0.); self.burst(q, 18, SCARF[self.scarf as usize - 1], 1.6); for n in [2usize, 3, 4] { self.synth.play(Tone::Chime, SCALE[n], 0., 1.2, 0.2); } }
                         else { self.fun.asked = true; self.say(FAVOURS.get(self.favour as usize).copied().unwrap_or("Bring me 10 golden bells!"), ""); self.msg_t = 5.; self.synth.play(Tone::Chime, 440., 0., 0.6, 0.2); } }
                     Near::None if self.mount => self.hop_off(),
                     Near::None if self.warmth > 0.8 && self.grounded => self.set(Act::Dig),
-                    Near::None => { self.log.add(log::EMPTY, 1); self.happy = 1.5; self.squash = 0.3; self.synth.play(Tone::Blip, 620., 1800., 0.14, 0.22); let q = self.pos + v3(0., 1.3, 0.); self.burst(q, 3, rgb(0xff9fc4), 0.6); }
+                    Near::None => self.e_on_nothing(),
                 } }
                 if self.act == Act::Free { self.walk_around(dt, i, jump); }
             }
@@ -339,6 +347,8 @@ impl Game {
                 if back || i.x != 0. || i.y != 0. { self.set(Act::Free); }
             }
             Act::Duel => self.duel(dt, back || jump),
+            Act::Cocoon => self.cocooning(dt, act || jump || fresh != 0),
+            Act::Lull => self.lulling(dt, back || jump),
             Act::Ride => {
                 self.puffs(dt, i); let m = self.whale_at(); self.pos = m.pt(v3(0., 1.2, 0.5)); self.vel = V3::default(); self.yaw = atan2(m.z.x, m.z.z); self.speed = 0.; self.happy = 1.; self.joy = (self.joy + dt * 0.02).min(1.);
                 let q = self.pos + v3(self.rng.range(-2., 2.), self.rng.range(-1., 1.), self.rng.range(-2., 2.)); self.part(q, m.z * -2., rgb(0xd8f4ff), 0.9, 0.);
@@ -346,12 +356,13 @@ impl Game {
             }
         }
         if i.shake && !p.shake && self.act == Act::Free { self.happy = 1.5; self.vel.y = 3.; self.grounded = false; self.flap = 1.; self.joy = (self.joy + 0.02).min(1.); self.synth.play(Tone::Blip, 500., 2600., 0.2, 0.25); }
+        self.story(dt, i);
         if self.room > 0 {
             if self.act == Act::Free && i.y < 0. && self.pos.z > 2.3 && abs(self.pos.x) < 0.8 { self.leave(); }
             if self.week() == 1 && self.gift > 0 { let a = self.t * 0.9; let to = self.pos + v3(0.9 * cos(a), 1.1 + 0.1 * sin(self.t * 3.), 0.9 * sin(a)); self.pal = self.pal + (to - self.pal) * (dt * 3.).min(1.); }
             return;
         }
-        self.seasons(); self.steed_life(dt); self.finds(dt); self.weekly(dt, i.jump); self.fun(dt);
+        self.seasons(); self.steed_life(dt); self.finds(dt); self.cocoon_step(dt); self.weekly(dt, i.jump); self.fun(dt);
         for k in 0..12 { let (x, z) = BELLS[k]; self.bell[k] = (self.bell[k] + dt / 80.).min(1.); let (dx, dz) = (self.pos.x - x, self.pos.z - z);
             if self.bell[k] >= 1. && dx * dx + dz * dz < 1.0 && self.pos.y < self.world.floor(x, z) + 1.6 { self.wish(3); self.bell[k] = 0.; self.bells = (self.bells + 1).min(99); self.joy = (self.joy + 0.02).min(1.); self.dirty = true; let q = v3(x, self.world.floor(x, z) + 0.6, z); self.burst(q, 8, rgb(0xffe08a), 1.2); self.synth.play(Tone::Chime, 1568., 0., 0.5, 0.2); self.synth.play(Tone::Chime, 2093., 0., 0.9, 0.16); } }
         for k in 0..7 { if self.seeds >> k & 1 == 0 { let d = self.pos + v3(0., 0.5, 0.) - SEEDS[k]; if d.dot(d) < 0.9 {
@@ -370,6 +381,7 @@ impl Game {
     fn week(&self) -> usize { self.days as usize / 7 % 3 }
     fn talk(&mut self, who: u8) {
         self.synth.play(Tone::Chime, 440. + 60. * who as f32, 0., 0.5, 0.2);
+        if who == 0 && self.fern_teaches() || who == 1 && self.moss_teaches() { return; }
         if self.quest < 6 {
             let (from, want, ask, clue) = QUESTS[self.quest as usize];
             if self.qs == 1 && want == Want::Meet(who) || self.qs == 2 && who == from { self.reveal(); return; }
@@ -438,7 +450,7 @@ impl Game {
         if ok { self.done = true; self.dirty = true; self.say("Favour done! Tell the Keeper", ""); self.synth.play(Tone::Chime, SCALE[3], 0., 0.9, 0.2); }
     }
     fn hop_off(&mut self) { if self.mount { self.mount = false; self.steed = self.pos; self.steed_to = self.pos; self.steed_yaw = self.yaw; self.vel.y = 3.; self.grounded = false; let s = v3(cos(self.yaw), 0., -sin(self.yaw)); self.pos = self.pos + s * 0.9 + v3(0., 0.5, 0.); } }
-    fn dismount(&mut self) { self.set(Act::Free); self.feather = 14.; self.grounded = false; self.vel = v3(-self.pos.x, 0., -self.pos.z).norm() * 5.; self.vel.y = 4.; self.flap = 1.; }
+    fn dismount(&mut self) { self.set(Act::Free); if self.stage == 3 && !self.can(FLY) { self.learn(FLY | GLIDE); self.say("Hold Z! The whale taught you to FLY", ""); self.msg_t = 6.; } self.feather = 14.; self.grounded = false; self.vel = v3(-self.pos.x, 0., -self.pos.z).norm() * 5.; self.vel.y = 4.; self.flap = 1.; }
     fn sleep(&mut self) { if self.room == 3 { self.pos = homes::BED + v3(0., 0.5, -0.1); self.vel = V3::default(); self.yaw = 0.3; } self.set(Act::Sleep); self.synth.play(Tone::Chime, 330., 0., 2., 0.2); }
     fn wing(&self) -> V3 { if self.seeds == 127 { let t = self.t * 0.7; v3(200. + 55. * sin(t), 200. + 55. * sin(t + 2.1), 200. + 55. * sin(t + 4.2)) } else { [rgb(0xff9ec6), rgb(0xffd45c), rgb(0xff9450), rgb(0x86dcff)][self.world.season as usize] } }
 
@@ -455,6 +467,7 @@ impl Game {
         }
         if self.act == Act::Shop { self.buy(n); return; }
         if self.act == Act::Duel { self.duel_note(n); return; }
+        if self.act == Act::Lull { self.lull_note(n); return; }
         if self.act != Act::Free { return; }
         self.mope_hears(n);
         if self.room == 0 { for q in PLACES { if q.near(self.pos, 0.) && (q.note)(self, n) { self.hist = [255; 6]; return; } } }
@@ -464,7 +477,7 @@ impl Game {
     fn lamp_ready(&self) -> bool { !self.lit && self.stage == 3 && self.learned == 31 && self.seeds == 127 }
     /// The end of the story: the lamp burns again.
     fn relight(&mut self) {
-        self.hist = [255; 6]; self.fun.told_t = 0.; self.lit = true; self.lit_t = 14.; self.day = 0.66; self.dirty = true; self.set(Act::Dance); self.fade = 0.7; self.love(1., 10.); self.say("The lamp is alight again!", "");
+        self.hist = [255; 6]; self.fun.told_t = 0.; self.lit = true; self.lit_t = 14.; self.day = 0.66; self.dirty = true; self.set(Act::Dance); self.fade = 0.7; self.love(1., 10.); self.say("The lamp is alight again!", ""); self.lamp_lit();
         for (i, n) in [0usize, 2, 3, 4].iter().enumerate() { self.synth.play(Tone::Chime, SCALE[*n], 0., 2.5 + i as f32 * 0.5, 0.2); }
     }
     fn sing(&mut self, s: usize) {
@@ -477,6 +490,7 @@ impl Game {
             0 => { let n = (self.world.season + 1) & 3; self.world.set_season(n, p); self.set(Act::Dance); }
             1 => { if self.room == 0 { for k in 0..24 { let (a, r) = (k as f32 * 2.4, 0.5 + 0.17 * k as f32); let (x, z) = (p.x + r * cos(a), p.z + r * sin(a)); if let Some(y) = self.world.ground(x, z) { if y > WATER { self.flowers[self.fi] = Flower { p: v3(x, y, z), age: 0., k: (k % 8) as u8 }; self.fi = (self.fi + 1) % 40; } } } } self.fruit = [1.; BUSHES.len()]; self.set(Act::Dance); }
             2 if self.lamp_ready() && self.by_tower() => self.duel_start(),
+            2 if self.may_try() && self.by_tower() => self.try_lamp(),
             2 => self.sleep(),
             3 => { self.feather = 45.; self.vel.y = 6.; self.grounded = false; }
             _ => { if self.whale_t <= 0. { self.whale_t = 60.; self.fun.puffs = 0; self.fun.swing = 0.; self.fun.lift = 0.; self.whale_a = atan2(p.z, p.x) - 1.6; self.synth.play(Tone::Whale, 130., 70., 3.0, 0.45); } }
@@ -540,7 +554,7 @@ impl Game {
             // Far from home she keeps to the meadow where she was left, and to ground that is firm and fairly level.
             let q = if c.x * c.x + c.z * c.z < 324. { v3(r * cos(a), 0., r * sin(a)) } else { v3(c.x + 0.6 * r * cos(a), 0., c.z + 0.6 * r * sin(a)) }; let o = self.world.inward(q, 1.6); if !wet(q.x, q.z, 0.9) && o.dot(o) < 0.1 && abs(self.world.floor(q.x, q.z) - c.y) < 2.5 { self.steed_to = q; } }
         let d = v3(self.steed_to.x - self.steed.x, 0., self.steed_to.z - self.steed.z); let go = d.dot(d) > 0.3; let was = self.steed;
-        if go { let n = d.norm(); self.steed = self.steed + n * (1.5 * dt); let a = atan2(n.x, n.z); self.steed_yaw += wrap_angle(a - self.steed_yaw) * (dt * 4.).min(1.); }
+        if go { let n = d.norm(); self.steed = self.steed + n * (if self.path.shy > 0. { 4.4 } else { 1.5 } * dt); let a = atan2(n.x, n.z); self.steed_yaw += wrap_angle(a - self.steed_yaw) * (dt * 4.).min(1.); }
         let mut q = self.steed; self.world.collide(&mut q); self.steed = q;
         if wet(self.steed.x, self.steed.z, 0.2) && !wet(was.x, was.z, 0.2) || self.world.ground(self.steed.x, self.steed.z).is_none() && self.world.ground(was.x, was.z).is_some() { self.steed = was; self.steed_to = was; }
         let y = self.world.floor(self.steed.x, self.steed.z); self.steed.y += (y - self.steed.y) * (dt * 10.).min(1.);
@@ -563,7 +577,7 @@ impl Game {
         if !moving && self.feather > 0. && !self.grounded && self.world.ground(self.pos.x, self.pos.z).is_none() { let d = self.safe - self.pos; want = v3(d.x, 0., d.z).norm() * 1.4; }
         // A tired or hungry pet walks slower, but it jumps as far as ever: no gap may be too wide for want of a berry.
         let tired = if self.energy < 0.2 || self.tummy < 0.12 { 0.7 } else { 1.0 };
-        let top = if self.mount { 7.4 } else if self.grounded { 4.1 * tired } else { 4.1 } * if self.in_water() { if self.mount { 0.6 } else { 0.66 } } else { 1. };
+        let top = if self.mount { 7.4 } else if self.path.soft { 1.9 } else if self.grounded { 4.1 * tired } else { 4.1 } * if self.in_water() { if self.mount { 0.6 } else { 0.66 } } else { 1. };
         // A steep slope is slow going; the trail up Highcrag is not steep.
         let top = if self.grounded && moving && self.room == 0 && self.pos.x * self.pos.x + self.pos.z * self.pos.z > 441. { top * (1. - 0.72 * smooth(0.6, 1.4, self.world.climb(self.pos, want))) } else { top };
         let k = (dt * if self.grounded { 10. } else { 3.5 }).min(1.);
@@ -578,12 +592,12 @@ impl Game {
         self.look = if self.idle > 4. { 0.35 * sin(self.t * 0.8) } else { 0. };
         if jump {
             if self.grounded { if !self.mount { let k = recip(tired); self.vel.x *= k; self.vel.z *= k; } self.vel.y = if self.mount { 6.8 } else { 5.6 }; self.grounded = false; self.squash = -0.25; self.synth.play(Tone::Blip, 380., 1500., 0.12, 0.2); }
-            else if !self.mount && self.stage >= 2 && self.flaps < 1 + (self.stage == 3) as u8 { self.flaps += 1; self.vel.y = 5.4; self.flap = 1.; self.synth.play(Tone::Blip, 520., 1700., 0.12, 0.2); }
+            else if !self.mount && self.stage >= 2 && self.flaps < 1 + (self.stage == 3) as u8 { self.flaps += 1; self.vel.y = if self.stage == 3 || self.can(GLIDE) { 5.4 } else { 4.4 }; self.flap = 1.; self.synth.play(Tone::Blip, 520., 1700., 0.12, 0.2); }
         }
         if i.jump && !self.grounded && self.mount { self.vel.y = self.vel.y.max(-1.5); }
         if i.jump && !self.grounded && !self.mount {
-            if self.stage == 3 && self.wing_air > 0. && self.vel.y < 1.8 { self.vel.y = (self.vel.y + 30. * dt).min(1.8); self.wing_air -= dt * 0.45; self.flap = 0.8; }
-            else if self.stage >= 2 && self.vel.y < -1.6 { self.vel.y = -1.6; self.flap = self.flap.max(0.35); }
+            if self.stage == 3 && self.can(FLY) && self.wing_air > 0. && self.vel.y < 1.8 { self.vel.y = (self.vel.y + 30. * dt).min(1.8); self.wing_air -= dt * 0.45; self.flap = 0.8; }
+            else if self.stage >= 2 && self.can(GLIDE) && self.vel.y < -1.6 { self.vel.y = -1.6; self.flap = self.flap.max(0.35); }
         }
         if self.speed > 0.5 && self.grounded && !self.in_water() && self.rng.f() < dt * 9. { let c = [rgb(0xbfe8a0), rgb(0xd8e890), rgb(0xf0b060), rgb(0xffffff)][self.world.season as usize]; let q = self.pos + v3(0., 0.08, 0.); self.part(q, v3(0., 0.9, 0.), c, 0.4, 3.); }
         self.physics(dt);
@@ -780,14 +794,15 @@ impl Game {
                 if let Act::Learn(s) = self.act { self.lesson(g, &SONGS[s as usize], self.act_t < 3.4, (self.act_t - 0.4) / 0.5, SONG_COL[s as usize]); return; }
                 if self.act == Act::Duel { self.message(g); let n = self.duel_len(); self.lesson(g, &self.fun.duel[..n], self.act_t < self.duel_turn(), (self.act_t - 1.6) / 0.55, rgb(0xc0a8ff)); return; }
                 if self.room == 0 { self.hud_fun(g); }
-                let hint = match (self.act, near) { (Act::Free, Near::Keep(_)) => "E: open the chest", (Act::Free, Near::Spot(k)) => (PLACES[k as usize].hint)(self).unwrap_or(""), (Act::Ride, _) => "E: hop off", (Act::Free, Near::Whale) => "E: ride the whale!", (Act::Free, Near::Bush(_)) => "E: eat berries", (Act::Free, Near::Folk(2)) => "E: talk or shop", (Act::Free, Near::Folk(0)) => "E: talk to Miss Fern", (Act::Free, Near::Folk(_)) => "E: talk to Mr Moss", (Act::Free, Near::Chest(_)) => "E: open the chest", (Act::Free, Near::Hole(_)) => "E: hop in!", (Act::Free, Near::House(k)) => ["E: go into the school", "E: go into the shop", "E: go home"][k as usize], (Act::Free, Near::Door) => "E: go outside", (Act::Free, Near::Shelf) => "E: look at your treasures", (Act::Free, Near::Race(1)) => "E: start the race!", (Act::Free, Near::Race(_)) => "E: fly the sky rings!", (Act::Free, Near::Nest) => "E: nap", (Act::Free, Near::Steed) => "E: ride Gale", (Act::Free, Near::Keeper) => if self.bells >= 10 && self.hunting && !self.done && (self.fun.asked || self.favour as usize >= FAVOURS.len()) { "E: trade 10 bells" } else { "E: say hello" }, (Act::Free, Near::Stone(_)) => "E: listen", (Act::Free, Near::None) if self.warmth > 0.8 => "E: dig here!", (Act::Free, Near::None) if self.warmth > 0.55 => "hot!", (Act::Free, Near::None) if self.warmth > 0.25 => "warm...", (Act::Free, _) if self.tummy < 0.2 => "hungry! find a berry bush", (Act::Free, _) if self.energy < 0.2 => "sleepy... find the nest", _ => "" };
+                let hint = match (self.act, near) { (Act::Free, Near::Keep(_)) => "E: open the chest", (Act::Free, Near::Spot(k)) => (PLACES[k as usize].hint)(self).unwrap_or(""), (Act::Ride, _) => "E: hop off", (Act::Free, Near::Whale) => "E: ride the whale!", (Act::Free, Near::Bush(_)) => "E: eat berries", (Act::Free, Near::Folk(2)) => "E: talk or shop", (Act::Free, Near::Folk(0)) => "E: talk to Miss Fern", (Act::Free, Near::Folk(_)) => "E: talk to Mr Moss", (Act::Free, Near::Chest(_)) => "E: open the chest", (Act::Free, Near::Hole(_)) => "E: hop in!", (Act::Free, Near::House(k)) => ["E: go into the school", "E: go into the shop", "E: go home"][k as usize], (Act::Free, Near::Door) => "E: go outside", (Act::Free, Near::Shelf) => "E: look at your treasures", (Act::Free, Near::Race(1)) => "E: start the race!", (Act::Free, Near::Race(_)) => "E: fly the sky rings!", (Act::Free, Near::Nest) => "E: nap", (Act::Free, Near::Nut) => "E: pick up a boom-nut", (Act::Free, Near::Crank) => "E: turn the crank", (Act::Free, Near::Story(k)) => ["", "E: spin your cocoon", "E: say good night", "E: hum with the Great Mope"][k as usize & 3], (Act::Free, Near::Steed) => if self.can(GALE) { "E: ride Gale" } else if self.gale_bun() { "E: offer the bun" } else { "E: say hello" }, (Act::Free, Near::Keeper) => if self.bells >= 10 && self.hunting && !self.done && (self.fun.asked || self.favour as usize >= FAVOURS.len()) { "E: trade 10 bells" } else { "E: say hello" }, (Act::Free, Near::Stone(_)) => "E: listen", (Act::Free, Near::None) if self.warmth > 0.8 => "E: dig here!", (Act::Free, Near::None) if self.warmth > 0.55 => "hot!", (Act::Free, Near::None) if self.warmth > 0.25 => "warm...", (Act::Free, _) if self.tummy < 0.2 => "hungry! find a berry bush", (Act::Free, _) if self.energy < 0.2 => "sleepy... find the nest", _ => "" };
+                let hint = if near == Near::None || self.path.lesson > 0 { self.story_hint().unwrap_or(hint) } else { hint };
                 let hint = if self.lit_t > 6. { "" } else if near == Near::None && self.lamp_ready() && self.by_tower() { "" } else if near == Near::None && self.vine_here() { "hold Z: climb the vine!" } else { hint };
-                let (px, pz) = (self.pos.x - RIDE[0].x, self.pos.z - RIDE[0].z); let hint = if !hint.is_empty() || self.act != Act::Free || self.room > 0 || self.fun.run > 0 { hint } else if self.mount && self.speed < 0.1 { "E: hop off" } else if !self.mount && px * px + pz * pz < 5.8 { "Ride Gale here to race!" } else { hint };
+                let (px, pz) = (self.pos.x - RIDE[0].x, self.pos.z - RIDE[0].z); let hint = if !hint.is_empty() || self.act != Act::Free || self.room > 0 || self.fun.run > 0 { hint } else if self.mount && self.speed < 0.1 { "E: hop off" } else if !self.mount && self.can(GALE) && px * px + pz * pz < 5.8 { "Ride Gale here to race!" } else { hint };
                 if self.hist_t < 3. && self.hist[4] != 255 && (self.room > 0 || !self.mope_by()) { self.score(g); }
                 else if !hint.is_empty() { let w = hint.len() as i32 * 6 + 12; g.panel((240 - w) / 2, 110, w, 14); g.text_c(hint, 113, 1, white); }
                 else if self.lamp_ready() && self.by_tower() { g.panel(43, 110, 154, 14); g.text_c("play the Lantern Lull!", 113, 1, gold); }
                 else if self.scene_t < 22. && self.learned == 0 {
-                    let l = ["arrows: walk     Z: jump", "Follow the gold arrow!", "E: use   ASDFG: music", "The old lamp tower went dark.", "Help your Lumkin light it!", "TAB: map and songs"][((self.scene_t * (6. / 22.)) as usize).min(5)];
+                    let l = ["arrows: walk     Z: jump", "Follow the gold arrow!", "E: use   ASDFG: music", "Where did the lamp's light go?", "Help your Lumkin light it!", "TAB: map and songs"][((self.scene_t * (6. / 22.)) as usize).min(5)];
                     let w = l.len() as i32 * 6 + 12; g.panel((240 - w) / 2, 110, w, 14); g.text_c(l, 113, 1, white);
                 }
                 else if let Some(l) = self.told() { let w = l.len() as i32 * 6 + 12; g.panel((240 - w) / 2, 110, w, 14); g.text_c(l, 113, 1, rgb(0xffe9a0)); }

@@ -184,7 +184,7 @@ fn leaf(g: &mut Gfx, p: V3, turn: f32, d: f32) {
         if d < 400. { let (e, f) = (ink(g, a, LEAF, 0.07, c * 1.25), ink(g, b, LEAF, 0.07, c * 1.25)); g.tri::<OPAQUE>(q, e, f, false); g.tri::<OPAQUE>(q, f, r, false); } }
 }
 /// One of the choir. Nib is a small round one with frilled cheeks, Dumple a plump one under a water flower, Loo a tall one with a crest of reed.
-fn singer(g: &mut Gfx, m: &M, k: usize, d: f32, sing: f32, glad: f32, night: f32, t: f32) {
+pub(super) fn singer(g: &mut Gfx, m: &M, k: usize, d: f32, sing: f32, glad: f32, night: f32, t: f32) {
     let (w, h) = [(0.25, 0.25), (0.34, 0.3), (0.21, 0.4)][k]; let coat = HUE[k]; let pale = coat.lerp(rgb(0xfff2d4), 0.68); let lit = 0.07 * night; let b = 0.012 * sin(t * 2.1);
     if d > 625. { ell(g, &m.at(v3(0., h, 0.)), v3(w, h, w), coat, 5, 3, lit); return; } let near = d < 100.;
     let body = m.at(v3(0., h * 0.95, 0.)); ell(g, &body, v3(w + b, h * (1. + 0.06 * sing), w * 0.94 + b), coat, 8, 5, lit);
@@ -206,7 +206,7 @@ fn singer(g: &mut Gfx, m: &M, k: usize, d: f32, sing: f32, glad: f32, night: f32
     }
 }
 /// Bulla: as broad as he is tall, olive and cream, with golden eyes under heavy lids, a moustache of moss, tails of leaves, and a bulrush for a baton.
-fn bulla(s: &Game, g: &mut Gfx, p: V3, d: f32, song: f32, night: f32) {
+pub(super) fn bulla(s: &Game, g: &mut Gfx, p: V3, d: f32, song: f32, night: f32) {
     let t = s.t; let step = s.tales.step[K]; let to = v3(s.pos.x - p.x, 0., s.pos.z - p.z); let near = if song > 0. { 0. } else { smooth(9., 6., to.len()) }; let out = atan2(POOL.x - p.x, POOL.z - p.z); let yaw = out + wrap_angle(atan2(to.x, to.z) - out) * near;
     let b = 0.02 * sin(t * 1.7); let m = M::trans(p + v3(0., if song > 0. { 0.05 * abs(sin(t * 6.28)) } else { 0. }, 0.)).ry(yaw).rz(if song > 0. { 0.07 * sin(t * 6.28) } else { 0. }); let lit = 0.06 * night;
     let (coat, pale, moss, gold) = (rgb(0x84884e), rgb(0xe6d8a8), rgb(0x587a3c), rgb(0xe0a83c));

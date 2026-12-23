@@ -74,7 +74,7 @@ fn hint(g: &Game) -> Option<&'static str> { if g.mount || !g.by(WICK, 1.9) { ret
 fn act(g: &mut Game) {
     g.face(WICK);
     match g.tale(K) {
-        NEW => { g.tale_ask(K, "A gust tore off my streamer's tails!"); g.happy = 0.5; }
+        NEW => { g.tale_ask(K, "A gust tore off my streamer's tails!"); g.happy = 0.5; if !g.can(path::GLIDE) { g.learn(path::GLIDE); g.happy = 0.5; } g.then("Jump off, and hold Z to glide!"); }
         ASKED => g.tell(if g.tales.got[K] == 0 { "Jump off, and hold Z to glide!" } else { "Fine flying! Look further down" }),
         READY => { g.tales.t[K] = -2.4; g.tale_end(K, "It flies! Now jump into my wind!"); let q = on(TOP, &g.world) + v3(0.6, 3.8, 0.3); for c in TAILS { g.burst(q, 10, c, 2.); } }
         _ => { let n = (g.rng.next() >> 9) as usize % 3; g.tell(["Hop in the wind! Where to today?", "My whiskers say: fine flying weather", "Just look at it dance! Thank you"][n]) }
@@ -164,7 +164,7 @@ fn wind(g: &mut Gfx, o: V3, top: f32, t: f32, night: f32) {
     }
 }
 /// Wick: stout, low in the leg, cheeks reddened by the wind, in a waistcoat of a dozen different patches.
-fn wick(g: &mut Gfx, m: M, t: f32, hello: f32, d: f32) {
+pub(super) fn wick(g: &mut Gfx, m: M, t: f32, hello: f32, d: f32) {
     let (coat, pale, dark) = (rgb(0x9c7852), rgb(0xe4d0ac), rgb(0x5a4434)); let breath = 0.012 * sin(t * 2.1); let m = m.rz(0.025 * sin(t * 1.1));
     let cols = [rgb(0x9a4e3e), rgb(0x56707e), rgb(0xb8955a), rgb(0x6a7850), rgb(0x7c5868)];
     if d > 25. { ell(g, &m.at(v3(0., 0.36, 0.)), v3(0.36, 0.38, 0.33), cols[0], 5, 3, 0.); ell(g, &m.at(v3(0., 0.82, 0.05)), v3(0.25, 0.21, 0.24), coat, 5, 3, 0.); return; }

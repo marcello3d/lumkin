@@ -1,6 +1,8 @@
 //! Primitive builders and the two animated characters: the Lumkin and the sky whale.
 use crate::gfx::*;
 use crate::math::*;
+pub use crate::people::{keeper, person};
+pub use crate::spirits::{mope, pal, whale};
 
 /// Ellipsoid. `glow` mixes from lit (0) to fully self-lit (1).
 pub fn ell(g: &mut Gfx, m: &M, r: V3, c: V3, seg: usize, rings: usize, glow: f32) { ball(OPAQUE, g, m, r, c, seg, rings, glow, 0.0, 0) }
@@ -112,11 +114,11 @@ pub fn stage_scale(stage: u8) -> f32 { match stage { 0 | 1 => 0.62, 2 => 0.8, _ 
 
 /// One cross-section of a lofted shape: centre, half-width and half-height vectors, colour on the back and on the belly.
 #[derive(Clone, Copy)]
-struct Ring { c: V3, x: V3, y: V3, top: V3, low: V3 }
+pub struct Ring { pub c: V3, pub x: V3, pub y: V3, pub top: V3, pub low: V3 }
 /// Smooth furry skin over the cross-sections listed in `at`, asked for in order. Corners are shared, and normals follow bends and tapers.
 /// `ends`: 1 closes the first ring to a point, 2 the last; an open end must be hidden inside another part.
 #[inline(never)]
-fn loft(g: &mut Gfx, mode: u8, at: &[u8], seg: usize, ends: u8, ring: &mut dyn FnMut(usize) -> Ring) {
+pub fn loft(g: &mut Gfx, mode: u8, at: &[u8], seg: usize, ends: u8, ring: &mut dyn FnMut(usize) -> Ring) {
     let n = at.len();
     let circ = &CIRCLE[seg]; let us = (1024.0 * recip(seg as f32)) as i16;
     let mut rows = [[Sv::default(); 13]; 2]; let mut cur = ring(at[0] as usize); let mut prev = cur; let mut was_tip = false;
@@ -149,7 +151,7 @@ fn loft(g: &mut Gfx, mode: u8, at: &[u8], seg: usize, ends: u8, ring: &mut dyn F
     }
 }
 const COAT: V3 = rgb(0x8b839e); const DUSK: V3 = rgb(0x5b546c); const PALE: V3 = rgb(0xe8decd); const INK: V3 = rgb(0x1c1722); const IRIS: V3 = rgb(0x2a1d1a);
-const HAIR: u8 = TEXTURED + crate::tex::FUR;
+const HAIR: u8 = TEXTURED + crate::tex::FUR; pub const FURRY: u8 = HAIR;
 /// How the build changes with age: body height, length and girth, head, neck, ear and tail size.
 struct Build { high: f32, long: f32, girth: f32, head: f32, neck: f32, ear: f32, tail: f32 }
 static BUILD: [Build; 3] = [
@@ -368,22 +370,6 @@ pub fn egg(g: &mut Gfx, p: V3, warm: f32, t: f32) {
     ell(g, &m.at(v3(0., 0.52, 0.)), v3(0.42, 0.55, 0.42), rgb(0xe9ddff).lerp(rgb(0xffe6b0), warm), 11, 8, 0.1 + 0.4 * warm);
     for i in 0..7 { let a = i as f32 * 0.9; let y = 0.28 + 0.09 * i as f32; let r = 0.42 * sqrt(1.0 - ((y - 0.52) / 0.55) * ((y - 0.52) / 0.55)); ell(g, &m.at(v3(r * cos(a), y, r * sin(a))), v3(0.07, 0.07, 0.07), rgb(0x8f7bd8), 5, 3, 0.2); }
     g.glow(p + v3(0., 0.5, 0.), 1.5, rgb(0xffc070) * (0.55 * warm));
-}
-/// The sky whale. Faces +z; roughly eight units long.
-pub fn whale(g: &mut Gfx, m: M, t: f32) {
-    let top = rgb(0x4c6680); let belly = rgb(0xc4cdd4); let fin = rgb(0x42596f);
-    ell(g, &m, v3(1.5, 1.25, 3.0), top, 12, 8, 0.05);
-    ell(g, &m.at(v3(0., -0.3, 0.35)), v3(1.32, 1.05, 2.7), belly, 11, 7, 0.08);
-    let w = sin(t * 1.6) * 0.28;
-    let a = m.at(v3(0., 0.1, -2.4)).rx(-w * 0.5);
-    ell(g, &a.at(v3(0., 0., -0.9)), v3(0.75, 0.6, 1.5), top, 9, 5, 0.05);
-    let b = a.at(v3(0., 0., -2.1)).rx(-w);
-    for s in [-1.0f32, 1.0] {
-        ell(g, &b.at(v3(0.65 * s, 0., -0.35)).ry(0.5 * s), v3(0.85, 0.12, 0.42), fin, 7, 4, 0.05);
-        ell(g, &m.at(v3(1.35 * s, -0.45, 0.8)).rz(s * (-0.35 + w)).at(v3(0.9 * s, 0., -0.3)).ry(0.4 * s), v3(1.2, 0.14, 0.5), fin, 7, 4, 0.05);
-        ell(g, &m.at(v3(1.18 * s, 0.05, 1.9)), v3(0.12, 0.15, 0.15), rgb(0x1a1c38), 6, 4, 0.5);
-    }
-    for i in 0..9 { let f = i as f32; let q = m.pt(v3(0.5 * sin(f * 2.4), 1.16 - 0.05 * f, 1.4 - f * 0.45)); g.glow(q, 0.35, rgb(0xaee6ff) * (0.4 + 0.3 * sin(t * 2. + f))); }
 }
 /// A smooth tube built ring by ring. Each ring is lit once its neighbours are known, so bends shade correctly.
 /// `rooted` tubes start inside something else: their first ring borrows the light of the second, in its own colour.
@@ -622,45 +608,12 @@ pub fn steed(g: &mut Gfx, m: M, walk: f32, speed: f32, air: bool, ridden: bool, 
     for i in 0..4 { c.leg(g, &mut l, i); }
     c.mane(g, &h, &crest); c.tail(g, &mut l, pitch);
 }
-/// The Keeper: a kid in a yellow raincoat who minds the lamp tower.
-pub fn keeper(g: &mut Gfx, m: M, t: f32, wave: f32, night: f32) {
-    let coat = rgb(0xc9a03c); let boot = rgb(0x39425a); let skin = rgb(0xc98d62); let hair = rgb(0x4a2c22);
-    for s in [-1.0f32, 1.0] { ell(g, &m.at(v3(0.13 * s, 0.1, 0.03)), v3(0.11, 0.12, 0.16), boot, 6, 4, 0.0); }
-    let b = m.at(v3(0., 0.2 + 0.012 * sin(t * 2.), 0.));
-    cone(g, &b, 0.34, 0.17, 0.62, 8, coat, 0.0);
-    for s in [-1.0f32, 1.0] {
-        let up = if s > 0. { wave * (2.3 + 0.35 * sin(t * 9.)) } else { 0. };
-        let a = b.at(v3(0.2 * s, 0.52, 0.)).rz(s * (0.5 + up));
-        ell(g, &a.at(v3(0., -0.2, 0.)), v3(0.08, 0.22, 0.09), coat, 6, 4, 0.0);
-        ell(g, &a.at(v3(0., -0.42, 0.)), v3(0.07, 0.07, 0.07), skin, 5, 3, 0.0);
-    }
-    let h = b.at(v3(0., 0.84, 0.));
-    ell(g, &h.at(v3(0., 0.03, -0.06)), v3(0.31, 0.31, 0.28), coat, 9, 6, 0.0);
-    ell(g, &h.at(v3(0., -0.01, 0.07)), v3(0.25, 0.25, 0.22), skin, 9, 6, 0.0);
-    for x in [-0.12f32, 0., 0.12] { ell(g, &h.at(v3(x, 0.17, 0.2)), v3(0.09, 0.07, 0.07), hair, 5, 3, 0.0); }
-    for s in [-1.0f32, 1.0] { ell(g, &h.at(v3(0.095 * s, 0., 0.27)), v3(0.032, 0.05, 0.025), rgb(0x231a3a), 5, 4, 0.5); }
-    let p = b.at(v3(0., 0.42, -0.32));
-    ell(g, &p, v3(0.15, 0.19, 0.12), rgb(0xffdf8a), 6, 4, 0.4 + 0.6 * night);
-    g.glow(p.t, 0.6, rgb(0xffc060) * (0.2 + 0.5 * night));
-}
 pub fn bell(g: &mut Gfx, p: V3, t: f32) {
     let m = M::trans(p).rz(0.25 * sin(t * 4.)).ry(t);
     cone(g, &m.at(v3(0., -0.12, 0.)), 0.16, 0.07, 0.22, 6, rgb(0xffcb45), 0.35);
     ell(g, &m.at(v3(0., -0.14, 0.)), v3(0.05, 0.05, 0.05), rgb(0xb5772a), 4, 3, 0.2);
 }
 
-/// Someone who lives on the island. `hat`: 0 a bun, 1 a wide straw hat, 2 a flat cap.
-pub fn person(g: &mut Gfx, m: M, t: f32, wave: f32, coat: V3, hair: V3, skin: V3, hat: u8) {
-    if !g.sees(m.t + v3(0., 0.7, 0.), 1.1) { return; }
-    let b = m.at(v3(0., 0.05 + 0.012 * sin(t * 2.), 0.)); cone(g, &b, 0.32, 0.15, 0.86, 7, coat, 0.0);
-    for s in [-1.0f32, 1.0] {
-        let up = if s > 0. { wave * (2.3 + 0.35 * sin(t * 8.)) } else { 0. }; let a = b.at(v3(0.18 * s, 0.76, 0.)).rz(s * (0.45 + up));
-        ell(g, &a.at(v3(0., -0.2, 0.)), v3(0.07, 0.22, 0.08), coat * 0.9, 5, 3, 0.0); ell(g, &a.at(v3(0., -0.42, 0.)), v3(0.06, 0.06, 0.06), skin, 5, 3, 0.0);
-    }
-    let h = b.at(v3(0., 1.06, 0.)); ell(g, &h, v3(0.23, 0.25, 0.22), skin, 8, 5, 0.0); ell(g, &h.at(v3(0., 0.08, -0.06)), v3(0.26, 0.24, 0.23), hair, 8, 5, 0.0);
-    for s in [-1.0f32, 1.0] { ell(g, &h.at(v3(0.085 * s, 0., 0.2)), v3(0.03, 0.045, 0.025), rgb(0x231a3a), 5, 3, 0.4); }
-    match hat { 0 => ell(g, &h.at(v3(0., 0.32, -0.08)), v3(0.12, 0.11, 0.12), hair, 6, 4, 0.0), 1 => { cone(g, &h.at(v3(0., 0.16, 0.)), 0.44, 0.2, 0.08, 9, rgb(0xd8b868), 0.0); cone(g, &h.at(v3(0., 0.22, 0.)), 0.21, 0.16, 0.16, 7, rgb(0xc8a452), 0.0); } _ => ell(g, &h.at(v3(0., 0.2, 0.05)), v3(0.27, 0.08, 0.3), coat * 0.7, 7, 4, 0.0) }
-}
 pub fn square(m: &M, x: f32, z: f32) -> M { m.scale(v3(x * 1.414, 1., z * 1.414)).ry(PI * 0.25) }
 pub fn chest(g: &mut Gfx, m: M, open: bool, gem: V3, t: f32) {
     if !g.sees(m.t + v3(0., 0.4, 0.), 0.9) { return; }
@@ -677,29 +630,8 @@ pub fn vine(g: &mut Gfx, m: M, h: f32, t: f32) {
         ell(g, &q.at(v3(0., 0.5, 0.)), v3(0.17, 0.66, 0.17), green, 6, 4, 0.0); ell(g, &q.at(v3(0.36, 0.55, 0.)).rz(0.4 + 0.08 * sin(t * 2. + y)), v3(0.32, 0.05, 0.18), green * 1.3, 6, 3, 0.0); k += 1; }
     ell(g, &m.at(v3(0., h + 0.2, 0.)), v3(0.3, 0.24, 0.3), rgb(0xf0a8c8), 7, 4, 0.3);
 }
-/// The round little friend from the mystery egg.
-pub fn pal(g: &mut Gfx, m: M, t: f32) {
-    let c = rgb(0x8fd8c8); ell(g, &m, v3(0.2, 0.18, 0.2), c, 7, 5, 0.15);
-    for s in [-1.0f32, 1.0] { ell(g, &m.at(v3(0.2 * s, 0.08, -0.04)).rz(s * (0.5 + 0.6 * sin(t * 16.))), v3(0.16, 0.03, 0.09), rgb(0xf4fff8), 5, 3, 0.3); ell(g, &m.at(v3(0.07 * s, 0.03, 0.18)), v3(0.025, 0.04, 0.02), rgb(0x231a3a), 4, 3, 0.4); }
-    g.glow(m.t, 0.5, c * 0.3);
-}
 pub fn hole(g: &mut Gfx, m: M) {
     if !g.sees(m.t, 1.) { return; }
     ell(g, &m.at(v3(0., 0.07, 0.)), v3(0.62, 0.05, 0.62), rgb(0x120c0a), 9, 3, 0.9);
     for k in 0..7 { let a = k as f32 * 0.8976; ell(g, &m.at(v3(0.68 * cos(a), 0.06, 0.68 * sin(a))), v3(0.19, 0.12, 0.19), rgb(0x86705a), 5, 3, 0.0); }
-}
-
-/// A mope: a sulky puff of fog with a drooping curl on top. `glad` brightens it from 0 to 1.
-pub fn mope(g: &mut Gfx, m: M, s: f32, col: V3, glad: f32, lit: f32, t: f32) {
-    let k = clamp(glad, 0., 1.); let body = rgb(0x5c5674).lerp(col, 0.38).lerp(rgb(0xffe6a8), k * 0.85); let puff = 1. + 0.05 * sin(t * 3.); let m = m.scale(v3(s * puff, s * (2. - puff), s * puff));
-    ell(g, &m, v3(0.92, 0.8, 0.82), body, 10, 7, 0.12 + lit + 0.4 * k);
-    for i in 0..5 { let a = i as f32 * 1.2566 + 0.4; let b = 0.08 * sin(t * 2.6 + i as f32 * 1.9); ell(g, &m.at(v3(0.62 * cos(a), -0.5 + b, 0.55 * sin(a))), v3(0.42, 0.34, 0.4), body * 0.86, 7, 5, 0.1 + lit + 0.4 * k); }
-    // The curl hangs over its brow, and springs up when it cheers up.
-    let lift = 0.25 + 0.5 * k; for i in 0..3 { let u = i as f32; ell(g, &m.at(v3(0.1 * sin(t * 2. + u), 0.78 + (0.2 + 0.1 * lift) * u - 0.12 * u * u * (1. - k), 0.16 + 0.24 * u)), v3(0.2, 0.17, 0.2) * (1. - 0.2 * u), body.lerp(col, 0.5), 6, 4, 0.25 + lit); }
-    for x in [-0.33f32, 0.33] {
-        ell(g, &m.at(v3(x, 0.14, 0.72)), v3(0.17, 0.21, 0.12), rgb(0xfff6e0), 7, 5, 0.7); ell(g, &m.at(v3(x * 0.92, 0.1 + 0.06 * k, 0.83)), v3(0.08, 0.12, 0.05), rgb(0x241a38), 6, 4, 0.);
-        // Heavy eyelids, sloping down at the outside.
-        if k < 0.5 { ell(g, &m.at(v3(x, 0.32, 0.76)).rz(-x * 1.5), v3(0.23, 0.09, 0.13), body * 0.7, 6, 4, lit); }
-    }
-    ell(g, &m.at(v3(0., -0.22 - 0.02 * k, 0.79)), v3(0.1 + 0.1 * k, 0.045 + 0.05 * k, 0.05), rgb(0x3a2440), 6, 4, 0.);
 }

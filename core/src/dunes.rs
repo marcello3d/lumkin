@@ -168,7 +168,7 @@ fn draw(s: &Game, g: &mut Gfx, night: f32) {
     oona(g, M::trans(p).ry(a.y).scale(v3(1.25, 1.25, 1.25)), t, d, turn, lift, hand(s), s.tale(K) >= READY, night);
 }
 /// Oona Slow: a shell like a worn sundial, a long patient neck in a blue-green shawl, heavy eyelids, and a tuft of dune grass that grew on her while she waited.
-fn oona(g: &mut Gfx, m: M, t: f32, d: f32, turn: f32, lift: f32, hand: f32, awake: bool, night: f32) {
+pub(super) fn oona(g: &mut Gfx, m: M, t: f32, d: f32, turn: f32, lift: f32, hand: f32, awake: bool, night: f32) {
     let (skin, dark, stone, pale, shawl) = (rgb(0x8aa68c), rgb(0x5f7a68), rgb(0xa87e54), rgb(0xba9a6a), rgb(0x3f8a96)); let b = 0.012 * sin(t * 1.4);
     if d > 25. { cone(g, &m.at(UP * 0.1), 0.45, 0.6, 0.4, 5, stone, 0.); ell(g, &m.at(v3(0., 0.75, 0.75)), v3(0.18, 0.17, 0.2), skin, 4, 3, 0.); return; }
     for (x, z) in [(-0.4f32, 0.32f32), (0.4, 0.32), (-0.4, -0.32), (0.4, -0.32)] { ell(g, &m.at(v3(x, 0.08, z)), v3(0.14, 0.11, 0.17), dark, 5, 3, 0.); }
