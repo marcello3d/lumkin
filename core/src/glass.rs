@@ -152,32 +152,48 @@ fn draw(s: &Game, g: &mut Gfx, night: f32) {
         for i in 0..8 { let a = 3.55 + i as f32 * (TAU - 1.2) / 7.; let p = v3(ISLE.x + 5.3 * cos(a), 0., ISLE.z + 5.3 * sin(a)); lamp(g, on(p, i), i, 0.35 + 0.65 * night, night, t, true); }
     }
 }
-/// Ollo: a plump newt, green as a pond, with a flat head, a long finned tail, a hat of woven reeds, and an oar taller than himself.
+/// Ollo's body from the neck to the tip of his tail, and his head from the nape to the snout.
+static NEWT: [[f32; 5]; 11] = [[0., 0.82, 0.05, 0.10, 0.10], [0., 0.71, 0.03, 0.135, 0.12], [0., 0.56, 0.04, 0.166, 0.152], [0., 0.40, 0.045, 0.186, 0.175], [0., 0.26, 0.0, 0.176, 0.18], [0., 0.155, -0.14, 0.13, 0.15], [-0.01, 0.105, -0.32, 0.08, 0.105], [-0.05, 0.10, -0.47, 0.052, 0.10], [-0.15, 0.145, -0.59, 0.036, 0.10], [-0.26, 0.25, -0.65, 0.024, 0.085], [-0.34, 0.39, -0.66, 0.004, 0.01]];
+static NEWT_HEAD: [[f32; 5]; 8] = [[0., 0.0, -0.2, 0.03, 0.03], [0., 0.0, -0.165, 0.12, 0.085], [0., 0.01, -0.07, 0.20, 0.125], [0., 0.01, 0.04, 0.24, 0.14], [0., 0.0, 0.14, 0.23, 0.122], [0., -0.015, 0.23, 0.175, 0.09], [0., -0.025, 0.29, 0.10, 0.055], [0., -0.03, 0.31, 0.02, 0.015]];
+/// Ollo: a slim old lake newt, green as a pond, who stands up straight on bent legs, his crest running down into a coral-tipped tail; with a hat of woven
+/// reeds, and an oar taller than himself.
 pub(super) fn ollo(s: &Game, g: &mut Gfx, p: V3, d: f32, night: f32) {
-    let t = s.t; let to = v3(s.pos.x - p.x, 0., s.pos.z - p.z); let near = smooth(8., 5., to.len()); let out = 1.45; let yaw = out + wrap_angle(atan2(to.x, to.z) - out) * near; let step = s.tales.step[K];
+    use super::thistle::{dab, frill, grin, gaze, limb, on, spine, toes}; use crate::sculpt;
+    let t = s.t; let to = v3(s.pos.x - p.x, 0., s.pos.z - p.z); let near = smooth(8., 5., to.len()); let yaw = 1.45 + wrap_angle(atan2(to.x, to.z) - 1.45) * near; let step = s.tales.step[K];
     let glad = if step >= READY { abs(sin(t * 4.)) * 0.08 * near } else { 0. }; let breath = 0.02 * sin(t * 2.1); let m = M::trans(p + v3(0., glad, 0.)).ry(yaw);
-    let (back, belly, reed) = (rgb(0x5f9a78), rgb(0xf4cf9a), rgb(0xd8b45e)); let lit = 0.06 * night;
+    let (back, belly, reed, coral) = (rgb(0x597a58), rgb(0xd6a670), rgb(0xb89a5c), rgb(0xc4705a)); let lit = 0.06 * night;
     if d > 625. {
-        ell(g, &m.at(v3(0., 0.34, 0.)), v3(0.34, 0.36, 0.34), back, 5, 3, lit); ell(g, &m.at(v3(0., 0.76, 0.08)), v3(0.4, 0.19, 0.3), back * 1.1, 5, 3, lit); cone(g, &m.at(v3(0., 0.88, 0.)), 0.4, 0.05, 0.26, 5, reed, lit); return;
+        ell(g, &m.at(v3(0., 0.34, 0.)), v3(0.24, 0.36, 0.24), back, 5, 3, lit); ell(g, &m.at(v3(0., 0.84, 0.08)), v3(0.25, 0.15, 0.25), back * 1.1, 5, 3, lit); cone(g, &m.at(v3(0., 0.94, 0.)), 0.34, 0.03, 0.24, 5, reed, lit); return;
     }
-    shadow(g, p + v3(0., 0.05, 0.), 0.55, 0.9);
-    ell(g, &m.at(v3(0., 0.35, 0.)), v3(0.33 + breath, 0.38, 0.32 + breath), back, 8, 5, lit); ell(g, &m.at(v3(0., 0.34, 0.15)), v3(0.23 + breath, 0.3, 0.24 + breath), belly, 6, 3, lit);
-    // The tail sweeps round to one side and up, ever thinner, with a coral fin at the end.
-    for i in 0..4 { let k = i as f32; let a = 2.9 - 0.07 * k * k + 0.1 * sin(t * 1.3 - k); let r = 0.28 + 0.13 * k; let q = m.at(v3(-r * sin(a), 0.15 + 0.03 * k * k, r * cos(a))); if i < 3 { ell(g, &q, v3(0.19, 0.15, 0.19) * (1. - 0.17 * k), back * (0.94 + 0.06 * k), 5, 3, lit); } else { ell(g, &q.at(v3(0., 0.02, 0.)).rz(0.7), v3(0.1, 0.2, 0.09), back.lerp(rgb(0xdf8560), 0.75), 4, 3, lit); } }
-    for x in [-1.0f32, 1.0] { ell(g, &m.at(v3(0.2 * x, 0.05, 0.2)).ry(0.5 * x), v3(0.1, 0.05, 0.17), back * 0.85, 4, 3, lit); }
-    // A long flat head with a blunt snout, two dark eyes far apart, and rosy cheeks.
-    let h = m.at(v3(0., 0.8 + breath, 0.06)).rz(0.07 * sin(t * 0.9)); ell(g, &h, v3(0.33, 0.21, 0.31), back * 1.1, 8, 5, lit); ell(g, &h.at(v3(0., -0.05, 0.22)), v3(0.25, 0.115, 0.2), belly, 7, 3, lit);
-    for x in [-0.045f32, 0.045] { if d < 60. { g.dot(h.at(v3(x, 0.02, 0.415)).t, 1, back * 0.6); } }
-    let shut = t * 0.31 - floor(t * 0.31) < 0.04;
-    for x in [-1.0f32, 1.0] {
-        let e = h.at(v3(0.215 * x, 0.075, 0.215)); ell(g, &e, v3(0.06, if shut { 0.012 } else { 0.078 }, 0.05), rgb(0x231a2e), 5, 3, 0.); if !shut && d < 200. { g.dot(e.pt(v3(0.018, 0.03, 0.055)), 1, rgb(0xfffaf0)); }
-        ell(g, &h.at(v3(0.25 * x, -0.045, 0.22)), v3(0.05, 0.035, 0.05), rgb(0xe88e78), 4, 3, lit);
+    shadow(g, p + v3(0., 0.05, 0.), 0.55, 0.9); let (_, lod) = sculpt::detail(g, &m);
+    // Neck, belly and tail in one curve; the tail sways, and its end is coral.
+    let mut r = NEWT; r[3][3] += breath * 0.6; r[3][4] += breath * 0.6; for i in 6..11 { let k = (i - 5) as f32; r[i][0] += 0.014 * k * sin(t * 1.3 - 0.4 * k); }
+    let ridge = spine(g, &m, sculpt::SOFT, 10, 2, lod, &r, &|i| if i > 8 { (coral, coral) } else if i > 7 { (back.lerp(coral, 0.55), coral) } else if i > 5 { (back, back.lerp(belly, 0.4)) } else { (back, belly) });
+    let h = m.at(v3(0., 0.885 + breath * 0.5, 0.06)).rz(0.06 * sin(t * 0.9)).rx(0.03 + 0.03 * sin(t * 0.7));
+    // The crest, a low ragged frill from the nape to the tail.
+    if lod < 2 { static HIGH: [f32; 10] = [0.0, 0.035, 0.05, 0.04, 0.06, 0.045, 0.055, 0.04, 0.03, 0.0]; frill(g, &m, &ridge, &r, &HIGH, lod + 1, back, back.lerp(coral, 0.8)); }
+    // Legs bent like a newt's, toes turned out.
+    if lod < 3 { for x in [-1.0f32, 1.0] {
+        limb(g, &m, lod, [v3(0.09 * x, 0.26, 0.0), v3(0.21 * x, 0.205, 0.115), v3(0.168 * x, 0.055, 0.05), v3(0.215 * x, 0.022, 0.21)], [0.105, 0.074, 0.044, 0.046], back, back * 0.8);
+        if lod == 0 { toes(g, &m, v3(0.203 * x, 0.024, 0.18), v3(0.02 * x, -0.004, 0.07), v3(0.036, 0., -0.012 * x), 0.02, back * 0.8); }
+    } }
+    // A broad gentle head: eyes on its slopes, a long mild smile.
+    spine(g, &h, sculpt::SOFT, 10, 3, lod, &NEWT_HEAD, &|i| (back * 1.08, if i > 1 { belly } else { back }));
+    let (z, a) = (0.135, 0.93); sculpt::eyes(g, &h, &sculpt::Eyes { at: on(&NEWT_HEAD, z, a), n: gaze(g, &h, &NEWT_HEAD, z, a, 0.5), r: (0.042, 0.044), white: v3(0., 0., 0.), iris: rgb(0x76582e), pupil: 0.74, lid: back, open: sculpt::blink(t, 1.) * if lod > 0 { 0.92 } else { 0.76 }, slant: 0.22 });
+    if lod < 2 { grin(g, &h, &NEWT_HEAD, [(0.13, 1.72), (0.22, 1.9), (0.298, 1.9)], 0.008, back * if lod > 0 { 0.7 } else { 0.42 }); }
+    if lod == 0 {
+        for x in [-1.0f32, 1.0] { dab(g, &h, on(&NEWT_HEAD, 0.292, 0.6 * x), v3(0.3 * x, 0.5, 1.), 0.011, back * 0.5); }
     }
-    cone(g, &h.at(v3(0., 0.15, -0.05)), 0.38, 0.17, 0.1, 6, reed, lit); cone(g, &h.at(v3(0., 0.245, -0.05)), 0.18, 0.05, 0.17, 5, reed * 0.88, lit);
-    // One small hand on the oar, the other up to wave to a friend.
-    let wave = near * (1.6 + 0.35 * sin(t * 7.)) * if step == ASKED { 0.2 } else { 1. }; let l = m.at(v3(-0.27, 0.5, 0.1)).rz(-0.6 - wave); ell(g, &l.at(v3(0., -0.13, 0.)), v3(0.045, 0.16, 0.05), back * 1.05, 4, 3, lit); ell(g, &l.at(v3(0., -0.3, 0.)), v3(0.065, 0.055, 0.05), belly, 4, 3, lit);
-    let r = m.at(v3(0.27, 0.5, 0.1)).rz(1.1); ell(g, &r.at(v3(0., -0.12, 0.03)), v3(0.045, 0.16, 0.05), back * 1.05, 4, 3, lit);
-    let o = m.at(v3(0.5, 0., 0.16)).rz(-0.05); ell(g, &o.at(v3(-0.02, 0.44, 0.)), v3(0.06, 0.06, 0.06), belly, 4, 3, lit); cone(g, &o, 0.03, 0.03, 1.1, 3, rgb(0x9a7448), lit); ell(g, &o.at(v3(0., 1.26, 0.)), v3(0.1, 0.26, 0.03), rgb(0xb98a56), 5, 3, lit);
+    // Freckles down his back and flanks.
+    if lod < 2 { static FRECKLE: [(f32, f32, f32, f32); 9] = [(0.62, 0.153, 1.9, 0.02), (0.50, 0.185, 2.25, 0.026), (0.38, 0.2, 1.75, 0.022), (0.30, 0.19, 2.3, 0.024), (0.44, 0.196, 2.8, 0.02), (0.57, 0.165, 2.7, 0.022), (0.34, 0.195, 1.35, 0.016), (0.53, 0.176, 1.4, 0.016), (0.68, 0.14, 2.35, 0.018)];
+        for (i, &(y, q, a, w)) in FRECKLE.iter().enumerate() { if lod > 0 && i > 3 { break; } for x in [-1.0f32, 1.0] { let (s, c) = (sin(a + 0.1 * x) * x, cos(a + 0.1 * x)); dab(g, &m, v3(q * s, y + 0.015 * x, 0.035 + q * 0.92 * c), v3(s, 0., c), w, back * 0.62); } } }
+    // The hat: rings of reed, pushed back from his eyes.
+    let c = h.at(v3(0., 0.105, -0.05)).rx(-0.24).rz(0.05); sculpt::skin(g, &c, sculpt::SOFT, 12, 2, lod, &[[0.0, 0., 0.315, 0.315], [0.035, 0., 0.235, 0.235], [0.075, 0., 0.165, 0.165], [0.145, 0., 0.105, 0.105], [0.205, 0., 0.05, 0.05], [0.225, 0., 0.008, 0.008]], &|i| if i & 1 == 0 { (reed * 0.82, reed * 0.82) } else { (reed, reed) });
+    // One hand on the oar, the other up to wave to a friend.
+    let w = near * if step == ASKED { 0.15 } else { 1. }; let q = 0.06 * sin(t * 7.) * w; let sh = v3(-0.085, 0.665, 0.04);
+    let (e, f) = (v3(-0.215, 0.545, 0.05).lerp(v3(-0.25, 0.60, 0.10), w), v3(-0.20, 0.42, 0.13).lerp(v3(-0.335 - q, 0.765, 0.14), w)); let k = (f - e).norm(); limb(g, &m, lod, [sh, e, f, f + k * 0.075], [0.06, 0.044, 0.032, 0.038], back, belly * 0.95); if lod == 0 { toes(g, &m, f + k * 0.055, k * 0.055, v3(0.028, 0.008, 0.), 0.013, belly * 0.95); }
+    let o = m.at(v3(0.40, 0., 0.17)).rz(-0.04); let grip = v3(0.418, 0.50, 0.17); limb(g, &m, lod, [v3(0.085, 0.665, 0.04), v3(0.235, 0.535, 0.045), v3(0.375, 0.49, 0.155), grip + v3(0.035, 0.012, 0.015)], [0.06, 0.044, 0.032, 0.042], back, belly * 0.95);
+    let wood = rgb(0x8a6a48); sculpt::skin(g, &o, sculpt::SOFT, 6, 3, lod, &[[0.0, 0., 0.01, 0.01], [0.01, 0., 0.021, 0.021], [1.02, 0., 0.021, 0.021], [1.10, 0., 0.05, 0.019], [1.20, 0., 0.088, 0.016], [1.40, 0., 0.082, 0.013], [1.50, 0., 0.01, 0.006]], &|i| if i > 3 { (wood * 1.18, wood * 1.18) } else { (wood, wood) });
     if step == NEW || step == READY { g.glow(p + v3(0., 1.75 + 0.08 * sin(t * 4.), 0.), 0.35, rgb(0xffd050)); }
 }
 fn mark(s: &Game, g: &mut Gfx, at: &dyn Fn(f32, f32) -> (i32, i32), all: bool) {

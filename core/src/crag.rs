@@ -163,33 +163,79 @@ fn wind(g: &mut Gfx, o: V3, top: f32, t: f32, night: f32) {
         g.tri::<HALF>(x, u, v, false); g.tri::<HALF>(u, v, p, false); g.tri::<HALF>(v, p, q, false); g.tri::<HALF>(p, q, z, false);
     }
 }
-/// Wick: stout, low in the leg, cheeks reddened by the wind, in a waistcoat of a dozen different patches.
+/// Wick, bottom to nape: height, shift forward, half-width, half-depth. Heavy in the haunches, with shoulders that slope into the neck.
+static TRUNK: [[f32; 4]; 8] = [[0.04, 0.0, 0.17, 0.17], [0.11, 0.0, 0.27, 0.25], [0.20, 0.0, 0.325, 0.295], [0.33, 0.01, 0.345, 0.32], [0.47, 0.015, 0.315, 0.295], [0.60, 0.015, 0.255, 0.24], [0.71, 0.03, 0.225, 0.21], [0.82, 0.045, 0.20, 0.19]];
+/// Nape to nose: place, rise, half-width, half-height. Broad cheeks, a flat crown and a blunt muzzle.
+static SKULL: [[f32; 4]; 8] = [[-0.205, -0.01, 0.02, 0.02], [-0.165, -0.01, 0.15, 0.125], [-0.06, 0.0, 0.225, 0.158], [0.055, -0.012, 0.236, 0.158], [0.135, -0.035, 0.195, 0.134], [0.20, -0.052, 0.14, 0.104], [0.25, -0.06, 0.108, 0.082], [0.284, -0.058, 0.045, 0.042]];
+/// The waistcoat: height, half-width, half-depth of its hoops, and how far it stands open there.
+static HOOPS: [[f32; 4]; 4] = [[0.23, 0.342, 0.312, 0.40], [0.36, 0.366, 0.342, 0.27], [0.505, 0.325, 0.307, 0.30], [0.665, 0.252, 0.24, 0.80]];
+/// Wick: a stout old marmot, grey round the nose, in a waistcoat of a dozen different patches. One paw minds the cord of the streamer.
 pub(super) fn wick(g: &mut Gfx, m: M, t: f32, hello: f32, d: f32) {
-    let (coat, pale, dark) = (rgb(0x9c7852), rgb(0xe4d0ac), rgb(0x5a4434)); let breath = 0.012 * sin(t * 2.1); let m = m.rz(0.025 * sin(t * 1.1));
-    let cols = [rgb(0x9a4e3e), rgb(0x56707e), rgb(0xb8955a), rgb(0x6a7850), rgb(0x7c5868)];
-    if d > 25. { ell(g, &m.at(v3(0., 0.36, 0.)), v3(0.36, 0.38, 0.33), cols[0], 5, 3, 0.); ell(g, &m.at(v3(0., 0.82, 0.05)), v3(0.25, 0.21, 0.24), coat, 5, 3, 0.); return; }
-    for s in [-1.0f32, 1.] { ell(g, &m.at(v3(0.17 * s, 0.06, 0.16)), v3(0.11, 0.07, 0.17), dark, 5, 3, 0.); }
-    fur(g, &m.at(v3(0., 0.36, 0.)), v3(0.35, 0.37 + breath, 0.32), coat, 7, 4, 0.); fur(g, &m.at(v3(0., 0.16, -0.36)).rx(0.4 + 0.1 * sin(t * 1.7)), v3(0.11, 0.09, 0.2), dark, 5, 3, 0.);
-    ell(g, &m.at(v3(0., 0.4, 0.15)), v3(0.2, 0.27, 0.225), pale, 7, 4, 0.);
-    // The waistcoat, open at the front: patches between three hoops round the body.
-    let hoop = [(0.13f32, 0.335f32), (0.38, 0.385 + breath), (0.62, 0.285)]; let at = |i: usize, j: usize| { let a = 0.46 + j as f32 * (TAU - 0.92) * 0.125; let (y, r) = hoop[i]; let n = v3(sin(a), 0.25 * (i as f32 - 0.8), cos(a) * 0.92); (m.pt(v3(n.x * r, y, n.z * r)), m.dir(n)) };
-    for i in 0..2 { for j in 0..8 {
-        let (a, b, c, e) = (at(i, j), at(i, j + 1), at(i + 1, j), at(i + 1, j + 1)); let n = a.1 + b.1; if (a.0 - g.eye).dot(n) > 0. { continue; }
-        let col = cols[(j * 3 + i * 2 + j / 3) % 5]; let v = |g: &Gfx, q: (V3, V3)| g.vert(q.0, q.1.norm(), col); let (a, b, c, e) = (v(g, a), v(g, b), v(g, c), v(g, e)); g.tri::<OPAQUE>(a, b, e, false); g.tri::<OPAQUE>(a, e, c, false);
-    } }
-    for s in [-1.0f32, 1.] {
-        // One paw minds the cord. The other waves to a friend.
-        let up = if s > 0. { 0.9 } else { 0.35 + hello * (1.9 + 0.3 * sin(t * 7.)) }; let a = m.at(v3(0.27 * s, 0.58, 0.02)).rz(s * up); ell(g, &a.at(v3(0., -0.13, 0.)), v3(0.075, 0.17, 0.085), coat, 5, 3, 0.); ell(g, &a.at(v3(0., -0.29, 0.01)), v3(0.06, 0.06, 0.06), dark, 5, 3, 0.);
-    }
-    let h = m.at(v3(0., 0.83 + breath, 0.05)).rx(-0.12 * hello * (0.5 + 0.5 * sin(t * 0.9))); fur(g, &h, v3(0.27, 0.215, 0.24), coat, 8, 4, 0.);
-    ell(g, &h.at(v3(0., -0.06, 0.18)), v3(0.135, 0.1, 0.12), pale, 6, 3, 0.); ell(g, &h.at(v3(0., -0.005, 0.295)), v3(0.045, 0.032, 0.03), rgb(0x3a2830), 4, 3, 0.);
-    for s in [-1.0f32, 1.] {
-        ell(g, &h.at(v3(0.165 * s, -0.045, 0.15)), v3(0.07, 0.055, 0.065), rgb(0xd0705c), 5, 3, 0.); ell(g, &h.at(v3(0.21 * s, 0.14, -0.05)), v3(0.07, 0.075, 0.04), dark, 5, 3, 0.);
-        let e = h.at(v3(0.105 * s, 0.05, 0.205)); ell(g, &e, v3(0.034, 0.046, 0.026), rgb(0x1c1626), 4, 3, 0.3); if d < 9. { g.dot(e.pt(v3(0.012, 0.022, 0.04)), 1, rgb(0xffffff)); }
-        ell(g, &h.at(v3(0.11 * s, 0.13, 0.19)).rz(-0.3 * s), v3(0.065, 0.024, 0.03), rgb(0xf0ece4), 4, 3, 0.);
-    }
-    // A tuft that the wind has combed to one side for years.
-    for k in 0..3 { cone(g, &h.at(v3(0.05 - 0.07 * k as f32, 0.19, 0.03 - 0.05 * k as f32)).rz(-0.9 - 0.25 * k as f32 + 0.08 * sin(t * 6. + k as f32)), 0.05, 0.01, 0.2, 3, dark, 0.); }
+    let coat = rgb(0x8a6a4d); let breath = 0.006 * sin(t * 2.1); let m = m.rz(0.02 * sin(t * 1.1)).rx(0.03);
+    if d > 25. { ell(g, &m.at(v3(0., 0.36, 0.)), v3(0.36, 0.38, 0.33), PATCH[0], 5, 3, 0.); ell(g, &m.at(v3(0., 0.82, 0.05)), v3(0.25, 0.21, 0.24), coat, 5, 3, 0.); return; }
+    let (_, near) = crate::sculpt::detail(g, &m);
+    wick_body(g, &m, near, coat, t); waistcoat(g, &m, near, breath);
+    // One paw minds the cord. The other rests on the belly, or waves to a friend.
+    let w = hello * (0.9 + 0.1 * sin(t * 7.)); let sway = 0.05 * sin(t * 7.) * hello;
+    wick_arm(g, &m, near, coat, [v3(0.215, 0.625, 0.03), v3(0.345, 0.475, -0.01), v3(0.445, 0.44, 0.03)]);
+    wick_arm(g, &m, near, coat, [v3(-0.215, 0.625, 0.03), v3(-0.365, 0.46, 0.06).lerp(v3(-0.36, 0.585, 0.06), w), v3(-0.27, 0.40, 0.29).lerp(v3(-0.49 - sway, 0.76, 0.14), w)]);
+    if near < 2 { let r = m.at(v3(0.462, 0.375, 0.045)); let n = if near == 0 { 8 } else { 4 }; cone(g, &r, 0.034, 0.034, 0.13, n, rgb(0xa8986e), 0.); if near == 0 { for y in [-0.005f32, 0.118] { cone(g, &r.at(UP * y), 0.052, 0.052, 0.018, n, rgb(0x74573e), 0.); } } }
+    let h = m.at(v3(0., 0.855 + breath, 0.055)).rx(0.06 - 0.12 * hello * (0.5 + 0.5 * sin(t * 0.9))).ry(0.06 * sin(t * 0.6)); wick_head(g, &h, near, coat, t, hello);
+}
+const PATCH: [V3; 5] = [rgb(0x80493d), rgb(0x52646c), rgb(0x9a7f56), rgb(0x636c50), rgb(0x6a5260)];
+/// Haunches, belly, feet and the bushy tail.
+#[inline(never)]
+fn wick_body(g: &mut Gfx, m: &M, near: usize, coat: V3, t: f32) {
+    use crate::sculpt::*; let (dark, pale) = (rgb(0x4c3a2e), rgb(0xb49a74));
+    let few = [TRUNK[0], TRUNK[2], TRUNK[3], [0.60, 0.015, 0.236, 0.225], TRUNK[7]]; skin(g, m, FURRY, if near < 2 { 12 } else { 5 }, 0, near.min(1), if near == 0 { &TRUNK } else { &few }, &|i| if i == 0 { (dark, dark) } else if i > 5 { (coat * 0.84, pale) } else { (coat, pale) });
+    for s in [-1.0f32, 1.] { let o = m.at(v3(0.155 * s, 0., 0.09)).ry(0.3 * s);
+        // Haunch, heel and a long flat foot, all in one.
+        let (p, r) = ([v3(0., 0.20, -0.02), v3(0.0, 0.10, 0.03), v3(0., 0.052, 0.12), v3(0., 0.04, 0.20), v3(0., 0.035, 0.245)], [0.12, 0.115, 0.078, 0.074, 0.02]); let hue = |i: usize| if i == 0 { coat * 0.9 } else if i == 1 { coat * 0.76 } else { dark };
+        if near == 0 { tube(g, &o, OPAQUE, 8, 2, near, &p, &r, 0.75, &hue); } else { tube(g, &o, OPAQUE, 5, 2, near, &[p[0], p[1], p[3], p[4]], &[0.12, 0.115, 0.075, 0.02], 0.75, &hue); }
+        if near == 0 { for k in 0..3 { let x = (k as f32 - 1.) * 0.045; tube(g, &o, OPAQUE, 5, 2, near, &[v3(x, 0.035, 0.20), v3(x * 1.1, 0.02, 0.262 - 4. * x * x)], &[0.026, 0.01], 0.8, &|_| rgb(0x6e6052)); } } }
+    let w = 0.05 * sin(t * 1.7); tube(g, m, FURRY, 7, 3, near, &[v3(0., 0.17, -0.22), v3(0.02 + 0.5 * w, 0.12, -0.36), v3(0.04 + w, 0.105, -0.46), v3(0.06 + 1.6 * w, 0.125, -0.56), v3(0.07 + 2. * w, 0.15, -0.63)], &[0.085, 0.096, 0.1, 0.074, 0.01], 0.85, &|i| if i < 2 { coat * 0.85 } else { dark });
+}
+/// Which cloth each stretch of a hoop has, so that no two patches are the same size.
+static QUILT: [[u8; 16]; 3] = [[0, 0, 2, 2, 1, 1, 1, 3, 3, 0, 0, 4, 4, 2, 2, 3], [2, 2, 0, 0, 0, 3, 3, 1, 1, 1, 2, 2, 2, 0, 4, 4], [4, 4, 1, 1, 2, 2, 2, 4, 4, 0, 3, 3, 3, 1, 1, 1]];
+/// Patches sewn between four hoops round the body, open in front over the belly.
+#[inline(never)]
+fn waistcoat(g: &mut Gfx, m: &M, near: usize, breath: f32) {
+    let n = if near == 0 { 16 } else { 8 }; let trim = rgb(0x4a342c);
+    let at = |i: usize, j: f32| { let [y, rx, rz, gap] = HOOPS[i]; let a = gap + j * (TAU - 2. * gap) * recip(n as f32); let (s, c) = (sin(a), cos(a)); let b = if near == 0 { 1. } else { 1.045 } + breath; (m.pt(v3(s * rx * b, y, 0.015 + c * rz * b)), m.dir(v3(s, [-0.2, 0.05, 0.35, 0.6][i], c)).norm()) };
+    let quad = |g: &mut Gfx, q: [(V3, V3); 4], c: V3| { if (q[0].0 - g.eye).dot(q[0].1 + q[3].1) > 0. { return; } let v = |g: &Gfx, k: usize| g.vert(q[k].0, q[k].1, c); let (a, b, c, e) = (v(g, 0), v(g, 1), v(g, 2), v(g, 3)); g.tri::<OPAQUE>(a, b, e, false); g.tri::<OPAQUE>(a, e, c, false); };
+    for i in 0..3 { for j in 0..n { let x = j as f32; quad(g, [at(i, x), at(i, x + 1.), at(i + 1, x), at(i + 1, x + 1.)], PATCH[QUILT[i][j * 16 / n] as usize]); } }
+    if near > 0 { return; }
+    // Piping along the hem, the neck and both fronts, lying on the cloth.
+    let up = |q: (V3, V3), y: f32| (q.0 + m.y * y + q.1 * 0.005, q.1);
+    for i in [0, 3] { for j in 0..n { let (a, b) = (at(i, j as f32), at(i, j as f32 + 1.)); quad(g, [up(a, -0.011), up(b, -0.011), up(a, 0.011), up(b, 0.011)], trim); } }
+    for i in 0..3 { for (a, b) in [(0.0f32, 0.17f32), (15.83, 16.)] { quad(g, [up(at(i, a), 0.), up(at(i, b), 0.), up(at(i + 1, a), 0.), up(at(i + 1, b), 0.)], trim); } }
+    // Big pale stitches where the rows meet.
+    for i in 1..3 { for j in 0..n { let q = at(i, j as f32 + 0.5); if (q.0 - g.eye).dot(q.1) > -0.3 { continue; } let p = m.y * 0.02; let o = q.1.cross(m.y).norm() * 0.006; let c = g.shade(q.0, q.1, rgb(0xb8a88a)); let q = q.0 + q.1 * 0.006; let (a, b, c) = (g.project(q - p, c), g.project(q + p - o, c), g.project(q + p + o, c)); g.tri::<OPAQUE>(a, b, c, false); } }
+    for y in [0.36f32, 0.48] { ell(g, &m.at(v3(0.135, y, 0.335 - 0.25 * (y - 0.36))), v3(0.022, 0.022, 0.014), rgb(0xc8a878), 5, 3, 0.); }
+}
+/// One arm from the shoulder over the elbow to a dark paw.
+#[inline(never)]
+fn wick_arm(g: &mut Gfx, m: &M, near: usize, coat: V3, p: [V3; 3]) {
+    let (dark, d) = (rgb(0x4c3a2e), (p[2] - p[1]).norm()); let s = if p[0].x < 0. { -1. } else { 1. };
+    if near > 0 { crate::sculpt::tube(g, m, FURRY, 5, 2, near, &[v3(0.1 * s, 0.69, 0.02), p[0], p[1], p[2] + d * 0.03, p[2] + d * 0.085], &[0.03, 0.09, 0.074, 0.06, 0.012], 0.9, &|i| if i > 2 { dark } else { coat }); return; }
+    crate::sculpt::tube(g, m, FURRY, 8, 2, near, &[v3(0.1 * s, 0.69, 0.02), p[0], p[0].lerp(p[1], 0.6), p[1] + d * 0.02, p[1].lerp(p[2], 0.35), p[2] - d * 0.03, p[2] + d * 0.035, p[2] + d * 0.085], &[0.03, 0.088, 0.086, 0.074, 0.066, 0.052, 0.06, 0.012], 0.9, &|i| if i > 4 { dark } else { coat });
+    let o = d.cross(v3(0., 0., 1.)).norm(); for k in 0..3 { let k = k as f32 - 1.; let q = p[2] + o * (0.03 * k); crate::sculpt::tube(g, m, OPAQUE, 5, 2, near, &[q + d * 0.03, q + d * 0.085 + o * (0.006 * k), q + d * (0.118 - 0.012 * abs(k)) + o * (0.006 * k)], &[0.026, 0.02, 0.006], 1., &|_| dark); }
+}
+/// The head in one skin with its muzzle, small round ears, brows like snowdrifts and a tuft the wind has combed for years.
+#[inline(never)]
+fn wick_head(g: &mut Gfx, h: &M, near: usize, coat: V3, t: f32, hello: f32) {
+    use crate::sculpt::*; let (dark, grey, pale) = (rgb(0x4c3a2e), rgb(0xa89e90), rgb(0xb49a74));
+    loft(g, FURRY, [&[0, 1, 2, 3, 4, 5, 6, 7][..], &[0, 1, 2, 3, 4, 6, 7], &[0, 2, 4, 7], &[0, 2, 4, 7]][near], [12, 8, 6, 4][near], 3, &mut |i| { let [z, y, rx, ry] = SKULL[i]; let (a, b) = match i { 0..=3 => (coat * 0.74, coat.lerp(pale, 0.7)), 4 => (coat * 0.84, pale.lerp(rgb(0xa07050), 0.45)), 5 => (coat.lerp(grey, 0.35), grey.lerp(pale, 0.3)), _ => (grey, grey * 1.08) }; Ring { c: h.pt(v3(0., y, z)), x: h.x * rx, y: h.y * ry, top: a, low: b } });
+    if near > 2 { return; }
+    for s in [-1.0f32, 1.] { ell(g, &h.at(v3(0.205 * s, 0.075, -0.04)).rz(-0.8 * s), v3(0.042, 0.045, 0.028), dark, if near == 0 { 8 } else { 4 }, if near == 0 { 5 } else { 3 }, 0.); }
+    ell(g, &h.at(v3(0., -0.029, 0.27)), v3(0.042, 0.028, 0.024), rgb(0x2c2224), if near == 0 { 8 } else { 4 }, 3, 0.);
+    eyes(g, h, &Eyes { at: v3(0.122, 0.036, 0.162), n: v3(0.55, 0.25, 0.8), r: if near == 0 { (0.036, 0.04) } else { (0.04, 0.044) }, white: v3(0., 0., 0.), iris: rgb(0x46301f), pupil: 0.7, lid: coat, open: 0.78 * blink(t, 3.), slant: 0.18 });
+    if near > 1 { return; }
+    for s in [-1.0f32, 1.] { let p = [v3(0.04 * s, 0.095 + 0.008 * hello, 0.165), v3(0.085 * s, 0.106 + 0.012 * hello, 0.155), v3(0.145 * s, 0.092 + 0.01 * hello, 0.12), v3(0.205 * s, 0.04, 0.085)]; let white = |_: usize| rgb(0xd0ccc4);
+        if near == 0 { tube(g, h, FURRY, 6, 3, near, &p, &[0.012, 0.024, 0.026, 0.004], 0.8, &white); } else { tube(g, h, FURRY, 5, 3, near, &[p[0] + UP * 0.016, v3(0.115 * s, 0.121 + 0.01 * hello, 0.142), p[3] + UP * 0.016], &[0.012, 0.028, 0.004], 0.8, &white); } }
+    let w = 0.012 * sin(t * 6.); tube(g, h, FURRY, 5, 3, near, &[v3(-0.07, 0.115, 0.05), v3(-0.02, 0.143, 0.04), v3(0.05, 0.158 + w, 0.01), v3(0.12, 0.152 + 2. * w, -0.02)], &[0.03, 0.045, 0.034, 0.003], 0.75, &|i| if i < 2 { coat } else { grey });
+    let u = 0.006 * hello; if near > 0 { stroke(g, h, &[v3(-0.085, -0.076, 0.25), v3(0., -0.104, 0.282), v3(0.085, -0.076, 0.25)], 0.007, v3(0., -0.1, 1.), rgb(0x4a322c)); return; }
+    for s in [-1.0f32, 1.] { stroke(g, h, &[v3(0., -0.062, 0.283), v3(0.004 * s, -0.095, 0.268), v3(0.035 * s, -0.108, 0.255), v3(0.07 * s, -0.097 + u, 0.24), v3(0.095 * s, -0.072 + u, 0.225)], 0.007, v3(0.35 * s, -0.1, 1.), rgb(0x4a322c)); ell(g, &h.at(v3(0.0105 * s, -0.114, 0.262)), v3(0.0105, 0.021, 0.01), rgb(0xc8bc9c), 5, 3, 0.); }
 }
 
 // ---- the test ----

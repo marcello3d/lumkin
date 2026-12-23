@@ -16,7 +16,7 @@ const HIDES: [[V3; 4]; 2] = [[v3(-41.3, 0., -3.0), v3(-56.5, 0., 7.0), v3(-50.1,
 const BEND: [V3; 2] = [v3(-44.5, 0., 1.), v3(-55.2, 0., -5.)]; const TRUNK: [V3; 2] = [v3(-49.28, 0., 10.98), v3(-42.24, 0., 8.5)];
 /// Seconds that Titter's run, a hop into line, and the way home or into hiding take. Seconds of one hum.
 const RUN: f32 = 1.9; const JOIN: f32 = 0.7; const HOME: f32 = 2.4; const HUM: f32 = 1.5;
-const COATS: [V3; 3] = [rgb(0x9aac4c), rgb(0xa2c47c), rgb(0x66884a)];
+const COATS: [V3; 3] = [rgb(0x7f8c44), rgb(0x9cb890), rgb(0x66703e)];
 
 fn on(p: V3, w: &World) -> V3 { v3(p.x, w.floor(p.x, p.z), p.z) }
 fn flat(a: V3, b: V3) -> f32 { let (x, z) = (a.x - b.x, a.z - b.z); sqrt(x * x + z * z) }
@@ -145,42 +145,103 @@ fn draw(s: &Game, g: &mut Gfx, night: f32) {
     let to = s.pos - p; let close = smooth(9., 6., sqrt(to.dot(to))); let rest = 1.5 + 0.3 * sin(t * 0.35); let yaw = rest + wrap_angle(atan2(to.x, to.z) - rest) * close;
     if d < 25. { shadow(g, p + UP * 0.04, 0.52, 0.8); } nana(g, M::trans(p).ry(yaw).scale(v3(1.2, 1.2, 1.2)), t, close, d);
 }
-/// A Nib: a puff of moss on two feet, with big bright eyes.
+/// A Nib: a seed-sprite no higher than a knee, green behind, with a pale face like the inside of a nut.
+#[inline(never)]
 pub(super) fn puff(g: &mut Gfx, m: M, k: usize, t: f32, d: f32) {
-    let c = COATS[k]; let b = 0.012 * sin(t * 3. + k as f32 * 2.); let shine = if k == GLIM { 0.3 } else { 0. };
-    if d < 9. { for s in [-1.0f32, 1.] { ell(g, &m.at(v3(0.08 * s, 0.03, 0.05)), v3(0.05, 0.035, 0.075), rgb(0x5c4a34), 4, 3, 0.); } }
-    fur(g, &m.at(v3(0., 0.2, 0.)), v3(0.2 - b, 0.18 + b, 0.19 - b), c, 7, 4, shine);
-    let blink = if (t * 0.31 + k as f32 * 0.37) % 1. < 0.04 { 0.2 } else { 1. };
-    for s in [-1.0f32, 1.] { let e = m.at(v3(0.078 * s, 0.235, 0.158)); ell(g, &e, v3(0.05, 0.06 * blink, 0.035), rgb(0xfff6d0), 5, 3, 0.45); if d < 11. && blink > 0.5 { ell(g, &e.at(v3(-0.006 * s, -0.004, 0.022)), v3(0.026, 0.036, 0.02), rgb(0x241a24), 4, 3, 0.2); if d < 7. { g.dot(e.pt(v3(0.012, 0.022, 0.05)), 1, rgb(0xffffff)); } } }
-    match k {
-        // A bud on a stalk; a wisp of light; a leaf worn as a pointed hat.
-        TITTER => { let h = m.at(v3(0., 0.36, 0.)).rz(0.2 * sin(t * 5.)); cone(g, &h, 0.014, 0.01, 0.12, 3, rgb(0x5f7a34), 0.); ell(g, &h.at(UP * 0.15), v3(0.05, 0.05, 0.05), rgb(0xd98a96), 5, 3, 0.1); }
-        GLIM => for s in [-1.0f32, 1.] { cone(g, &m.at(v3(0.05 * s, 0.35, 0.)).rz(-0.4 * s + 0.1 * sin(t * 2.)), 0.035, 0.005, 0.14, 3, rgb(0xeef4b0), 0.6); },
-        _ => { let h = m.at(v3(0., 0.33, -0.01)).rx(-0.15).rz(0.12 * sin(t * 2.7)); cone(g, &h, 0.21, 0.012, 0.28, 5, rgb(0xcc6e2a), 0.12); cone(g, &h.at(UP * 0.23).rz(0.6), 0.015, 0.01, 0.09, 3, rgb(0x6a4a2c), 0.); }
+    use crate::sculpt::*; use crate::spirits::{restore, shine};
+    // The Nibs from the feet up: height, shift forward, half-width, half-depth. Titter is a plump pip that leans back to laugh, Glim a slim seed, Tuft a squat nut.
+    static PIPS: [[[f32; 4]; 8]; 3] = [
+        [[0.025, 0.0, 0.03, 0.03], [0.04, 0.0, 0.106, 0.098], [0.095, 0.005, 0.151, 0.139], [0.16, 0.003, 0.154, 0.142], [0.23, -0.005, 0.13, 0.121], [0.29, -0.012, 0.096, 0.09], [0.34, -0.018, 0.05, 0.05], [0.365, -0.02, 0.01, 0.01]],
+        [[0.025, 0.0, 0.03, 0.03], [0.045, 0.0, 0.07, 0.066], [0.1, 0.002, 0.098, 0.092], [0.17, 0.005, 0.11, 0.104], [0.24, 0.008, 0.107, 0.102], [0.31, 0.006, 0.082, 0.08], [0.375, 0.0, 0.038, 0.038], [0.41, 0.0, 0.01, 0.01]],
+        [[0.02, 0.0, 0.03, 0.03], [0.035, 0.0, 0.13, 0.12], [0.09, 0.0, 0.17, 0.16], [0.15, 0.004, 0.176, 0.167], [0.21, 0.01, 0.164, 0.156], [0.265, 0.008, 0.14, 0.135], [0.305, 0.0, 0.075, 0.075], [0.32, 0.0, 0.01, 0.01]]];
+    // A laughing mouth, flat on the face.
+    fn grin(g: &mut Gfx, h: &M, p: V3, w: f32, deep: f32, c: V3) {
+        if h.z.dot(g.eye - h.t) < 0. { return; } let c = g.shade(h.pt(p), h.z.norm(), c); let at = |g: &Gfx, x: f32, y: f32| g.project(h.pt(p + v3(x * w, y * deep, 0.004 - 0.008 * x * x)), c);
+        let (o, mut a) = (at(g, 0., -0.1), at(g, -1., 0.12)); for (x, y) in [(-0.8f32, -0.5f32), (-0.42, -0.92), (0., -1.05), (0.42, -0.92), (0.8, -0.5), (1., 0.12), (0., -0.02)] { let b = at(g, x, y); g.tri_mode(OPAQUE, &o, &a, &b, false); a = b; }
     }
-}
-/// Nana Burr: a round old burl of bark grown over with lichen, who looks at the world through two acorn cups.
-pub(super) fn nana(g: &mut Gfx, m: M, t: f32, hello: f32, d: f32) {
-    let (bark, dark, moss, pale) = (rgb(0x9c7c5c), rgb(0x5e4836), rgb(0x6c8648), rgb(0x9fae82)); let b = 0.014 * sin(t * 1.8); let m = m.rz(0.03 * sin(t * 0.9));
-    if d > 25. { ell(g, &m.at(v3(0., 0.42, 0.)), v3(0.42, 0.42, 0.38), bark, 5, 3, 0.); ell(g, &m.at(v3(0., 0.8, -0.05)), v3(0.32, 0.17, 0.3), moss, 4, 3, 0.); return; }
-    for s in [-1.0f32, 1.] { ell(g, &m.at(v3(0.17 * s, 0.05, 0.14)).ry(0.3 * s), v3(0.1, 0.06, 0.17), dark, 5, 3, 0.); }
-    rough(g, &m.at(v3(0., 0.45, 0.)), v3(0.42, 0.42 + b, 0.38), bark, 9, 5, 0.07, 903, crate::tex::STONE);
-    // Moss for hair, combed down behind, with a fern curl; lichen on the sides.
-    fur(g, &m.at(v3(0., 0.74 + b, -0.09)).rx(-0.35), v3(0.37, 0.2, 0.33), moss, 8, 4, 0.);
-    for (x, y, z, r, c) in [(-0.3f32, 0.27f32, 0.2f32, 0.1f32, pale), (0.34, 0.42, 0.13, 0.085, rgb(0xb08a4c)), (0.2, 0.17, 0.27, 0.07, pale)] { ell(g, &m.at(v3(x, y, z)), v3(r, r * 0.8, r * 0.6), c, 5, 3, 0.); }
-    let mut c = m.at(v3(0.04, 0.9 + b, -0.08)).rz(-0.3 + 0.06 * sin(t * 1.3)); for i in 0..3 { cone(g, &c, 0.032 - 0.006 * i as f32, 0.026 - 0.006 * i as f32, 0.11, 3, rgb(0x9ab25c), 0.); c = c.at(UP * 0.105).rz(-0.95); }
-    // Twigs for arms: one rests, the other beckons to a friend.
-    for s in [-1.0f32, 1.] { let up = if s > 0. { 0.5 } else { 0.5 + hello * (1.5 + 0.25 * sin(t * 5.)) }; let a = m.at(v3(0.38 * s, 0.46, 0.06)).rz(s * up); cone(g, &a.at(v3(0., -0.27, 0.)), 0.035, 0.05, 0.27, 4, dark, 0.); ell(g, &a.at(v3(0., -0.3, 0.)), v3(0.065, 0.065, 0.065), bark, 4, 3, 0.); }
-    // The spectacles, and a smile below them.
+    let c = COATS[k]; let (px, _) = detail(g, &m); let _ = d; let near = if px > 100. { 0 } else if px > 48. { 1 } else if px > 13. { 2 } else { 3 }; let laugh = if k == TITTER { abs(sin(t * 9.)) * giggle(t) } else { 0. };
+    let m = m.rz(0.05 * sin(t * 1.7 + k as f32 * 2.)); let b = 1. + 0.03 * sin(t * 3. + k as f32 * 2.) - 0.04 * laugh; let h = m.scale(v3(2. - b, b, 2. - b)); let face = [rgb(0xdcc894), rgb(0xd8d8b4), rgb(0xc8a070)][k]; let dark = c * 0.72;
+    let y = [0.225, 0.245, 0.185][k]; let z = [0.108, 0.1, 0.156][k];
+    let old = shine(g, if k == GLIM { 0.4 } else { 0. });
+    skin(g, &h, SOFT, 10, 3, near, &PIPS[k], &|i| if i < 3 { (dark, c) } else if i < 6 { (c, face) } else { (c, c) });
+    if near == 3 { if k == TUFT { ell(g, &h.at(v3(0., 0.31, 0.)), v3(0.2, 0.1, 0.2), rgb(0xc8682c), 5, 3, 0.); } restore(g, old); return; }
+    let limb = [rgb(0x6c7438), rgb(0x9aa87c), rgb(0x6a4c34)][k];
     for s in [-1.0f32, 1.] {
-        let e = m.at(v3(0.158 * s, 0.54 + b, 0.33)).ry(0.16 * s); cone(g, &e.rx(PI * 0.5), 0.15, 0.142, 0.07, 8, rgb(0xb8823e), 0.05);
-        let e = e.at(v3(0., 0., 0.066)); ell(g, &e, v3(0.108, 0.108, 0.016), rgb(0xf0e4bc), 8, 3, 0.2); let blink = if (t * 0.23) % 1. < 0.03 { 0.15 } else { 1. };
-        let q = e.at(v3(-0.01 * s, -0.008, 0.045)); ell(g, &q, v3(0.056, 0.07 * blink, 0.03), rgb(0x2a1e22), 5, 3, 0.2); if d < 12. && blink > 0.5 { g.dot(q.pt(v3(0.018, 0.028, 0.05)), 1, rgb(0xffffff)); }
+        if near > 1 && k == GLIM { continue; } if near < 2 { foot(g, &m.at(v3([0.06, 0.045, 0.085][k] * s, 0., 0.)).ry(0.3 * s), v3(0., 0., 0.03), 0.034, 0.05, 0.085, limb, near.max(1)); }
+        // Titter throws up its arms, Glim folds its hands, Tuft holds on to its hat.
+        let w = 0.02 * sin(t * 3. + s); let p = match k { TITTER => [v3(0.1, 0.14, 0.02), v3(0.175, 0.15 + 0.03 * laugh, 0.03), v3(0.215, 0.215 + w + 0.05 * laugh, 0.05)], GLIM => [v3(0.075, 0.155, 0.045), v3(0.106, 0.108, 0.07), v3(0.02, 0.132, 0.117)], _ => [v3(0.13, 0.12, 0.03), v3(0.212, 0.155, 0.06), v3(0.222, 0.262, 0.085)] };
+        let q = p.map(|p| v3(p.x * s, p.y, p.z)); if near < 2 { tube(g, &m, SOFT, 6, 2, near, &[q[0], q[0].lerp(q[1], 0.7), q[1].lerp(q[0].lerp(q[2], 0.5), 0.15), q[1].lerp(q[2], 0.3), q[2], q[2] + (q[2] - q[1]) * 0.12, q[2] + (q[2] - q[1]) * 0.2], &[0.026, 0.021, 0.019, 0.018, 0.021, 0.017, 0.003], 1., &|_| limb); }
+        else { tube(g, &m, SOFT, 5, 2, near, &[q[0], q[1], q[2]], &[0.024, 0.02, 0.02], 1., &|_| limb); }
     }
-    ell(g, &m.at(v3(0., 0.41 + b, 0.39)), v3(0.055, 0.05, 0.05), rgb(0xa8654a), 5, 3, 0.);
-    ell(g, &m.at(v3(0., 0.29 + b, 0.365)), v3(0.09, 0.02, 0.03), rgb(0x4a2f2a), 4, 3, 0.);
+    let (r, open, slant) = [((0.019, 0.023), 0.88, 0.), ((0.018, 0.022), 0.76, 0.3), ((0.018, 0.022), 0.88, 0.1)][k];
+    let e = Eyes { at: v3([0.058, 0.044, 0.062][k], y, z), n: v3(0.38, 0.05, 1.), r, white: v3(0., 0., 0.), iris: rgb([0x34281c, 0x2c3a38, 0x32241a][k]), pupil: 0.6, lid: face, open: open * blink(t, 0.4 + k as f32 * 0.5), slant };
+    if near < 2 { eyes(g, &h, &e); }
+    // As small as this, an eye is two clean dots, one above the other; shut, only the lower one.
+    else { for s in [-1.0f32, 1.] { let p = h.pt(v3(e.at.x * s * 1.1, e.at.y, e.at.z)); let n = h.dir(v3(e.n.x * s, e.n.y, e.n.z)).norm(); let v = g.eye - p; if n.dot(v.norm()) < 0.3 { continue; } let q = p + v.norm() * 0.04; let c = g.shade(p, n, e.iris * 0.5); g.dot(q, 1, c); if e.open > 0.3 && px > 22. { g.dot(q + UP * (SF * (p - g.eye).dot(g.fw) * recip(g.focal)), 1, c); } } }
+    if near < 2 {
+        let ink = rgb(0x6a3830); let v = y - 0.055;
+        match k { TITTER => grin(g, &h, v3(0., v + 0.012, z + 0.04), 0.034, 0.026 + 0.012 * laugh, ink), GLIM => stroke(g, &h, &[v3(-0.016, v + 0.014, z + 0.01), v3(0., v + 0.008, z + 0.012), v3(0.016, v + 0.014, z + 0.01)], 0.005, v3(0., 0., 1.), ink), _ => stroke(g, &h, &[v3(-0.03, v + 0.018, z), v3(-0.008, v + 0.01, z + 0.004), v3(0.012, v + 0.01, z + 0.004), v3(0.034, v + 0.024, z)], 0.006, v3(0., 0., 1.), ink) }
+    }
+    match k {
+        // A bud on a stalk with two leaves.
+        TITTER => { let q = h.at(v3(0., 0.35, -0.02)).rz(0.12 * sin(t * 5.)); let top = v3(0.025, 0.125, 0.); tube(g, &q, SOFT, 4, 0, near, &[v3(0., 0., 0.), v3(-0.012, 0.06, 0.), top], &[0.016, 0.011, 0.012], 1., &|_| rgb(0x6a7c3c));
+            skin(g, &q.at(top).rz(-0.25), SOFT, 6, 3, near, &[[-0.01, 0., 0.01, 0.01], [0.012, 0., 0.036, 0.036], [0.034, 0., 0.045, 0.045], [0.064, 0., 0.028, 0.028], [0.095, 0., 0.004, 0.004]], &|i| if i < 2 { (rgb(0x8a9a4c), rgb(0x8a9a4c)) } else { (rgb(0xc8788c), rgb(0xdc94a0)) });
+            if near < 2 { for s in [-1.0f32, 1.] { leaf(g, q.pt(v3(0., 0.01, 0.)), q.pt(v3(0.11 * s, 0.045, 0.02)), q.z, 0.035, q.y * 0.02, rgb(0x8a9e48), rgb(0x74863c)); } } }
+        // Two wisps of light.
+        GLIM => for s in [-1.0f32, 1.] { let a = 0.015 * sin(t * 2. + s); tube(g, &h, SOFT, 4, 2, near, &[v3(0.004 * s, 0.4, 0.), v3((0.02 + a) * s, 0.465, -0.012), v3((0.075 + a) * s, 0.51, -0.01), v3((0.13 + a) * s, 0.495, 0.0), v3((0.135 + a) * s, 0.46, 0.005)], &[0.016, 0.009, 0.008, 0.009, 0.003], 1., &|_| rgb(0xe4e4b0)); let q = h.pt(v3((0.128 + a) * s, 0.468, 0.005)); g.glow(q, 0.12, rgb(0xe0e890) * 0.35); g.speck(q, (0.02 * px).max(0.7 * SF), rgb(0xfffce0)); },
+        // An autumn leaf, five lobes round a middle, bent down over its brow; the stem stands up.
+        _ => { let q = h.at(v3(0., 0.3, 0.)).rx(-0.12).rz(0.07 * sin(t * 2.7)); let (gold, red) = (rgb(0xc48638), rgb(0xa84c2a)); let o = g.vert(q.pt(v3(0., 0.09, -0.01)), q.y, gold);
+            let v = |g: &Gfx, j: usize| { let (sn, cs) = CIRCLE[10][j % 10]; let (sn, cs) = (cs, sn); let out = j & 1 == 1; let r = if out { [0.25, 0.27, 0.25, 0.3, 0.25][j / 2 % 5] } else { 0.165 }; let y = if out { -0.03 } else { 0.035 }; g.vert(q.pt(v3(sn * r, y, cs * r)), q.dir(v3(sn, 1.1, cs)).norm(), if out { red } else { gold * 0.92 }) };
+            let mut a = v(g, 0); for j in 1..=10 { let b = v(g, j); g.tri_mode(OPAQUE, &o, &a, &b, false); a = b; }
+            if near == 0 { for j in 0..5 { let (cs, sn) = CIRCLE[10][j * 2 + 1]; stroke(g, &q, &[v3(0., 0.089, -0.01), v3(sn * 0.12, 0.034, cs * 0.12), v3(sn * 0.22, -0.012, cs * 0.22)], 0.005, v3(sn, 1.1, cs), red * 0.85); } }
+            tube(g, &q, SOFT, 4, 2, near, &[v3(0., 0.08, 0.), v3(0.01, 0.13, -0.02), v3(0.045, 0.175, -0.04)], &[0.014, 0.011, 0.008], 1., &|_| rgb(0x7a4a2c)); }
+    }
+    restore(g, old);
 }
-
+/// Nana Burr: a very old burr-spirit, bent under a shawl of moss, who looks at the world over a pair of round spectacles.
+#[inline(never)]
+pub(super) fn nana(g: &mut Gfx, m: M, t: f32, hello: f32, d: f32) {
+    use crate::sculpt::*;
+    /// Small round spectacles, two rings of wire low on the nose, a bridge between them and the wires to the ears.
+    #[inline(never)]
+    fn rims(g: &mut Gfx, h: &M, near: usize) {
+        let brass = if near == 0 { rgb(0xb8863c) } else { rgb(0x8a5c28) }; let n = if near == 0 { 12 } else { 8 }; let (big, small) = if near == 0 { (0.056, 0.047) } else { (0.066, 0.046) };
+        for s in [-1.0f32, 1.] { let q = h.at(v3(0.072 * s, -0.002, 0.194)).ry(0.2 * s).rx(0.08); let nn = q.z.norm(); if nn.dot((g.eye - q.t).norm()) < -0.2 { continue; } let c = g.shade(q.t, nn, brass); let v = |g: &Gfx, j: usize| { let (a, b) = CIRCLE[n][j % n]; (g.project(q.pt(v3(a * big, b * big, 0.)), c), g.project(q.pt(v3(a * small, b * small, 0.)), c)) };
+            // From afar the glass is a pale round, so that the eye behind it still shows.
+            if near > 0 { let c = g.shade(q.t, nn, rgb(0xd8c09c)); let f = |g: &Gfx, j: usize| { let (a, b) = CIRCLE[6][j]; g.project(q.pt(v3(a * big, b * big, -0.012)), c) }; let (o, mut a) = (f(g, 0), f(g, 1)); for j in 2..6 { let b = f(g, j); g.tri_mode(OPAQUE, &o, &a, &b, false); a = b; } }
+            let mut a = v(g, 0); for j in 1..=n { let b = v(g, j); g.tri_mode(OPAQUE, &a.0, &b.0, &b.1, false); g.tri_mode(OPAQUE, &a.0, &b.1, &a.1, false); a = b; }
+            if near < 2 { stroke(g, h, &[v3(0.132 * s, 0.0, 0.184), v3(0.175 * s, 0.01, 0.12), v3(0.2 * s, 0.01, 0.03)], 0.006, v3(s, 0., 0.4), brass); } }
+        if near < 2 { stroke(g, h, &[v3(-0.022, 0.0, 0.205), v3(0., 0.01, 0.21), v3(0.022, 0.0, 0.205)], 0.006, v3(0., 0., 1.), brass); }
+    }
+    let (bark, dark, moss, hair) = (rgb(0x967a5c), rgb(0x64503c), rgb(0x728556), rgb(0xa2ae86)); let b = 0.006 * sin(t * 1.8); let m = m.rz(0.02 * sin(t * 0.9));
+    let (px, _) = detail(g, &m); let _ = d; let near = if px > 75. { 0 } else if px > 16. { 1 } else if px > 7. { 2 } else { 3 }; const WOOD: u8 = TEXTURED + crate::tex::STONE;
+    // Feet like two roots; a seed of a body, bent forward.
+    if near < 3 { for s in [-1.0f32, 1.] { foot(g, &m.at(v3(0.13 * s, 0., 0.06)).ry(0.35 * s), v3(0., 0., 0.08), 0.07, 0.1, 0.2, dark, near); } }
+    skin(g, &m, WOOD, 12, 0, near, &[[0.035, -0.04, 0.2, 0.18], [0.07, -0.04, 0.29, 0.27], [0.2, -0.05, 0.355, 0.33], [0.36, -0.03, 0.335, 0.32], [0.52, 0.03, 0.25, 0.25], [0.66, 0.1, 0.12, 0.12]], &|i| if i < 2 { (dark, dark) } else { (bark * 0.85, bark) });
+    // The shawl, crossed in front, with a berry for a pin.
+    drape(g, &m.at(v3(0., 0.385 + b, 0.02)).rx(0.16), FURRY, v3(0.375, 0.3, 0.36), 12, 4, near, &|x, z| if z > 0.8 { -0.05 } else if z > 0.3 { 0.2 } else if z > -0.3 { -0.12 } else { -0.3 - 0.1 * abs(x) }, moss, moss * 0.75);
+    // Twigs for arms: one holds the shawl, the other beckons to a friend.
+    if near < 3 { for s in [-1.0f32, 1.] {
+        let w = if s < 0. { hello } else { 0. }; let a = 0.05 * sin(t * 5.) * w; let e = v3(0.36 * s, 0.35, 0.2).lerp(v3(0.46 * s, 0.42, 0.14), w); let q = v3(0.08 * s, 0.31, 0.39).lerp(v3(0.5 * s + a, 0.66, 0.24), w); let o = (q - e).norm();
+        let a = v3(0.26 * s, 0.46, 0.06); tube(g, &m, SOFT, 6, 2, near, &[a, e.lerp(a, 0.2), e.lerp(q, 0.18), q, q + o * 0.03], &if near == 0 { [0.05, 0.036, 0.034, 0.028, 0.01] } else { [0.05, 0.042, 0.042, 0.038, 0.01] }, 1., &|_| dark.lerp(bark, 0.35));
+        if near < 2 && w > 0.4 { let u = o.cross(v3(0., 0., 1.)).norm(); for f in [-1.0f32, 0., 1.] { stroke(g, &m, &[q, q + o * 0.05 + u * (0.025 * f), q + o * 0.1 + u * (0.045 * f)], 0.012, v3(0., 0.2, 1.), dark.lerp(bark, 0.35)); } }
+    } }
+    if near == 0 { ell(g, &m.at(v3(0., 0.43 + b, 0.352)), v3(0.03, 0.03, 0.03), rgb(0xa8453c), 6, 4, 0.); }
+    // The head hangs low and forward.
+    let h = m.at(v3(0., 0.705 + b, 0.175)).rx(0.1).rz(0.05 * sin(t * 0.7)).ry(0.06 * sin(t * 0.43)); let face = rgb(0xb0926a);
+    skin(g, &h, SOFT, 10, 3, near, &[[-0.18, 0.05, 0.02, 0.02], [-0.165, 0.045, 0.085, 0.08], [-0.1, 0.02, 0.17, 0.155], [-0.02, 0.0, 0.195, 0.175], [0.08, -0.01, 0.18, 0.17], [0.15, -0.02, 0.12, 0.12], [0.18, -0.02, 0.02, 0.02]], &|i| (bark, if i == 2 { face.lerp(rgb(0xc87858), 0.25) } else { face }));
+    if near == 3 { ell(g, &h.at(v3(0., 0.1, -0.05)), v3(0.22, 0.14, 0.2), hair, 5, 3, 0.); return; }
+    // Moss for hair, parted over the brow and gathered in a bun, with a fern uncurling from it.
+    drape(g, &h.at(v3(0., 0.01, -0.02)), FURRY, v3(0.213, 0.2, 0.198), 12, 4, near, &|x, z| if z > 0. { lerp(-0.2, 0.66, smooth(0., 0.85, z)) } else if z > -0.2 { -0.25 } else { -0.55 - 0.1 * x * x }, hair, hair * 0.85);
+    skin(g, &h.at(v3(0., 0.17, -0.13)).rx(-0.5), FURRY, 9, 2, near, &[[-0.04, 0., 0.09, 0.09], [0.02, 0., 0.12, 0.12], [0.08, 0., 0.105, 0.105], [0.125, 0., 0.05, 0.05], [0.135, 0., 0.01, 0.01]], &|_| (hair, hair));
+    let a = 0.02 * sin(t * 1.3); tube(g, &h, SOFT, 5, 2, near, &[v3(0.02, 0.27, -0.17), v3(0.0, 0.34, -0.18), v3(0.03 + a, 0.4, -0.17), v3(0.1 + a, 0.41, -0.16), v3(0.125 + a, 0.35, -0.16), v3(0.09 + a, 0.325, -0.16)], &[0.02, 0.018, 0.017, 0.016, 0.014, 0.006], 1., &|_| rgb(0x7c9648));
+    // Kind crinkled eyes, a nose for the spectacles to slide down, and a tiny smile.
+    rims(g, &h, near);
+    eyes(g, &h, &Eyes { at: v3(0.076, 0.012, if near == 0 { 0.16 } else { 0.196 }), n: v3(0.36, 0., 1.), r: if near == 0 { (0.026, 0.028) } else { (0.024, 0.024) }, white: v3(0., 0., 0.), iris: rgb(0x4e3a2c), pupil: 0.55, lid: face, open: blink(t, 0.7) * 0.74, slant: 0.4 });
+    if near < 3 { tube(g, &h, SOFT, 6, 3, near, &[v3(0., 0.02, 0.158), v3(0., -0.02, 0.182), v3(0., -0.048, 0.197), v3(0., -0.07, 0.165)], &[0.005, 0.018, 0.03, 0.006], 0.9, &|_| rgb(0xa8785a)); }
+    stroke(g, &h, &[v3(-0.062, -0.082, 0.163), v3(-0.03, -0.1, 0.176), v3(0.03, -0.1, 0.176), v3(0.062, -0.082, 0.163)], 0.007, v3(0., 0., 1.), rgb(0x54382a));
+    if near == 0 { for s in [-1.0f32, 1.] { for v in [0.014f32, -0.008] { stroke(g, &h, &[v3(0.126 * s, 0.008 + v * 0.5, 0.137), v3(0.137 * s, 0.002 + v, 0.128), v3(0.15 * s, -0.008 + v * 1.5, 0.113)], 0.004, v3(0.7 * s, 0., 1.), face * 0.72); } } }
+}
 // ---- the test ----
 /// Goes where the arrow points, then up to whoever hides there, as a child would. True once that Nib hops along.
 fn seek(g: &mut Game, k: usize) -> bool { let near = about(g, k); g.walk_to(near, 0.8, 25.); for _ in 0..3 { let h = hide(g, k); g.walk_to(h, 1.2, 12.); g.rest(0.2); if found(g, k) { return true; } } false }

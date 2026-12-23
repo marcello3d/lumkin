@@ -1,6 +1,6 @@
 //! Thistledown: Crumb the baker mole has three hot buns for the three round houses about the green. They steam on the pet's back, and each has to
 //! reach a door while it is warm; once they cool, Crumb has fresh ones at once. Afterwards a party table on the green holds a bun every day.
-use super::*; use super::tales::*;
+use super::*; use super::tales::*; use crate::sculpt;
 const K: usize = THISTLE;
 pub const PLACE: Place = Place { region: K, r: REGIONS[K].r, collide, stand, draw, update, hint, act, mark, goal, ..NOTHING };
 
@@ -148,54 +148,179 @@ fn house(g: &mut Gfx, m: &M, c: V3, d: f32, night: f32) {
     let lit = 0.12 + 0.8 * night; ell(g, &m.at(v3(0., 0.55, 1.05)), v3(0.42, 0.72, 0.12), rgb(0x7a553a), 7, 4, 0.);
     if near { ell(g, &m.at(v3(0.24, 0.55, 1.17)), v3(0.05, 0.05, 0.05), bud, 4, 3, 0.2); for x in [-1.0f32, 1.0] { ell(g, &m.at(v3(0.78 * x, 1.0, 0.8)).ry(-0.77 * x), v3(0.2, 0.2, 0.08), rgb(0xffd488), 6, 3, lit); } }
 }
-/// One of the three neighbours: a small pear-shaped body for all, and for each its own colours and its own ears, crest or tail.
-pub(super) fn folk(g: &mut Gfx, m: &M, k: usize, d: f32, wave: f32, hold: bool, night: f32, t: f32) {
-    let (coat, pale, trim) = [(rgb(0x8aa05e), rgb(0xe8e2b8), rgb(0x5f8248)), (rgb(0xa892bc), rgb(0xf0e6ec), rgb(0xf4ecf4)), (rgb(0xbe7850), rgb(0xf2d6a8), rgb(0x7f4a3c))][k]; let lit = 0.06 * night;
-    if d > 400. { ell(g, &m.at(v3(0., 0.42, 0.)), v3(0.28, 0.44, 0.26), coat, 5, 3, lit); if d < 1000. { ell(g, &m.at(v3(0., 0.92, 0.)), v3(0.22, 0.14, 0.2), trim, 4, 3, lit); } return; }
-    let near = d < 100.; let b = 0.012 * sin(t * 2.2); if near { shadow(g, m.t + v3(0., 0.05, 0.), 0.42, 0.8); }
-    ell(g, &m.at(v3(0., 0.32, 0.)), v3(0.27 + b, 0.32, 0.25 + b), coat, 7, 4, lit); ell(g, &m.at(v3(0., 0.29, 0.14)), v3(0.18 + b, 0.23, 0.17 + b), pale, 7, 4, lit);
-    let h = m.at(v3(0., 0.71 + b, 0.02)).rz(0.08 * sin(t * 1.1)); ell(g, &h, v3(0.27, 0.225, 0.24), coat * 1.06, 7, 4, lit); ell(g, &h.at(v3(0., -0.07, 0.155)), v3(0.155, 0.105, 0.14), pale, 6, 4, lit); if near { ell(g, &h.at(v3(0., -0.02, 0.29)), v3(0.04, 0.028, 0.025), rgb(0x5a3a40), 4, 3, 0.); }
-    let shut = t * 0.27 - floor(t * 0.27) < 0.04;
-    for x in [-1.0f32, 1.0] {
-        let e = h.at(v3(0.125 * x, 0.04, 0.2)); ell(g, &e, v3(0.042, if shut { 0.01 } else { 0.058 }, 0.035), rgb(0x211a2c), 5, 3, 0.); if !shut && near { g.dot(e.pt(v3(0.012, 0.024, 0.04)), 1, rgb(0xfffaf0)); }
-        if near { ell(g, &m.at(v3(0.13 * x, 0.03, 0.1)), v3(0.09, 0.045, 0.13), coat * 0.75, 4, 3, lit); }
-        // Both hands round a bun, or one of them up to wave.
-        let a = if hold { 1.25 } else { 0.25 }; let up = if x > 0. { wave * (2.1 + 0.4 * sin(t * 8.)) } else { 0. }; let q = m.at(v3(0.22 * x, 0.5, 0.06)).rz(x * if hold { -0.45 } else { 0.4 + up }).rx(-a); ell(g, &q.at(v3(0., -0.13, 0.)), v3(0.05, 0.15, 0.055), coat * 0.92, 4, 3, lit);
-        match k {
-            0 => { let l = h.at(v3(0.2 * x, 0.12, -0.02)).rz(-x * (0.95 + 0.08 * sin(t * 1.9 + x))); ell(g, &l.at(v3(0., 0.2, 0.)), v3(0.11, 0.25, 0.035), trim, 6, 3, lit); if near { ell(g, &l.at(v3(0., 0.17, 0.025)), v3(0.045, 0.17, 0.03), pale * 0.95, 4, 3, lit); } }
-            1 => {}
-            _ => { let l = h.at(v3(0.1 * x, 0.18, 0.04)).rz(-x * 0.4).rx(0.12 * sin(t * 2.4 + x)); cone(g, &l, 0.022, 0.016, 0.22, 3, trim, lit); ell(g, &l.at(v3(0., 0.25, 0.)), v3(0.055, 0.055, 0.055), rgb(0xecc05c), 4, 3, lit + 0.15); }
-        }
-    }
-    match k {
-        // A crest of thistledown that stirs in every breath of wind.
-        1 => for i in 0..5 { let a = (i as f32 - 2.) * 0.42 + 0.06 * sin(t * 1.7 + i as f32); let l = h.at(v3(0., 0.12, -0.03)).rz(a); ell(g, &l.at(v3(0., 0.24, 0.)), v3(0.075, 0.2, 0.09), if i & 1 == 0 { trim } else { rgb(0xc78ad0) }, 5, 3, lit + 0.08); },
-        2 => for i in 0..3 { let j = i as f32; let l = m.at(v3(0.04 * sin(t * 1.5) * j, 0.16 + 0.17 * j, -0.26 - 0.09 * j * (2.2 - j))); ell(g, &l, v3(0.13, 0.12, 0.13) * (1. - 0.14 * j), if i & 1 == 0 { trim } else { pale }, 5, 3, lit); },
-        _ => {}
-    }
-    if hold { bun(g, &m.at(v3(0., 0.42, 0.34)), 1., night); }
+// ---- shaping the friends (Crumb, the neighbours, Ollo, Bulla and the choir) ----
+/// One skin along a bent spine: each row is a point (x, y, z), a half-width and a half-depth, listed from tail to nose or from neck to tail tip.
+/// `col` gives a colour for the back (or top) and one for the belly. Every other row is left out at play distance already, so the rows that matter come at
+/// even places. Answers where the ridge of the back runs, for crests.
+#[inline(never)]
+pub(super) fn spine(g: &mut Gfx, m: &M, mode: u8, seg: usize, ends: u8, near: usize, rows: &[[f32; 5]], col: &dyn Fn(usize) -> (V3, V3)) -> [V3; 12] {
+    let n = rows.len(); let mut at = [0u8; 12]; let mut k = 0; for i in 0..n { if near < 1 || i & 1 == 0 || i + 1 == n { at[k] = i as u8; k += 1; } }
+    let p = |i: usize| v3(rows[i][0], rows[i][1], rows[i][2]); let d = p(1) - p(0); let mut x = v3(if d.y + d.z < 0. { -1. } else { 1. }, 0., 0.); let mut ridge = [m.t; 12];
+    crate::models::loft(g, mode, &at[..k], seg.min([12, 8, 5, 4][near.min(3)]), ends, &mut |i| {
+        let d = (p((i + 1).min(n - 1)) - p(i.max(1) - 1)).norm(); x = (x - d * d.dot(x)).norm(); let y = d.cross(x) * rows[i][4]; ridge[i] = m.pt(p(i) + y); let (top, low) = col(i);
+        crate::models::Ring { c: m.pt(p(i)), x: m.dir(x) * rows[i][3], y: m.dir(y), top, low }
+    });
+    ridge
 }
-/// Crumb: a stout mole in soft taupe with broad pink paws, a long snout white with flour, an apron, and a baker's cap that has risen like dough.
+/// An upright body, like `sculpt::skin`, but with `few` it leaves out every other row, however near it is.
+#[inline(never)]
+pub(super) fn body(g: &mut Gfx, m: &M, mode: u8, seg: usize, near: usize, few: bool, rows: &[[f32; 4]; 8], col: &dyn Fn(usize) -> (V3, V3)) {
+    static FEW: [u8; 5] = [0, 2, 4, 6, 7]; static ALL: [u8; 8] = [0, 1, 2, 3, 4, 5, 6, 7];
+    crate::models::loft(g, mode, if few { &FEW } else { &ALL }, seg.min([12, 8, 5, 4][near.min(3)]), 1, &mut |i| { let [y, z, rx, rz] = rows[i]; let (top, low) = col(i); crate::models::Ring { c: m.pt(v3(0., y, z)), x: m.x * rx, y: m.z * -rz, top, low } });
+}
+/// A blade, petal or long ear from `root` to `tip`, folded along its middle by `fold`, and lit as if it faced `n`, so that it never turns black against the light.
+pub(super) fn blade(g: &mut Gfx, h: &M, root: V3, tip: V3, side: V3, wide: f32, at: f32, fold: V3, n: V3, c: V3, near: usize) {
+    let n = h.dir(n).norm(); let mid = root.lerp(tip, at); let v = |g: &Gfx, p: V3, k: f32| g.vert(h.pt(p), n, c * k); let (r, t, a, b) = (v(g, root, 0.72), v(g, tip, 1.08), v(g, mid - side * wide, 0.9), v(g, mid + side * wide, 1.04));
+    if near > 0 { g.tri_mode(OPAQUE, &r, &a, &t, false); g.tri_mode(OPAQUE, &r, &t, &b, false); return; }
+    let hi = root.lerp(tip, at + (1. - at) * 0.55); let (e, f, k, l) = (v(g, hi - side * (wide * 0.72), 0.96), v(g, hi + side * (wide * 0.72), 1.08), v(g, mid + fold, 0.82), v(g, hi + fold * 0.7, 0.9));
+    for (p, q, s) in [(&r, &a, &k), (&r, &k, &b), (&a, &e, &l), (&a, &l, &k), (&k, &l, &f), (&k, &f, &b), (&e, &t, &l), (&l, &t, &f)] { g.tri_mode(OPAQUE, p, q, s, false); }
+}
+/// The point on a head shaped by `spine` at `z`, `a` round from the top (half of PI is the side), for eyes and mouths.
+pub(super) fn on(rows: &[[f32; 5]], z: f32, a: f32) -> V3 {
+    let mut i = 0; while i + 2 < rows.len() && rows[i + 1][2] < z { i += 1; } let (p, q) = (rows[i], rows[i + 1]); let k = clamp((z - p[2]) * recip(q[2] - p[2]), 0., 1.);
+    v3(lerp(p[3], q[3], k) * sin(a), lerp(p[1], q[1], k) + lerp(p[4], q[4], k) * cos(a), z)
+}
+/// Which way the skin faces there, turned a little to the front by `ahead`, so that both eyes lie flush and still look the same way.
+pub(super) fn out(rows: &[[f32; 5]], z: f32, a: f32, ahead: f32) -> V3 {
+    let p = on(rows, z, a); let n = (on(rows, z, a + 0.05) - p).cross(on(rows, z + 0.01, a) - p).norm(); let n = if n.x * sin(a) + n.y * cos(a) < 0. { n * -1. } else { n }; (n + v3(0., 0., ahead)).norm()
+}
+/// The same for a pair of eyes on the head `h`: when the far one would only be a sliver on the outline, both turn out a little more and it is left away.
+pub(super) fn gaze(g: &Gfx, h: &M, rows: &[[f32; 5]], z: f32, a: f32, ahead: f32) -> V3 {
+    let p = h.pt(v3(0., 0., z)); let v = (g.eye - p).norm(); let mut n = out(rows, z, a, ahead); let turn = |n: V3| { let k = |s: f32| h.dir(v3(n.x * s, n.y, n.z)).norm().dot(v); k(1.).min(k(-1.)) };
+    if turn(n) < 0.46 { for i in 1..6 { if turn(n) < 0.08 { break; } n = out(rows, z, a, ahead - 0.14 * i as f32); } } n
+}
+/// A low ragged frill along the `ridge` that `spine` found, `high` above it at each row.
+#[inline(never)]
+pub(super) fn frill(g: &mut Gfx, m: &M, ridge: &[V3; 12], rows: &[[f32; 5]], high: &[f32], step: usize, low: V3, top: V3) {
+    let side = m.x * if m.x.dot(g.eye - m.t) > 0. { 1. } else { -1. }; let n = (side + sculpt::UP).norm(); let mut old = [Sv::default(); 2]; let mut i = 0;
+    while i < high.len() { let up = (ridge[i] - m.pt(v3(rows[i][0], rows[i][1], rows[i][2]))).norm(); let new = [g.vert(ridge[i] - up * 0.012, n, low), g.vert(ridge[i] + up * high[i], n, top)];
+        if i > 0 { g.tri_mode(OPAQUE, &old[0], &new[0], &new[1], false); g.tri_mode(OPAQUE, &old[0], &new[1], &old[1], false); } old = new; i += step; }
+}
+/// A mouth drawn round the snout: three points (z, a) from its corner to the middle, then the same mirrored.
+pub(super) fn grin(g: &mut Gfx, h: &M, rows: &[[f32; 5]], p: [(f32, f32); 3], w: f32, c: V3) {
+    let q = |i: usize| { let (z, a) = p[i]; on(rows, z, a) }; let f = |v: V3| v3(-v.x, v.y, v.z); let (a, b, e) = (q(0), q(1), q(2)); crate::sculpt::stroke(g, h, &[a, b, e, f(e), f(b), f(a)], w, v3(0., 0., 1.), c);
+}
+/// A leg or an arm in one skin: from inside the body over the joint to wrist and fingertips. `r` is its thickness at each, the last one that of the hand.
+#[inline(never)]
+pub(super) fn limb(g: &mut Gfx, m: &M, near: usize, p: [V3; 4], r: [f32; 4], c: V3, paw: V3) {
+    let palm = p[2].lerp(p[3], 0.5);
+    if near == 0 { crate::sculpt::tube(g, m, OPAQUE, 7, 3, 0, &[p[0] - (p[1] - p[0]).norm() * (r[0] * 0.7), p[0], p[0].lerp(p[1], 0.6), p[1], p[1].lerp(p[2], 0.55), p[2], palm, p[2].lerp(p[3], 0.95), p[3]], &[0.01, r[0] * 0.92, lerp(r[0], r[1], 0.45), r[1], lerp(r[1], r[2], 0.6), r[2], r[3], r[3] * 0.6, 0.006], 1., &|i| if i > 5 { paw } else if i == 5 { c.lerp(paw, 0.5) } else { c }); }
+    else { crate::sculpt::tube(g, m, OPAQUE, 4, 2, near, &[p[0], p[1], p[2], palm, p[3]], &[r[0], r[1], r[2], r[3], 0.01], 1., &|i| if i > 2 { paw } else { c }); }
+}
+/// Three fingers or toes, fanned out from `p` along `d`, `side` being the way they spread.
+pub(super) fn toes(g: &mut Gfx, m: &M, p: V3, d: V3, side: V3, r: f32, c: V3) {
+    for i in 0..3 { let q = p + side * (i as f32 - 1.); let e = q + d + side * (0.7 * (i as f32 - 1.)); crate::sculpt::tube(g, m, OPAQUE, 5, 2, 0, &[p.lerp(q, 0.6) - d * 0.5, q + d * 0.35, e, e + d * 0.12], &[r, r, r * 0.9, r * 0.2], 0.8, &|_| c); }
+}
+/// Cloth on a body: a sheet round it from `-half` to `half` about `face` (0 the front, PI the back). Each row is height, shift forward, half-width, half-depth and `half`.
+/// The last row is the hem; `dip` lets it hang in points.
+#[inline(never)]
+pub(super) fn wrap(g: &mut Gfx, m: &M, near: usize, face: f32, cols: usize, rows: &[[f32; 5]], dip: f32, c: V3, rim: V3) {
+    let cols = if near > 0 { (cols / 2).max(2) } else { cols.min(12) }; let mut old = [Sv::default(); 13]; let last = rows.len() - 1;
+    for (i, &[y, z, rx, rz, half]) in rows.iter().enumerate() {
+        let mut row = old; for j in 0..=cols {
+            let k = j as f32 * recip(cols as f32) * 2. - 1.; let a = face + half * k; let (s, u) = (sin(a), cos(a)); let y = if i == last { y - dip * abs(sin(k * PI * 2.)) } else { y };
+            let col = if i == last { rim } else if j == 0 || j == cols { if near > 0 { c.lerp(rim, 0.35) } else { rim } } else { c }; row[j] = g.vert(m.pt(v3(rx * s, y, z + rz * u)), m.dir(v3(s * recip(rx), 0.25 * recip(rx), u * recip(rz))).norm(), col);
+        }
+        if i > 0 { for j in 0..cols { g.tri_mode(OPAQUE, &old[j], &row[j + 1], &row[j], true); g.tri_mode(OPAQUE, &old[j], &old[j + 1], &row[j + 1], true); } } old = row;
+    }
+}
+/// A spot on the skin: a freckle, a nostril, a wart, a rosy cheek.
+pub(super) fn dab(g: &mut Gfx, m: &M, p: V3, n: V3, r: f32, c: V3) {
+    let (px, _) = crate::sculpt::detail(g, m); let q = m.pt(p); let n = m.dir(n).norm(); let v = (g.eye - q).norm(); let k = n.dot(v); if k < 0.2 || r * px < 0.45 * SF { return; }
+    let c = g.shade(q, n, c); g.speck(q + v * (0.6 * r * m.y.len()), r * px * (0.45 + 0.55 * k), c);
+}
+/// An open mouth: a dark oval lying on the skin, with a tongue in it.
+pub(super) fn maw(g: &mut Gfx, h: &M, p: V3, n: V3, rx: f32, ry: f32, c: V3) {
+    let q = h.pt(p); let n = h.dir(n).norm(); let v = (g.eye - q).norm(); if n.dot(v) < 0.1 { return; } let x = h.y.cross(n).norm() * h.y.len(); let y = n.cross(x);
+    for (k, dy, up, c) in [(1.0f32, 0.0f32, 0.035f32, c), (0.55, -0.42, 0.045, rgb(0xb86a64))] { let c = g.shade(q, n, c); let q = q + v * up; let at = |g: &Gfx, j: usize| { let (a, b) = CIRCLE[8][j]; g.project(q + x * (a * rx * k) + y * ((b * k + dy) * ry), c) };
+        let o = at(g, 0); for j in 1..7 { let (a, b) = (at(g, j), at(g, j + 1)); g.tri_mode(OPAQUE, &o, &a, &b, false); } }
+}
+/// The three neighbours, each from the ground up and from the nape to the nose: a slender hare, a round dormouse, a long marten.
+static BODY: [[[f32; 4]; 8]; 3] = [
+    [[0.03, -0.03, 0.10, 0.10], [0.10, -0.045, 0.18, 0.18], [0.21, -0.045, 0.192, 0.185], [0.34, -0.02, 0.162, 0.152], [0.46, 0.008, 0.148, 0.136], [0.56, 0.018, 0.13, 0.112], [0.64, 0.02, 0.10, 0.09], [0.71, 0.03, 0.08, 0.08]],
+    [[0.02, 0.0, 0.13, 0.12], [0.07, 0.0, 0.225, 0.205], [0.18, 0.012, 0.285, 0.27], [0.33, 0.015, 0.275, 0.265], [0.45, 0.01, 0.228, 0.215], [0.54, 0.01, 0.18, 0.165], [0.61, 0.015, 0.14, 0.13], [0.68, 0.02, 0.10, 0.10]],
+    [[0.03, -0.04, 0.10, 0.10], [0.11, -0.06, 0.168, 0.168], [0.23, -0.055, 0.172, 0.165], [0.39, -0.012, 0.142, 0.13], [0.54, 0.025, 0.132, 0.118], [0.66, 0.025, 0.122, 0.104], [0.75, 0.012, 0.098, 0.088], [0.83, 0.02, 0.085, 0.085]]];
+static FACE: [[[f32; 5]; 8]; 3] = [
+    [[0., 0.0, -0.165, 0.02, 0.02], [0., 0.005, -0.14, 0.092, 0.095], [0., 0.018, -0.045, 0.148, 0.145], [0., 0.015, 0.04, 0.15, 0.138], [0., -0.014, 0.112, 0.118, 0.105], [0., -0.034, 0.158, 0.09, 0.076], [0., -0.04, 0.186, 0.062, 0.052], [0., -0.03, 0.2, 0.012, 0.012]],
+    [[0., 0.0, -0.18, 0.02, 0.02], [0., 0.0, -0.15, 0.115, 0.10], [0., 0.01, -0.06, 0.198, 0.165], [0., 0.0, 0.04, 0.205, 0.16], [0., -0.022, 0.115, 0.165, 0.122], [0., -0.042, 0.165, 0.112, 0.086], [0., -0.048, 0.198, 0.066, 0.054], [0., -0.038, 0.214, 0.012, 0.012]],
+    [[0., 0.0, -0.15, 0.02, 0.02], [0., 0.0, -0.125, 0.085, 0.07], [0., 0.008, -0.05, 0.138, 0.105], [0., 0.008, 0.035, 0.14, 0.104], [0., -0.012, 0.112, 0.108, 0.082], [0., -0.028, 0.165, 0.074, 0.058], [0., -0.03, 0.20, 0.05, 0.042], [0., -0.022, 0.214, 0.01, 0.01]]];
+/// One of the three neighbours: Mallow, a slender hare with leaves for ears; Tuft, a round dormouse with a crest of thistledown; Bodkin, a long marten with
+/// two yellow-tipped feelers and a striped tail.
+pub(super) fn folk(g: &mut Gfx, m: &M, k: usize, d: f32, wave: f32, hold: bool, night: f32, t: f32) {
+    let (coat, pale, trim) = [(rgb(0x7d8759), rgb(0xcfc6a0), rgb(0x55713f)), (rgb(0x8c8098), rgb(0xbfb2b6), rgb(0xd0c8cc)), (rgb(0x96603f), rgb(0xdcbf94), rgb(0x5c3a30))][k]; let lit = 0.06 * night; let k = k.min(2);
+    if d > 400. { let w = [0.2, 0.28, 0.18][k]; ell(g, &m.at(v3(0., 0.42, 0.)), v3(w, 0.44, w), coat, 5, 3, lit); if d < 1000. { ell(g, &m.at(v3(0., [1.05, 0.95, 0.95][k], 0.)), v3(0.17, 0.17, 0.12), trim, 4, 3, lit); } return; }
+    let (_, lod) = sculpt::detail(g, m); let b = 0.012 * sin(t * 2.2); if d < 100. { shadow(g, m.t + v3(0., 0.05, 0.), 0.42, 0.8); }
+    let dark = coat * 0.66; let (face, fur) = (&FACE[k], if lod < 2 { FURRY } else { OPAQUE }); let (up, big) = [(0.80, 1.2), (0.72, 1.08), (0.89, 1.26)][k];
+    let q = m.scale(v3(1. + b, 1., 1. + b)); body(g, &q, fur, 9, lod, lod > 1 || lod > 0 && k == 2, &BODY[k], &|i| (coat, if i < 1 || i < 2 && k != 1 { coat } else { pale }));
+    let h = m.at(v3(0., up + b * 0.6, 0.03)).rz(0.07 * sin(t * 1.1)).ry(0.08 * sin(t * 0.6)).rx([0.04, 0.0, 0.05][k]).scale(v3(big, big, big));
+    // The dormouse and the marten have tails; the hare has a scut.
+    match k {
+        0 => ell(g, &m.at(v3(0., 0.17, -0.205)), v3(0.06, 0.065, 0.055), pale, 5, 3, lit),
+        1 => { let s = 0.03 * sin(t * 1.3); sculpt::tube(g, m, fur, 6, 2, lod, &[v3(0., 0.13, -0.18), v3(-0.02, 0.085, -0.30), v3(-0.11 + s * 0.5, 0.085, -0.385), v3(-0.205 + s, 0.15, -0.40), v3(-0.255 + s, 0.25, -0.385), v3(-0.25 + s * 1.5, 0.345, -0.36), v3(-0.22 + s * 2., 0.395, -0.345)], &[0.045, 0.05, 0.062, 0.078, 0.084, 0.062, 0.012], 1., &|i| coat.lerp(pale, 0.12 * i as f32)); }
+        _ => { let s = 0.04 * sin(t * 1.5); sculpt::tube(g, m, fur, 7, 2, lod, &[v3(0., 0.12, -0.15), v3(0.01, 0.085, -0.28), v3(0.03 + s * 0.3, 0.14, -0.38), v3(0.05 + s * 0.6, 0.25, -0.42), v3(0.06 + s, 0.36, -0.41), v3(0.05 + s * 1.3, 0.47, -0.38), v3(0.03 + s * 1.6, 0.58, -0.37)], &[0.06, 0.068, 0.082, 0.09, 0.085, 0.066, 0.01], 1., &|i| if i == 0 { coat } else if i & 1 == 0 { trim } else { pale * 0.9 }); }
+    }
+    for x in [-1.0f32, 1.0] {
+        // Haunch, shin and foot; the hare's are the longest.
+        if lod < 3 { let (hx, lx, z) = [(0.125, 0.135, 0.27), (0.13, 0.155, 0.225), (0.112, 0.125, 0.225)][k];
+            if k != 1 { crate::models::fur(g, &m.at(v3(hx * x, 0.165, 0.015)).rx(0.35).ry(0.12 * x), v3(0.078, 0.125, 0.135), coat * 0.97, if lod == 0 { 10 } else { 6 }, if lod == 0 { 7 } else { 4 }, lit); }
+            sculpt::tube(g, m, OPAQUE, 6, 3, lod, &[v3(lx * x, 0.035, -0.06), v3(lx * x, 0.04, 0.02), v3((lx + 0.012) * x, 0.034, z * 0.8), v3((lx + 0.015) * x, 0.026, z)], &[0.02, 0.05, 0.055, 0.016], 0.75, &|_| dark); }
+        // Both hands round a bun, or one of them up to wave.
+        let w = if x > 0. && !hold { wave } else { 0. }; let sw = 0.05 * sin(t * 8.) * w; let (sx, sy) = [(0.088, 0.555), (0.15, 0.50), (0.088, 0.655)][k];
+        let rest = [(v3(0.168, 0.425, 0.085), v3(0.07, 0.475, 0.175)), (v3(0.245, 0.385, 0.155), v3(0.12, 0.42, 0.265)), (v3(0.16, 0.515, 0.085), v3(0.066, 0.565, 0.175))][k]; let raise = (v3(sx + 0.13, sy + 0.0, 0.08), v3(sx + 0.205 + sw, sy + 0.165, 0.13)); let (by, bz) = [(0.41, 0.275), (0.40, 0.345), (0.50, 0.265)][k]; let clasp = (v3(sx + 0.085, by + 0.01, bz * 0.42), v3(0.13, by - 0.02, bz - 0.07));
+        let (e, f) = if hold { clasp } else { (rest.0.lerp(raise.0, w), rest.1.lerp(raise.1, w)) }; let j = (f - e).norm(); let droop = [v3(-0.016, -0.062, 0.035), v3(-0.045, -0.045, 0.03), v3(-0.012, -0.066, 0.03)][k]; let end = f + if hold { v3(-0.02, 0.01, 0.055) } else { droop.lerp(j * 0.065, w) }; let flip = |v: V3| v3(v.x * x, v.y, v.z);
+        limb(g, m, lod, [v3(sx * x, sy, 0.02), flip(e), flip(f), flip(end)], [[0.066, 0.052, 0.04, 0.046], [0.078, 0.062, 0.046, 0.052], [0.062, 0.05, 0.039, 0.045]][k], coat, dark);
+    }
+    // One skin from the nape to the nose, pale under the chin.
+    spine(g, &h, fur, 9, 3, lod, face, &|i| if i == 7 { (rgb(0x54383a), rgb(0x54383a)) } else if i > 4 { (coat.lerp(pale, 0.55), pale) } else { (coat * 1.04, pale) });
+    let (z, a, r) = [(0.098, 1.0, 0.033), (0.112, 0.98, 0.037), (0.108, 0.95, 0.027)][k]; sculpt::eyes(g, &h, &sculpt::Eyes { at: on(face, z, a), n: gaze(g, &h, face, z, a, 0.22), r: (r, r * 1.06), white: v3(0., 0., 0.), iris: [rgb(0x4a3422), rgb(0x3a2a28), rgb(0x4e3620)][k], pupil: 0.84, lid: coat, open: if wave > 0.6 { 0.7 } else if lod > 0 { 0.94 } else { [0.74, 0.8, 0.78][k] } * sculpt::blink(t, k as f32), slant: [0.26, 0.2, 0.12][k] });
+    if lod == 0 { let e = face[5][2]; grin(g, &h, face, [(e - 0.012, 2.05), (e + 0.02, 2.5), (e + 0.03, 3.05)], 0.006, dark * 0.6); dab(g, &h, v3(0., face[7][1] + 0.01, face[7][2] - 0.004), v3(0., 0.2, 1.), 0.018, rgb(0x54383a)); } else if lod == 1 { dab(g, &h, v3(0., face[7][1], face[7][2]), v3(0., 0.2, 1.), 0.02, rgb(0x54383a)); }
+    match k {
+        // Leaves for ears, one of them a little tired.
+        0 => for x in [-1.0f32, 1.0] { let s = 0.05 * sin(t * 1.9 + x); let root = v3(0.062 * x, 0.12, -0.045); let tip = if x > 0. { v3(0.17 + s, 0.46, -0.10) } else { v3(-0.31 + s, 0.33, -0.06) };
+            blade(g, &h, root, tip, if x > 0. { v3(0.93, -0.3, 0.25) } else { v3(0.52, 0.85, -0.2) }, 0.074, 0.42, v3(0.008 * x, 0., -0.03), if m.z.dot(g.eye - m.t) > 0. { v3(0.2 * x, 0.6, 0.8) } else { v3(0.2 * x, 0.4, -0.9) }, trim, lod); if lod == 0 { sculpt::stroke(g, &h, &[root + v3(0., 0.04, 0.012), root.lerp(tip, 0.45) + v3(0.008 * x, 0., -0.012), root.lerp(tip, 0.92)], 0.006, v3(0., 0.1, 1.), pale * 0.9); } },
+        // Thistledown that stirs in every breath of wind, and two round ears.
+        1 => { for x in [-1.0f32, 1.0] { ell(g, &h.at(v3(0.165 * x, 0.125, -0.03)).ry(0.35 * x).rz(-0.6 * x), v3(0.082, 0.09, 0.024), coat.lerp(rgb(0x9a7478), 0.4), 7, 3, lit); }
+            let c = v3(0., 0.15, -0.045); let e = g.eye - h.t; let e = v3(h.x.dot(e), h.y.dot(e), h.z.dot(e)).norm(); crate::models::fur(g, &h.at(c), v3(0.105, 0.085, 0.095), rgb(0x8d6f96), if lod == 0 { 9 } else { 5 }, if lod == 0 { 6 } else { 3 }, lit);
+            if lod < 3 { for i in 0..if lod == 0 { 18 } else { 6 } { let f = i as f32; let s = 0.05 * sin(t * 1.5 + f);
+                // Close by the down stands up all round; from afar it is a fan that always shows its broad side.
+                let d = if lod == 0 { let (a, u) = (f * 2.4, 0.12 + f * 0.062 + s); v3(sin(u) * sin(a), cos(u), sin(u) * cos(a)) } else { let u = (f - 2.5) * 0.44 + s; v3(sin(u) * e.z, cos(u), -sin(u) * e.x) };
+                blade(g, &h, c + d * 0.05, c + d * (0.235 - 0.02 * (i % 3) as f32), d.cross(e).norm(), if lod == 0 { 0.021 } else { 0.03 }, 0.62, v3(0., 0., 0.), v3(d.x * 0.5, 0.8, e.z * 0.6), if i & 1 == 0 { trim * 1.12 } else { rgb(0xc4a8cc) }, 1); } } }
+        // Small round ears, and feelers with yellow tips.
+        _ => for x in [-1.0f32, 1.0] { ell(g, &h.at(v3(0.105 * x, 0.075, -0.045)).ry(0.4 * x).rz(-0.6 * x), v3(0.042, 0.052, 0.018), trim, 5, 3, lit); let s = 0.03 * sin(t * 2.4 + x); let tip = v3(0.125 * x + s, 0.285, 0.035); if lod > 0 { if lod < 3 { sculpt::tube(g, &h, OPAQUE, 3, 0, 1, &[v3(0.035 * x, 0.085, 0.02), v3(0.055 * x + s * 0.3, 0.19, 0.0), tip], &[0.012, 0.010, 0.009], 1., &|_| trim); } } else { sculpt::tube(g, &h, OPAQUE, 4, 0, 1, &[v3(0.035 * x, 0.085, 0.02), v3(0.048 * x + s * 0.2, 0.165, 0.0), v3(0.076 * x + s * 0.5, 0.235, 0.005), tip], &[0.012, 0.010, 0.009, 0.008], 1., &|_| trim); } ell(g, &h.at(tip), v3(0.028, 0.03, 0.028), rgb(0xd2a64a), if lod == 0 { 6 } else { 4 }, if lod == 0 { 4 } else { 3 }, lit + 0.12); },
+    }
+    if hold { let (y, z) = [(0.41, 0.275), (0.40, 0.345), (0.50, 0.265)][k]; bun(g, &m.at(v3(0., y, z)).scale(v3(0.86, 0.9, 0.86)), 1., night); }
+}
+/// Crumb from the ground to the shoulders, his head from the nape to the pink tip of his nose, and his apron.
+static MOLE: [[f32; 4]; 8] = [[0.03, 0.0, 0.22, 0.20], [0.10, 0.0, 0.345, 0.315], [0.26, 0.015, 0.392, 0.365], [0.42, 0.015, 0.378, 0.352], [0.58, 0.01, 0.325, 0.298], [0.72, 0.01, 0.262, 0.24], [0.83, 0.015, 0.21, 0.20], [0.92, 0.02, 0.15, 0.15]];
+static MOLE_HEAD: [[f32; 5]; 9] = [[0., -0.03, -0.24, 0.03, 0.03], [0., -0.02, -0.20, 0.14, 0.135], [0., 0.0, -0.09, 0.225, 0.20], [0., 0.0, 0.03, 0.232, 0.195], [0., -0.02, 0.13, 0.18, 0.15], [0., -0.042, 0.215, 0.112, 0.092], [0., -0.05, 0.285, 0.066, 0.056], [0., -0.045, 0.335, 0.046, 0.042], [0., -0.04, 0.36, 0.012, 0.012]];
+/// Crumb: a stout velvet mole with broad pink hands, a short pointed snout, tiny contented eyes, an apron, and a baker's cap that has risen like dough.
 pub(super) fn crumb(s: &Game, g: &mut Gfx, p: V3, d: f32, night: f32) {
     let t = s.t; let step = s.tales.step[K]; let to = v3(s.pos.x - p.x, 0., s.pos.z - p.z); let near = smooth(9., 6., to.len()); let out = -2.0; let yaw = out + wrap_angle(atan2(to.x, to.z) - out) * near;
     let glad = if step >= READY { abs(sin(t * 4.)) * 0.09 * near } else { 0. }; let b = 0.018 * sin(t * 2.); let m = M::trans(p + v3(0., glad, 0.)).ry(yaw); let lit = 0.06 * night;
-    let (coat, pink, linen, flour) = (rgb(0x8d7a88), rgb(0xe0a294), rgb(0xe9e0cc), rgb(0xfbf5ea));
-    if d > 625. { ell(g, &m.at(v3(0., 0.45, 0.)), v3(0.4, 0.5, 0.38), coat, 5, 3, lit); ell(g, &m.at(v3(0., 1.08, 0.)), v3(0.27, 0.17, 0.27), flour, 5, 3, lit); return; }
-    shadow(g, p + v3(0., 0.05, 0.), 0.58, 0.9);
-    fur(g, &m.at(v3(0., 0.42, 0.)), v3(0.4 + b, 0.44, 0.37 + b), coat, 8, 5, lit); ell(g, &m.at(v3(0., 0.36, 0.16)), v3(0.3 + b, 0.34, 0.28 + b), linen, 7, 5, lit);
-    let h = m.at(v3(0., 0.84 + b, 0.06)).rz(0.06 * sin(t * 0.9)); fur(g, &h, v3(0.31, 0.26, 0.29), coat * 1.08, 8, 5, lit);
+    let (coat, pink, linen, flour) = (rgb(0x74666e), rgb(0xc98c80), rgb(0xcfc4ac), rgb(0xe2dacb));
+    if d > 625. { ell(g, &m.at(v3(0., 0.45, 0.)), v3(0.39, 0.5, 0.37), coat, 5, 3, lit); ell(g, &m.at(v3(0., 1.16, 0.)), v3(0.25, 0.17, 0.25), flour, 5, 3, lit); return; }
+    shadow(g, p + v3(0., 0.05, 0.), 0.58, 0.9); let (_, lod) = sculpt::detail(g, &m); let fur = if lod < 2 { FURRY } else { OPAQUE };
+    let q = m.scale(v3(1. + b, 1., 1. + b)); body(g, &q, fur, 10, lod, lod > 1, &MOLE, &|_| (coat, coat * 1.12));
+    // The apron: a bib that widens over the belly, its band, and a bow behind.
+    let bib = |i: usize, half: f32, o: f32| { let [y, z, rx, rz] = MOLE[i]; [y, z, rx + o, rz + o, half] };
+    if lod < 3 { wrap(g, &q, lod, 0., 12, &[bib(5, 0.55, 0.012), bib(4, 0.75, 0.014), bib(3, 1.25, 0.016), bib(2, 1.3, 0.02), [0.15, 0.01, 0.392, 0.365, 1.2]], 0., linen, linen * 0.8);
+        wrap(g, &q, lod, PI, 16, &[[0.445, 0.015, 0.385, 0.36, 2.0], [0.395, 0.015, 0.392, 0.366, 2.0]], 0., linen * 0.85, linen * 0.78);
+        if lod < 2 && m.z.dot(g.eye - p) < 0.6 { let o = v3(0., 0.42, -0.36); for x in [-1.0f32, 1.0] { blade(g, &q, o, v3(0.075 * x, 0.25, -0.385), v3(1., 0.3 * x, 0.), 0.026, 0.7, v3(0., 0., -0.01), v3(0.3 * x, 0.4, -1.), linen * 0.86, lod); ell(g, &q.at(v3(0.075 * x, 0.44, -0.355)).rz(0.45 * x).ry(0.25 * x), v3(0.07, 0.036, 0.024), linen * 0.94, 7, 4, lit); } ell(g, &q.at(o), v3(0.026, 0.028, 0.024), linen * 0.84, 6, 4, lit); }
+        if lod == 0 { sculpt::stroke(g, &q, &[v3(-0.16, 0.36, 0.352), v3(-0.05, 0.345, 0.395), v3(0.05, 0.345, 0.395), v3(0.16, 0.36, 0.352)], 0.006, v3(0., 0., 1.), linen * 0.62); for x in [-1.0f32, 1.0] { sculpt::stroke(g, &q, &[v3(0.128 * x, 0.71, 0.232), v3(0.148 * x, 0.80, 0.178), v3(0.142 * x, 0.88, 0.115)], 0.016, v3(0.35 * x, 0.3, 1.), linen * 0.92); } } }
     // The snout sniffs at whatever comes near.
-    let n = h.at(v3(0., -0.05, 0.2)).rx(-0.12 + 0.05 * sin(t * 5.) * near); ell(g, &n.at(v3(0., 0., 0.12)), v3(0.13, 0.11, 0.22), coat.lerp(pink, 0.55), 6, 4, lit); ell(g, &n.at(v3(0., 0.025, 0.27)), v3(0.095, 0.085, 0.1), flour, 6, 4, lit + 0.1); ell(g, &n.at(v3(0., -0.005, 0.36)), v3(0.045, 0.04, 0.035), pink * 0.95, 5, 3, lit);
-    let shut = t * 0.29 - floor(t * 0.29) < 0.04;
-    for x in [-1.0f32, 1.0] {
-        ell(g, &h.at(v3(0.165 * x, 0.065, 0.215)), v3(0.075, 0.085, 0.06), flour * 0.92, 5, 3, lit); let e = h.at(v3(0.165 * x, 0.06, 0.262)); ell(g, &e, v3(0.042, if shut { 0.01 } else { 0.055 }, 0.03), rgb(0x1f1828), 5, 3, 0.); if !shut && d < 200. { g.dot(e.pt(v3(0.012, 0.022, 0.035)), 1, rgb(0xfffaf0)); }
-        ell(g, &m.at(v3(0.18 * x, 0.04, 0.16)), v3(0.13, 0.06, 0.19), pink * 0.85, 5, 3, lit);
-    }
-    cone(g, &h.at(v3(0., 0.17, -0.03)), 0.235, 0.25, 0.1, 7, linen, lit); ell(g, &h.at(v3(0.03, 0.36, -0.05)).rz(-0.15), v3(0.32 + b, 0.17, 0.31 + b), flour, 7, 4, lit);
+    let h = m.at(v3(0., 0.93 + b, 0.075)).rz(0.05 * sin(t * 0.9)).rx(0.05 + 0.03 * sin(t * 5.) * near);
+    spine(g, &h, fur, 10, 3, lod, &MOLE_HEAD, &|i| if i > 6 { (pink, pink) } else if i > 5 { (coat.lerp(pink, 0.6), pink) } else { (coat * 1.05, coat.lerp(flour, if i > 3 { 0.35 } else { 0.15 })) });
+    sculpt::eyes(g, &h, &sculpt::Eyes { at: on(&MOLE_HEAD, 0.155, 0.92), n: gaze(g, &h, &MOLE_HEAD, 0.155, 0.92, 0.3), r: (0.031, 0.032), white: v3(0., 0., 0.), iris: rgb(0x4a342c), pupil: 0.7, lid: coat * 0.7, open: if lod > 0 { 0.94 } else { 0.8 } * sculpt::blink(t, 2.), slant: 0.2 });
+    if lod == 0 { grin(g, &h, &MOLE_HEAD, [(0.215, 2.1), (0.25, 2.45), (0.28, 3.0)], 0.007, coat * 0.45); for x in [-1.0f32, 1.0] { dab(g, &h, on(&MOLE_HEAD, 0.352, 0.7 * x), v3(0.5 * x, 0.2, 1.), 0.007, pink * 0.5); } }
+    for x in [-1.0f32, 1.0] { sculpt::foot(g, &m.at(v3(0.17 * x, 0., 0.15)).ry(-0.25 * x), v3(0., 0., 0.02), 0.085, 0.09, 0.2, pink * 0.82, lod); if lod == 0 { toes(g, &m, v3(0.20 * x, 0.028, 0.30), v3(0.02 * x, 0., 0.045), v3(0.045, 0., -0.01 * x), 0.02, pink * 0.82); } }
+    // A cap of soft linen, fuller above than its band and sinking to one side.
+    let c = h.at(v3(0., 0.115, -0.045)).rx(-0.14).rz(-0.06); spine(g, &c, sculpt::SOFT, 11, 2, lod, &[[0., 0., 0., 0.19, 0.19], [0., 0.075, 0., 0.186, 0.186], [0.005, 0.10, 0., 0.222, 0.215], [0.015, 0.165, -0.005, 0.27 + b, 0.258], [0.045, 0.24, -0.01, 0.258 + b, 0.248], [0.09, 0.305, -0.02, 0.172, 0.166], [0.12, 0.33, -0.02, 0.01, 0.01]], &|i| if i < 2 { (linen * 0.95, linen * 0.95) } else if i == 2 { (flour * 0.82, flour * 0.82) } else { (flour, flour) });
     // While he has buns to give he holds them out on a board; otherwise he waves.
-    let tray = step == NEW || carries(s) && !hot(s); let wave = near * (1.9 + 0.35 * sin(t * 7.));
-    for x in [-1.0f32, 1.0] { let a = if tray { m.at(v3(0.33 * x, 0.56, 0.08)).rx(-1.2) } else { m.at(v3(0.35 * x, 0.58, 0.06)).rz(x * (0.35 + if x > 0. { wave } else { 0. })) }; ell(g, &a.at(v3(0., -0.13, 0.)), v3(0.075, 0.17, 0.08), coat * 0.95, 5, 3, lit); ell(g, &a.at(v3(0., -0.31, 0.02)), v3(0.1, 0.09, 0.05), pink, 5, 3, lit); }
-    if tray { let b = m.at(v3(0., 0.47, 0.56)); cone(g, &square(&b, 0.36, 0.17), 1., 1., 0.035, 4, rgb(0xa27a4e), lit); for i in 0..3 { bun(g, &b.at(v3((i as f32 - 1.) * 0.23, 0.1, 0.)).scale(v3(0.72, 0.8, 0.72)), 1., night); } steam(g, b.pt(v3(0., 0.2, 0.)), 0.7, 0.8, t); }
+    let tray = step == NEW || carries(s) && !hot(s); let sw = 0.06 * sin(t * 7.) * near;
+    for x in [-1.0f32, 1.0] { let w = if x > 0. { near } else { 0. }; let sh = v3(0.19 * x, 0.68, 0.03);
+        let (e, f, j) = if tray { (v3(0.385 * x, 0.50, 0.15), v3(0.345 * x, 0.445, 0.36), v3(-0.03 * x, 0.0, 0.14)) } else { (v3(0.40 * x, 0.50, 0.06).lerp(v3(0.41 * x, 0.66, 0.10), w), v3(0.375 * x, 0.36, 0.17).lerp(v3(0.46 * x + sw, 0.86, 0.17), w), v3(-0.01 * x, -0.12, 0.05).lerp(v3(0.03 * x + sw, 0.14, 0.02), w)) };
+        limb(g, &m, lod, [sh, e, f, f + j], [0.12, 0.09, 0.062, 0.082], coat, pink); if lod == 0 { toes(g, &m, f + j * 0.8, j * 0.42, if tray { v3(0.045, 0.02, 0.) } else { v3(0.05, 0., 0.01) }, 0.022, pink * 1.05); } }
+    if tray { let b = m.at(v3(0., 0.47, 0.56)); cone(g, &square(&b, 0.36, 0.17), 1., 1., 0.035, 4, rgb(0x8a6848), lit); for i in 0..3 { bun(g, &b.at(v3((i as f32 - 1.) * 0.23, 0.1, 0.)).scale(v3(0.72, 0.8, 0.72)), 1., night); } steam(g, b.pt(v3(0.12, 0.16, 0.05)), 0.4, 0.5, t); }
     if step == NEW || step == READY || tray { g.glow(p + v3(0., 1.8 + 0.08 * sin(t * 4.), 0.), 0.35, rgb(0xffd050)); }
 }
 /// The oven: a dome of clay with a fire in its mouth and a stub of chimney.

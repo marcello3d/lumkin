@@ -183,56 +183,105 @@ fn leaf(g: &mut Gfx, p: V3, turn: f32, d: f32) {
     for j in 0..n { let (a, b) = (at(j), at(j + 1)); let c = if j & 1 == 0 { green } else { green * 0.93 }; let (q, r) = (ink(g, a, LEAF * 0.9, 0., c), ink(g, b, LEAF * 0.9, 0., c)); g.tri::<OPAQUE>(mid, q, r, false);
         if d < 400. { let (e, f) = (ink(g, a, LEAF, 0.07, c * 1.25), ink(g, b, LEAF, 0.07, c * 1.25)); g.tri::<OPAQUE>(q, e, f, false); g.tri::<OPAQUE>(q, f, r, false); } }
 }
-/// One of the choir. Nib is a small round one with frilled cheeks, Dumple a plump one under a water flower, Loo a tall one with a crest of reed.
+/// The choir. Nib, a small newt with gill feathers, and Loo, a tall mudfish on her own tail, from the neck to the tail; Dumple, a plump frog, from the ground up.
+static NIB: [[f32; 5]; 7] = [[0., 0.36, 0.0, 0.10, 0.10], [0., 0.27, 0.01, 0.135, 0.125], [0., 0.16, 0.01, 0.155, 0.145], [0., 0.085, -0.09, 0.105, 0.10], [0.03, 0.06, -0.21, 0.055, 0.06], [0.11, 0.075, -0.29, 0.025, 0.055], [0.20, 0.13, -0.30, 0.004, 0.01]];
+static DUMPLE: [[f32; 4]; 8] = [[0.02, 0.0, 0.23, 0.205], [0.07, 0.0, 0.30, 0.265], [0.15, 0.005, 0.337, 0.302], [0.24, 0.01, 0.33, 0.298], [0.32, 0.015, 0.295, 0.27], [0.40, 0.02, 0.242, 0.22], [0.46, 0.02, 0.205, 0.185], [0.52, 0.02, 0.17, 0.15]];
+static LOO: [[f32; 5]; 8] = [[0., 0.70, 0.01, 0.11, 0.11], [0., 0.58, 0.005, 0.142, 0.132], [0., 0.43, 0.02, 0.165, 0.155], [0., 0.28, 0.025, 0.15, 0.15], [0., 0.15, -0.02, 0.108, 0.115], [0., 0.075, -0.13, 0.07, 0.08], [0., 0.07, -0.25, 0.038, 0.06], [0., 0.10, -0.33, 0.012, 0.05]];
+static CHEEK: [[[f32; 5]; 7]; 3] = [
+    [[0., 0.0, -0.16, 0.02, 0.02], [0., 0.0, -0.13, 0.12, 0.08], [0., 0.01, -0.04, 0.21, 0.125], [0., 0.01, 0.05, 0.225, 0.13], [0., -0.002, 0.13, 0.178, 0.105], [0., -0.015, 0.185, 0.10, 0.062], [0., -0.02, 0.205, 0.015, 0.012]],
+    [[0., -0.03, -0.20, 0.03, 0.03], [0., -0.015, -0.16, 0.17, 0.095], [0., 0.0, -0.05, 0.285, 0.15], [0., 0.0, 0.07, 0.305, 0.15], [0., -0.015, 0.175, 0.24, 0.115], [0., -0.03, 0.245, 0.135, 0.068], [0., -0.035, 0.27, 0.02, 0.015]],
+    [[0., 0.0, -0.14, 0.02, 0.02], [0., 0.0, -0.115, 0.08, 0.085], [0., 0.01, -0.03, 0.142, 0.135], [0., 0.005, 0.06, 0.155, 0.13], [0., -0.012, 0.145, 0.125, 0.098], [0., -0.03, 0.205, 0.072, 0.058], [0., -0.035, 0.225, 0.012, 0.012]]];
+/// One of the choir: Nib with his gill feathers, Dumple under a water flower, Loo with a tuft of reed.
 pub(super) fn singer(g: &mut Gfx, m: &M, k: usize, d: f32, sing: f32, glad: f32, night: f32, t: f32) {
-    let (w, h) = [(0.25, 0.25), (0.34, 0.3), (0.21, 0.4)][k]; let coat = HUE[k]; let pale = coat.lerp(rgb(0xfff2d4), 0.68); let lit = 0.07 * night; let b = 0.012 * sin(t * 2.1);
-    if d > 625. { ell(g, &m.at(v3(0., h, 0.)), v3(w, h, w), coat, 5, 3, lit); return; } let near = d < 100.;
-    let body = m.at(v3(0., h * 0.95, 0.)); ell(g, &body, v3(w + b, h * (1. + 0.06 * sing), w * 0.94 + b), coat, 8, 5, lit);
+    use super::thistle::{blade, body, dab, frill, grin, limb, maw, on, spine, toes}; use crate::sculpt;
+    let k = k.min(2); let coat = [rgb(0xaa6450), rgb(0x5a7888), rgb(0x98803f)][k]; let pale = coat.lerp(rgb(0xe8dcc0), 0.62); let dark = coat * 0.7; let lit = 0.07 * night; let b = 0.012 * sin(t * 2.1);
+    if d > 625. { let (w, h) = [(0.2, 0.25), (0.31, 0.32), (0.17, 0.42)][k]; ell(g, &m.at(v3(0., h, 0.)), v3(w, h, w), coat, 5, 3, lit); return; }
+    let (_, lod) = sculpt::detail(g, m); let two = |_: usize| (coat, pale); let open = sing.max(glad * 0.5); let front = m.z.dot(g.eye - m.t) > 0.;
+    match k {
+        0 => { let mut r = NIB; r[5][0] += 0.02 * sin(t * 1.6); r[6][0] += 0.04 * sin(t * 1.6); spine(g, m, sculpt::SOFT, 9, 2, lod, &r, &two); }
+        1 => body(g, &m.scale(v3(1. + b, 1., 1. + b)), sculpt::SOFT, 10, lod, lod > 1, &DUMPLE, &two),
+        _ => { let mut r = LOO; r[6][0] = 0.02 * sin(t * 1.4); r[7][0] = 0.05 * sin(t * 1.4); let ridge = spine(g, m, sculpt::SOFT, 9, 2, lod, &r, &two); let fin = coat.lerp(rgb(0x8a5a30), 0.5);
+            // A tail fin spread on the leaf behind her, and a sail down her back.
+            let root = v3(r[7][0], 0.10, -0.31); for x in [-1.0f32, 1.0] { blade(g, m, root, root + v3(0.10 * x + r[7][0], 0.15, -0.13), v3(0.5, -0.4 * x, 0.6 * x), 0.05, 0.5, v3(0., 0., -0.015), v3(0., 1., -0.3), fin, lod); }
+            if lod < 2 { static HIGH: [f32; 7] = [0.0, 0.05, 0.085, 0.065, 0.075, 0.045, 0.0]; frill(g, m, &ridge, &r, &HIGH, lod + 1, coat, fin); } }
+    }
+    let up = [0.425, 0.545, 0.765][k]; let face = &CHEEK[k]; let h = m.at(v3(0., up + b, [0.02, 0.03, 0.02][k])).rx(-0.10 * sing).rz(0.05 * sin(t * 0.9));
     // The throat swells with every note.
-    let y = h * 1.12; ell(g, &m.at(v3(0., y - 0.1 - 0.02 * sing, w * 0.55)), v3(w * (0.7 + 0.2 * sing), 0.14 + 0.05 * sing + b, w * (0.6 + 0.25 * sing)), pale, 7, 4, lit + 0.08 * sing);
-    let top = h * 1.72; let shut = glad > 0.5 || t * 0.31 - floor(t * 0.31) < 0.04; let e = w * 0.56;
-    if near { ell(g, &m.at(v3(0., y + 0.035, w * 0.9)), v3(0.055 + 0.03 * glad + 0.012 * sing, 0.014 + 0.05 * sing + 0.02 * glad, 0.04), rgb(0x5c2c38), 6, 3, 0.); }
+    let w = [0.10, 0.14, 0.088][k]; let f = 0.5 + 0.7 * sing + 2. * b; if sing > 0.05 { ell(g, &h.at(v3(0., [-0.09, -0.12, -0.10][k] - [0.035, 0.06, 0.035][k] * sing, [0.075, 0.115, 0.085][k] + 0.02 * sing)), v3(w * f * 1.1, w * f * 0.95, w * f), pale * 0.96, if lod == 0 { 9 } else { 6 }, if lod == 0 { 6 } else { 4 }, lit + 0.08 * sing); }
+    spine(g, &h, sculpt::SOFT, 10, 3, lod, face, &|i| (coat * 1.05, if i > 1 { pale } else { coat }));
+    // Eyes under lids, on two low swellings of the skull.
+    let (ex, ey, ez, er) = [(0.125, 0.075, 0.055, 0.062), (0.165, 0.10, 0.06, 0.078), (0.088, 0.082, 0.065, 0.054)][k]; let n = v3(0.4, 0.14, 0.9); let e = v3(ex, ey, ez);
+    if lod < 3 { for x in [-1.0f32, 1.0] { ell(g, &h.at(v3(ex * x, ey, ez)), v3(er, er, er), coat * 1.05, if lod == 0 { 8 } else { 5 }, if lod == 0 { 6 } else { 3 }, lit); } }
+    sculpt::eyes(g, &h, &sculpt::Eyes { at: e + n * (er * 0.88), n, r: (er * 0.6, er * 0.6), white: v3(0., 0., 0.), iris: [rgb(0x7e6230), rgb(0x8a6e38), rgb(0x7a5c2c)][k], pupil: 0.74, lid: coat, open: if glad > 0.5 { 0. } else { sculpt::blink(t, k as f32) * if lod > 0 { 0.94 } else { lerp(0.76, 0.68, sing) } }, slant: [0.3, 0.34, 0.24][k] + 0.16 * sing });
+    // The mouth: a long quiet line, or round and open to sing.
+    if open > 0.08 { let z = face[5][2] - 0.012; let q = on(face, z, PI); if lod < 3 { maw(g, &h, v3(0., q.y + [0.035, 0.05, 0.035][k], z + 0.015), v3(0., -0.12, 1.), [0.066, 0.10, 0.054][k] * (0.6 + 0.4 * open), [0.045, 0.06, 0.045][k] * open, rgb(0x4a2630)); } }
+    else if lod < 2 { let z = face[4][2]; grin(g, &h, face, [(z - 0.03, 1.68), (z + 0.03, 1.9), (face[6][2] - 0.012, 1.9)], 0.007, dark * if lod > 0 { 0.95 } else { 0.55 }); }
     for x in [-1.0f32, 1.0] {
-        ell(g, &m.at(v3(e * x, top, w * 0.42)), v3(0.1, 0.1, 0.09), coat * 1.05, 6, 4, lit); let q = m.at(v3(e * x * 1.04, top + 0.01, w * 0.42 + 0.062)); ell(g, &q, v3(0.062, if shut { 0.012 } else { 0.07 }, 0.045), rgb(0x1f1a2a), 6, 3, 0.);
-        if near { if !shut { g.dot(q.pt(v3(0.016, 0.03, 0.045)), 1, rgb(0xfffaf0)); } ell(g, &m.at(v3(w * 0.62 * x, 0.03, w * 0.7)), v3(0.085, 0.035, 0.11), coat * 0.82, 5, 3, lit); }
-        // Little arms: folded, or thrown wide on a long note.
-        let a = m.at(v3(w * 0.86 * x, h * 0.95, 0.06)).rz(x * (0.5 + 1.0 * sing + 0.7 * glad)); ell(g, &a.at(v3(0., -0.09, 0.02)), v3(0.042, 0.12, 0.045), coat * 0.9, 4, 3, lit);
-        if k == 0 { for i in 0..if near { 3 } else { 1 } { let l = m.at(v3(w * 0.8 * x, h * 1.3, -0.03)).rz(-x * (0.55 + 0.42 * i as f32 + 0.06 * sin(t * 2.3 + i as f32) - 0.2 * sing)); ell(g, &l.at(v3(0., 0.13, 0.)), v3(0.035, 0.14, 0.05), rgb(0xb0506a), 4, 3, lit); } }
+        let flip = |v: V3| v3(v.x * x, v.y, v.z);
+        // Little arms: hands folded on the chest, or thrown wide on a long note.
+        let wide = clamp(sing + 0.7 * glad, 0., 1.); let [sh, e0, f0, e1, f1] = [[v3(0.08, 0.27, 0.03), v3(0.165, 0.16, 0.09), v3(0.055, 0.21, 0.165), v3(0.20, 0.27, 0.07), v3(0.30, 0.35, 0.12)], [v3(0.20, 0.36, 0.06), v3(0.335, 0.21, 0.18), v3(0.09, 0.29, 0.315), v3(0.37, 0.36, 0.11), v3(0.49, 0.45, 0.17)], [v3(0.10, 0.50, 0.03), v3(0.195, 0.375, 0.09), v3(0.055, 0.44, 0.185), v3(0.23, 0.50, 0.07), v3(0.33, 0.60, 0.12)]][k];
+        let (e, f) = (e0.lerp(e1, wide), f0.lerp(f1, wide)); let j = (f - e).norm() * [0.045, 0.055, 0.045][k]; let r = [0.8, 1.15, 0.8][k]; limb(g, m, lod, [flip(sh), flip(e), flip(f), flip(f + j)], [0.052 * r, 0.038 * r, 0.029 * r, 0.036 * r], coat, coat * 0.85); if lod == 0 { toes(g, m, flip(f + j * 0.7), flip(j * 0.85), flip(j).cross(v3(0., 0., 1.)).norm() * (0.026 * r), 0.013 * r, coat * 0.85); }
+        // Folded frog's legs, a newt's short ones, a fish's two fins.
+        if lod < 3 { match k {
+            0 => limb(g, m, lod, [v3(0.08 * x, 0.12, 0.0), v3(0.175 * x, 0.11, 0.07), v3(0.15 * x, 0.035, 0.06), v3(0.185 * x, 0.02, 0.16)], [0.06, 0.045, 0.032, 0.036], coat, dark),
+            1 => { sculpt::tube(g, m, sculpt::SOFT, 7, 3, lod, &[v3(0.15 * x, 0.12, -0.10), v3(0.24 * x, 0.14, -0.03), v3(0.33 * x, 0.14, 0.10), v3(0.355 * x, 0.075, 0.17), v3(0.34 * x, 0.03, 0.17)], &[0.02, 0.105, 0.08, 0.045, 0.02], 1., &|_| coat); limb(g, m, lod, [v3(0.30 * x, 0.04, 0.06), v3(0.31 * x, 0.032, 0.15), v3(0.335 * x, 0.03, 0.22), v3(0.355 * x, 0.02, 0.33)], [0.035, 0.04, 0.045, 0.058], coat, dark); }
+            _ => blade(g, m, v3(0.05 * x, 0.11, 0.04), v3(0.135 * x, 0.012, 0.23), v3(0.85, 0.05 * x, -0.45 * x), 0.052, 0.6, v3(0., 0.02, 0.), v3(0., 1., 0.4), coat * 0.85, lod),
+        } }
+        // Gill feathers that stir as he breathes.
+        if k == 0 { for i in 0..if lod == 0 { 3 } else { 2 } { let a = 0.25 + (0.55 - 0.12 * sing) * i as f32 * if lod == 0 { 1. } else { 1.6 } + 0.06 * sin(t * 2.3 + i as f32); let root = v3(0.17 * x, 0.03 + 0.03 * (1. - i as f32), -0.05); let tip = root + v3(0.17 * cos(a - 0.45) * x, 0.16 * sin(1.35 - a), -0.075); blade(g, &h, root, tip, v3(0.35 * x, -0.9, 0.2), 0.03, 0.4, v3(0., 0.008, 0.015), v3(0.3 * x, 0.6, if front { 0.7 } else { -0.7 }), rgb(0x8c4256), lod); } }
+        if lod == 0 { dab(g, &h, on(face, face[5][2] + 0.004, 0.7 * x), v3(0.3 * x, 0.5, 1.), 0.006, dark * 0.5); for i in 0..3 { let j = i as f32; let r = [0.15, 0.32, 0.158][k]; let (y, a) = ([0.17, 0.2, 0.44][k] + 0.055 * j * (0.6 + 0.4 * k as f32), 2.0 + 0.4 * (i & 1) as f32); dab(g, m, v3(r * sin(a) * x, y, r * 0.92 * cos(a)), v3(sin(a) * x, 0., cos(a)), 0.02, dark); } }
     }
     match k {
-        1 => { let f = m.at(v3(0.03, h * 1.9, 0.04)).rz(-0.15).rx(0.35); for i in 0..5 { let l = f.ry(i as f32 * 1.2566).rx(0.95); ell(g, &l.at(v3(0., 0.12, 0.02)), v3(0.08, 0.13, 0.03), rgb(0xf0c4d0), 4, 3, lit + 0.06); } ell(g, &f.at(v3(0., 0.08, 0.)), v3(0.06, 0.06, 0.06), rgb(0xf0c860), 4, 3, 0.2); }
-        2 => for i in 0..3 { let l = m.at(v3(0., h * 1.85, -0.06)).rx(-0.25 - 0.3 * i as f32).rz((i as f32 - 1.) * 0.34 + 0.05 * sin(t * 1.7 + i as f32)); ell(g, &l.at(v3(0., 0.16, 0.)), v3(0.04, 0.19, 0.025), if i == 1 { rgb(0x96ac58) } else { rgb(0x7c964a) }, 4, 3, lit); },
+        1 => { let f = h.at(v3(0.02, 0.155, -0.03)).rz(-0.12).rx(-0.08); for i in 0..if lod == 0 { 8 } else { 5 } { let q = f.ry(i as f32 * if lod == 0 { TAU / 8. } else { TAU / 5. }); let l = if i & 1 == 0 { 0.17 } else { 0.14 }; let y = if i & 1 == 0 { 0.075 } else { 0.12 }; blade(g, &q, v3(0., -0.005, 0.01), v3(0., y, l), v3(1., 0., 0.), 0.045, 0.45, v3(0., -0.018, 0.01), v3(0., 1., 0.35), if i & 1 == 0 { rgb(0xbf9aa2) } else { rgb(0xcfb0b4) }, lod); } ell(g, &f.at(v3(0., 0.03, 0.)), v3(0.04, 0.035, 0.04), rgb(0xcfa24c), 6, 3, 0.15); }
+        2 => for i in 0..if lod == 0 { 4 } else { 3 } { let j = if lod == 0 { i as f32 - 1.4 } else { (i as f32 - 1.) * 1.3 }; let s = 0.02 * sin(t * 1.7 + i as f32); let root = v3(0.012 * j, 0.125, -0.02); blade(g, &h, root, root + v3(0.085 * j + s, 0.29 - 0.045 * j * j + 0.03 * (i & 1) as f32, -0.06 - 0.05 * (i & 1) as f32), v3(1., -0.3 * j, 0.2), if lod == 0 { 0.02 } else { 0.034 }, 0.4, v3(0., 0.01, 0.012), v3(0.2 * j, 0.7, if front { 0.7 } else { -0.7 }), if i & 1 == 0 { rgb(0x67783f) } else { rgb(0x536638) }, lod); },
         _ => {}
     }
 }
-/// Bulla: as broad as he is tall, olive and cream, with golden eyes under heavy lids, a moustache of moss, tails of leaves, and a bulrush for a baton.
+/// Bulla from the ground to the neck, and his head from the nape to the lips.
+static TOAD: [[f32; 4]; 8] = [[0.03, 0.0, 0.34, 0.30], [0.12, 0.0, 0.52, 0.45], [0.28, 0.015, 0.585, 0.52], [0.44, 0.02, 0.565, 0.505], [0.58, 0.02, 0.50, 0.45], [0.69, 0.025, 0.44, 0.395], [0.78, 0.03, 0.38, 0.34], [0.87, 0.03, 0.30, 0.27]];
+static TOAD_HEAD: [[f32; 5]; 8] = [[0., -0.06, -0.38, 0.04, 0.04], [0., -0.04, -0.32, 0.24, 0.14], [0., 0.0, -0.16, 0.44, 0.21], [0., 0.01, 0.02, 0.50, 0.222], [0., -0.01, 0.18, 0.455, 0.19], [0., -0.035, 0.31, 0.335, 0.135], [0., -0.05, 0.385, 0.19, 0.08], [0., -0.055, 0.41, 0.03, 0.02]];
+/// Bulla: as broad as he is tall, olive and cream, with golden eyes under heavy lids, a moustache of moss, a coat of leaves, and a bulrush for a baton.
 pub(super) fn bulla(s: &Game, g: &mut Gfx, p: V3, d: f32, song: f32, night: f32) {
+    use super::thistle::{body, dab, grin, limb, on, spine, toes, wrap}; use crate::sculpt;
     let t = s.t; let step = s.tales.step[K]; let to = v3(s.pos.x - p.x, 0., s.pos.z - p.z); let near = if song > 0. { 0. } else { smooth(9., 6., to.len()) }; let out = atan2(POOL.x - p.x, POOL.z - p.z); let yaw = out + wrap_angle(atan2(to.x, to.z) - out) * near;
     let b = 0.02 * sin(t * 1.7); let m = M::trans(p + v3(0., if song > 0. { 0.05 * abs(sin(t * 6.28)) } else { 0. }, 0.)).ry(yaw).rz(if song > 0. { 0.07 * sin(t * 6.28) } else { 0. }); let lit = 0.06 * night;
-    let (coat, pale, moss, gold) = (rgb(0x84884e), rgb(0xe6d8a8), rgb(0x587a3c), rgb(0xe0a83c));
-    if d > 625. { ell(g, &m.at(v3(0., 0.45, 0.)), v3(0.62, 0.47, 0.54), coat, 6, 3, lit); ell(g, &m.at(v3(0., 0.88, 0.1)), v3(0.5, 0.26, 0.4), coat * 1.08, 5, 3, lit); return; }
+    let (coat, pale, moss, gold) = (rgb(0x76794b), rgb(0xcbbd92), rgb(0x5f7440), rgb(0xc8923a)); let (leafy, hem) = (rgb(0x46643f), rgb(0x82703f));
+    if d > 625. { ell(g, &m.at(v3(0., 0.42, 0.)), v3(0.58, 0.44, 0.5), leafy, 6, 3, lit); ell(g, &m.at(v3(0., 0.90, 0.1)), v3(0.48, 0.25, 0.4), coat * 1.08, 5, 3, lit); return; }
     // What is turned away from the camera is not worth drawing.
-    let side = m.z.dot((g.eye - p).norm()); let (front, back) = (side > -0.2, side < 0.05); shadow(g, p + v3(0., 0.05, 0.), 0.8, 0.9);
-    ell(g, &m.at(v3(0., 0.45, 0.)), v3(0.62 + b, 0.46, 0.54 + b), coat, 8, 4, lit); if front { ell(g, &m.at(v3(0., 0.38, 0.19)), v3(0.48 + b, 0.36, 0.43 + b), pale, 7, 4, lit); }
-    let h = m.at(v3(0., 0.87 + b, 0.1)); ell(g, &h, v3(0.52, 0.27, 0.41), coat * 1.08, 8, 4, lit);
-    // His chin fills with air, slowly, and more so when he sings along.
-    let chin = 0.5 + 0.5 * sin(t * 1.7); let chin = if song > 0. { 0.5 + 0.5 * abs(sin(t * 6.28)) } else { 0.35 * chin }; if front { ell(g, &h.at(v3(0., -0.15, 0.17)), v3(0.4 + 0.05 * chin, 0.17 + 0.07 * chin, 0.27 + 0.07 * chin), pale * 1.03, 7, 3, lit); ell(g, &h.at(v3(0., -0.045, 0.3)), v3(0.31, 0.022, 0.135), rgb(0x54382e), 6, 3, 0.); }
-    let shut = t * 0.23 - floor(t * 0.23) < 0.04;
-    for x in [-1.0f32, 1.0] {
-        ell(g, &h.at(v3(0.29 * x, 0.23, 0.1)), v3(0.155, 0.15, 0.14), coat * 1.12, 6, 3, lit); let e = h.at(v3(0.3 * x, 0.24, 0.185)); if front {
-            ell(g, &e, v3(0.105, 0.11, 0.075), gold, 6, 3, 0.12 + 0.2 * night);
-            ell(g, &e.at(v3(0.004, -0.005, 0.07)), v3(0.066, if shut { 0.008 } else { 0.055 }, 0.03), rgb(0x1f1a22), 5, 3, 0.); ell(g, &e.at(v3(0., if shut { 0.02 } else { 0.082 }, 0.012)).rz(-0.4 * x), v3(0.12, if shut { 0.1 } else { 0.05 }, 0.085), coat, 5, 3, lit); if !shut { g.dot(e.pt(v3(0.022, 0.014, 0.13)), 1, rgb(0xfffaf0)); }
-            // The moustache.
-            ell(g, &h.at(v3(0.17 * x, -0.035, 0.4)).rz(-x * (0.42 + 0.05 * sin(t * 2.2))), v3(0.2, 0.06, 0.055), moss, 5, 3, lit);
+    let side = m.z.dot((g.eye - p).norm()); let (front, back) = (side > -0.2, side < 0.05); shadow(g, p + v3(0., 0.05, 0.), 0.8, 0.9); let (_, lod) = sculpt::detail(g, &m);
+    let q = m.scale(v3(1. + b, 1., 1. + b)); body(g, &q, sculpt::SOFT, 11, lod, lod > 0, &TOAD, &|i| if lod > 0 && i > 5 { (leafy, pale) } else { (coat, if i < 1 { coat } else { pale }) });
+    // The coat of leaves lies on his shoulders, open in front, its hem in points.
+    let on_him = |i: usize, half: f32| { let [y, z, rx, rz] = TOAD[i]; let o = if lod == 0 { 1.055 } else { 1.08 }; [y, z, rx * o, rz * o, half] };
+    let end = [0.17, 0.0, 0.60, 0.555, 1.9]; if lod == 0 { wrap(g, &q, 0, PI, 12, &[on_him(7, 2.7), on_him(6, 2.6), on_him(5, 2.5), on_him(4, 2.38), on_him(3, 2.25), on_him(2, 2.1), end], 0.09, leafy, hem); } else { wrap(g, &q, lod, PI, 16, &[on_him(6, 2.6), on_him(4, 2.35), on_him(2, 2.1), end], 0.09, leafy, hem); }
+    // A collar of smaller leaves over it.
+    if lod == 0 { let o = |i: usize, half: f32, k: f32| { let [y, z, rx, rz] = TOAD[i]; [y, z, rx * k, rz * k, half] }; wrap(g, &q, 0, PI, 12, &[o(7, 2.75, 1.09), o(6, 2.6, 1.12), o(5, 2.45, 1.15), [0.56, 0.02, 0.605, 0.55, 2.3]], 0.07, leafy * 1.18, hem); }
+    if back && lod < 2 { for x in [-1.0f32, 0., 1.0] { let f = |i: usize| { let [y, z, rx, rz] = TOAD[i]; let a = PI + 0.75 * x; v3(rx * 1.065 * sin(a), y, z + rz * 1.065 * cos(a)) }; let e = f(2); sculpt::stroke(g, &q, &[f(4) - v3(0., 0.08, 0.), f(3), e, v3(e.x * 1.03, 0.19, e.z * 1.05)], 0.012, v3(-0.6 * x, 0., -1.), leafy.lerp(hem, 0.6)); } }
+    let h = m.at(v3(0., 0.955 + b, 0.085)).rx(0.02);
+    // His throat fills with air, slowly, and more so when he sings along.
+    let chin = 0.5 + 0.5 * sin(t * 1.7); let chin = if song > 0. { 0.5 + 0.5 * abs(sin(t * 6.28)) } else { 0.35 * chin }; if front { ell(g, &h.at(v3(0., -0.165 - 0.03 * chin, 0.10)), v3(0.345 + 0.05 * chin, 0.19 + 0.06 * chin, 0.265 + 0.08 * chin), pale, if lod == 0 { 12 } else { 8 }, if lod == 0 { 7 } else { 4 }, lit); }
+    spine(g, &h, sculpt::SOFT, 11, 3, lod, &TOAD_HEAD, &|i| (coat * 1.08, if i > 1 { pale } else { coat }));
+    let n = v3(0.42, 0.08, 0.90);
+    for x in [-1.0f32, 1.0] { ell(g, &h.at(v3(0.27 * x, 0.165, 0.09)), v3(0.135, 0.13, 0.13), coat * 1.1, if lod == 0 { 9 } else { 6 }, if lod == 0 { 6 } else { 4 }, lit); }
+    sculpt::eyes(g, &h, &sculpt::Eyes { at: v3(0.27, 0.165, 0.09) + n * 0.118, n, r: (0.082, 0.078), white: v3(0., 0., 0.), iris: gold, pupil: 0.62, lid: coat, open: if lod > 0 { 0.86 } else { 0.72 } * sculpt::blink(t, 0.), slant: 0.36 });
+    if front {
+        if lod < 2 { grin(g, &h, &TOAD_HEAD, [(0.12, 1.78), (0.28, 1.86), (0.402, 1.8)], 0.012, coat * if lod > 0 { 0.65 } else { 0.4 }); }
+        for x in [-1.0f32, 1.0] {
+            // The moustache: moss that grows from under his nose, lifts, and droops at the ends.
+            let s = 0.02 * sin(t * 2.2 + x); sculpt::tube(g, &h, FURRY, 6, 3, lod, &[v3(-0.01 * x, -0.035, 0.40), v3(0.07 * x, -0.03, 0.41), v3(0.19 * x, -0.045, 0.375), v3(0.30 * x, -0.10 + s, 0.33), v3(0.345 * x, -0.19 + s, 0.31)], &[0.02, 0.05, 0.05, 0.034, 0.005], 0.8, &|i| if i > 2 { moss * 1.12 } else { moss });
+            if lod == 0 { dab(g, &h, on(&TOAD_HEAD, 0.36, 0.45 * x), v3(0.2 * x, 0.6, 0.9), 0.014, coat * 0.4); }
         }
-        ell(g, &m.at(v3(0.42 * x, 0.06, 0.34)), v3(0.2, 0.07, 0.25), coat * 0.86, 5, 3, lit);
-        if back { ell(g, &m.at(v3(0.2 * x, 0.42, -0.46)).rx(0.35).rz(0.1 * x), v3(0.2, 0.36, 0.05), moss * 0.85, 5, 3, lit); for i in 0..2 { let a = 0.7 + 0.75 * i as f32; ell(g, &m.at(v3(0.5 * x * sin(a), 0.62 + 0.14 * i as f32, -0.36 * cos(a) - 0.08)), v3(0.07, 0.06, 0.07), coat * 1.25, 4, 3, lit); } }
+    }
+    for x in [-1.0f32, 1.0] {
+        // Haunches folded beside him, long toes in front.
+        sculpt::tube(g, &m, sculpt::SOFT, 7, 3, lod, &[v3(0.30 * x, 0.16, -0.12), v3(0.46 * x, 0.19, 0.02), v3(0.60 * x, 0.215, 0.24), v3(0.52 * x, 0.06, 0.18)], &[0.04, 0.155, 0.105, 0.05], 1., &|_| coat);
+        limb(g, &m, lod, [v3(0.50 * x, 0.05, 0.10), v3(0.52 * x, 0.04, 0.24), v3(0.55 * x, 0.038, 0.36), v3(0.58 * x, 0.022, 0.52)], [0.05, 0.055, 0.06, 0.075], coat, coat * 0.8); if lod == 0 { toes(g, &m, v3(0.565 * x, 0.026, 0.47), v3(0.02 * x, 0., 0.075), v3(0.06, 0., -0.015 * x), 0.024, coat * 0.8); }
+        if lod == 0 { for (z, a, r) in [(-0.22f32, 0.75f32, 0.024f32), (-0.10, 0.3, 0.02), (-0.05, 1.2, 0.028), (0.06, 1.45, 0.022), (0.17, 0.35, 0.018), (-0.18, 1.35, 0.02)] { let q = on(&TOAD_HEAD, z, a * x); ell(g, &h.at(q), v3(r, r * 0.8, r), coat * 1.04, 5, 3, lit); } }
     }
     // One hand on his belly, the other with the baton, which beats time as long as there is a song.
-    let l = m.at(v3(-0.54, 0.56, 0.14)).rx(-0.7).rz(0.3); ell(g, &l.at(v3(0., -0.15, 0.)), v3(0.095, 0.2, 0.1), coat * 0.94, 4, 3, lit); if front { ell(g, &m.at(v3(-0.4, 0.42, 0.44)), v3(0.1, 0.075, 0.07), pale * 0.95, 4, 3, lit); }
-    let beat = if song > 0. { sin(t * 6.28) } else { 0.12 * sin(t * 1.4) }; let ready = if step == READY || song > 0. { 1. } else { 0.25 + 0.5 * near }; let a = m.at(v3(0.54, 0.62, 0.14)).rz(0.9 + 0.9 * ready + 0.35 * beat).rx(-0.45);
-    ell(g, &a.at(v3(0., -0.17, 0.)), v3(0.09, 0.22, 0.095), coat * 0.94, 5, 3, lit); let f = a.at(v3(0., -0.38, 0.)); ell(g, &f, v3(0.09, 0.085, 0.08), pale * 0.95, 4, 3, lit);
-    let r = M { t: f.t, ..m }.rz(-0.5 * beat - 0.35 + 0.2 * ready).rx(0.25); cone(g, &r.at(v3(0., -0.16, 0.)), 0.018, 0.014, 0.75, 3, rgb(0x9aa85c), lit); ell(g, &r.at(v3(0., 0.62, 0.)), v3(0.055, 0.15, 0.055), rgb(0x7a4a2c), 5, 3, lit);
+    let hand = coat.lerp(pale, 0.22); limb(g, &m, lod, [v3(-0.34, 0.68, 0.06), v3(-0.60, 0.50, 0.17), v3(-0.45, 0.40, 0.45), v3(-0.34, 0.39, 0.52)], [0.14, 0.105, 0.065, 0.075], leafy, hand); if lod == 0 { toes(g, &m, v3(-0.36, 0.39, 0.515), v3(-0.055, -0.012, 0.018).mulv(v3(-1., 1., 1.)), v3(0., 0.042, 0.), 0.027, hand); }
+    let beat = if song > 0. { sin(t * 6.28) } else { 0.12 * sin(t * 1.4) }; let ready = if step == READY || song > 0. { 1. } else { 0.25 + 0.5 * near };
+    let e = v3(0.62, 0.55 + 0.10 * ready, 0.17); let f = v3(0.70 + 0.05 * beat, 0.58 + 0.30 * ready + 0.09 * beat, 0.36); limb(g, &m, lod, [v3(0.34, 0.68, 0.06), e, f, f + (f - e).norm() * 0.10], [0.14, 0.105, 0.065, 0.078], leafy, hand);
+    let f = f + (f - e).norm() * 0.06; let r = m.at(f).rz(-0.5 * beat - 0.16 + 0.1 * ready).rx(0.25); let (reed, rush) = (rgb(0x7c8450), rgb(0x5e3c28)); sculpt::skin(g, &r, sculpt::SOFT, 6, 3, lod, &[[-0.17, 0., 0.004, 0.004], [-0.16, 0., 0.017, 0.017], [0.40, 0., 0.013, 0.013], [0.42, 0., 0.046, 0.046], [0.62, 0., 0.048, 0.048], [0.66, 0., 0.01, 0.01], [0.76, 0., 0.003, 0.003]], &|i| if i == 3 || i == 4 { (rush, rush) } else { (reed, reed) });
     if step == NEW || step == READY && song == 0. { g.glow(p + v3(0., 1.75 + 0.08 * sin(t * 4.), 0.), 0.35, rgb(0xffd050)); }
 }
 /// Fireflies over the pool: every night, and for a while after the great song, when they rise from the water. `left` is how long that lasts.

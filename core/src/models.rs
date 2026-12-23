@@ -150,25 +150,24 @@ pub fn loft(g: &mut Gfx, mode: u8, at: &[u8], seg: usize, ends: u8, ring: &mut d
         was_tip = tip; prev = cur; cur = next;
     }
 }
-const COAT: V3 = rgb(0x8b839e); const DUSK: V3 = rgb(0x5b546c); const PALE: V3 = rgb(0xe8decd); const INK: V3 = rgb(0x1c1722); const IRIS: V3 = rgb(0x2a1d1a);
+const COAT: V3 = rgb(0x8f869f); const DUSK: V3 = rgb(0x5d556d); const PALE: V3 = rgb(0xeadfcc); const INK: V3 = rgb(0x2a2028);
 const HAIR: u8 = TEXTURED + crate::tex::FUR; pub const FURRY: u8 = HAIR;
-/// How the build changes with age: body height, length and girth, head, neck, ear and tail size.
-struct Build { high: f32, long: f32, girth: f32, head: f32, neck: f32, ear: f32, tail: f32 }
+/// How the build changes with age: body height, length and girth, head, neck, ear and tail size, thickness of the legs, and how big the eyes are for the head.
+struct Build { high: f32, long: f32, girth: f32, head: f32, neck: f32, ear: f32, tail: f32, leg: f32, eye: f32 }
 static BUILD: [Build; 3] = [
-    Build { high: 0.42, long: 0.76, girth: 1.02, head: 1.56, neck: 0.75, ear: 0.68, tail: 0.7 },
-    Build { high: 0.52, long: 0.9, girth: 0.96, head: 1.36, neck: 1.0, ear: 0.95, tail: 0.9 },
-    Build { high: 0.53, long: 1.0, girth: 1.12, head: 1.3, neck: 1.1, ear: 1.05, tail: 1.05 },
+    Build { high: 0.40, long: 0.72, girth: 1.06, head: 1.58, neck: 0.72, ear: 0.70, tail: 0.74, leg: 1.12, eye: 1.16 },
+    Build { high: 0.50, long: 0.88, girth: 0.98, head: 1.36, neck: 1.0, ear: 0.95, tail: 0.95, leg: 0.98, eye: 1.06 },
+    Build { high: 0.53, long: 1.0, girth: 1.12, head: 1.28, neck: 1.12, ear: 1.05, tail: 1.1, leg: 1.04, eye: 1.0 },
 ];
 /// Trunk from rump to nape: place along the back, rise, half-width, half-height, coat on top, paleness below.
-static TRUNK: [[f32; 6]; 7] = [[-0.47, 0.03, 0.03, 0.03, 0.3, 0.3], [-0.43, 0.015, 0.115, 0.12, 0.3, 0.4], [-0.34, 0.0, 0.18, 0.19, 0.4, 0.45], [-0.19, 0.0, 0.205, 0.21, 0.5, 0.5], [-0.01, 0.02, 0.17, 0.18, 0.55, 0.7], [0.15, 0.005, 0.188, 0.212, 0.65, 0.9], [0.29, 0.025, 0.18, 0.22, 0.65, 1.0]];
+static TRUNK: [[f32; 6]; 7] = [[-0.47, 0.04, 0.03, 0.03, 0.6, 0.0], [-0.43, 0.025, 0.12, 0.12, 0.6, 0.0], [-0.33, 0.005, 0.18, 0.185, 0.55, 0.1], [-0.18, 0.005, 0.195, 0.2, 0.55, 0.45], [-0.01, 0.02, 0.176, 0.18, 0.6, 0.75], [0.15, 0.005, 0.192, 0.215, 0.7, 0.95], [0.29, 0.02, 0.185, 0.225, 0.75, 1.0]];
 /// Which cross-sections to draw close by, at play distance and far away.
 static TRUNK_AT: [&[u8]; 3] = [&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10], &[0, 2, 3, 4, 6, 8, 10], &[0, 3, 6, 9]];
-/// Skull from nape to nose: place, rise, half-width, half-height, paleness on top.
-static SKULL: [[f32; 5]; 7] = [[-0.17, 0.0, 0.02, 0.02, 0.], [-0.12, 0.02, 0.125, 0.125, 0.], [-0.01, 0.04, 0.172, 0.155, 0.], [0.09, 0.005, 0.16, 0.14, 0.06], [0.175, -0.032, 0.095, 0.085, 0.48], [0.25, -0.05, 0.058, 0.052, 0.75], [0.283, -0.05, 0.012, 0.01, 0.75]];
-static SKULL_AT: [&[u8]; 3] = [&[0, 1, 2, 3, 4, 5, 6], &[0, 1, 2, 3, 4, 6], &[0, 2, 4, 6]];
-static LIMB_AT: [&[u8]; 6] = [&[0, 2, 3, 4, 5, 6], &[0, 2, 3, 5, 6], &[0, 3, 6], &[0, 1, 2, 3, 4, 5, 6], &[0, 1, 2, 3, 5, 6], &[0, 3, 6]];
-static TAIL_AT: [&[u8]; 3] = [&[0, 1, 2, 3, 4, 5], &[0, 1, 3, 4, 5], &[0, 3, 5]];
-static EAR_AT: [&[u8]; 3] = [&[0, 1, 2, 3, 4], &[0, 1, 3, 4], &[0, 2, 4]];
+/// Skull from nape to nose: place, rise, half-width, half-height, paleness on top. The brow drops steeply to a short, soft muzzle.
+static SKULL: [[f32; 5]; 9] = [[-0.165, 0.02, 0.02, 0.02, 0.], [-0.135, 0.025, 0.115, 0.11, 0.], [-0.055, 0.035, 0.172, 0.162, 0.], [0.03, 0.025, 0.182, 0.16, 0.], [0.1, 0.0, 0.146, 0.126, 0.08], [0.16, -0.042, 0.084, 0.072, 0.5], [0.215, -0.056, 0.062, 0.05, 0.8], [0.247, -0.056, 0.038, 0.032, 0.85], [0.256, -0.056, 0.01, 0.01, 0.85]];
+static SKULL_AT: [&[u8]; 3] = [&[0, 1, 2, 3, 4, 5, 6, 7, 8], &[0, 2, 3, 4, 5, 6, 8], &[0, 3, 5, 8]];
+static LIMB_AT: [&[u8]; 6] = [&[0, 1, 2, 3, 4, 5, 6], &[0, 1, 2, 3, 5, 6], &[0, 3, 6], &[0, 1, 2, 3, 4, 5, 6], &[0, 1, 2, 3, 5, 6], &[0, 1, 3, 6]];
+static TAIL_AT: [&[u8]; 3] = [&[0, 1, 2, 3, 4, 5, 6], &[0, 2, 3, 4, 5, 6], &[0, 3, 5, 6]];
 /// Where a knee or elbow sits between two points in the side plane (up, forward). `way` picks the side it bends to.
 fn knee(a: V3, b: V3, l: f32, way: f32) -> V3 {
     let d = b - a; let q = d.dot(d); let h = sqrt((l * l - q * 0.25).max(0.0)) * way; let k = h * inv_sqrt(q + 1e-6);
@@ -178,45 +177,69 @@ fn knee(a: V3, b: V3, l: f32, way: f32) -> V3 {
 #[inline(never)]
 fn limb(g: &mut Gfx, m: &M, hip: V3, foot: V3, lift: f32, fold: f32, hind: bool, reach: f32, thick: f32, near: usize) {
     // Paws hang and trail while they swing forward.
-    let toe = v3(0., -0.75 * lift, 1.0 - 0.3 * lift); let heel = foot + v3(0., 0.05, -0.02) - toe * 0.03;
-    let ank = if hind { heel + v3(0., 0.15 - 0.05 * lift - 0.1 * fold, -0.1 - 0.04 * lift + 0.03 * fold) } else { heel + v3(0., 0.07, 0.015 * lift) };
-    let mid = knee(hip, ank, reach, if hind { -1.0 } else { 1.0 });
-    // The haunch swells outside the flank, then narrows to the knee.
-    let ham = hip.lerp(mid, 0.5) + v3(if hip.x < 0. { -0.012 } else { 0.012 }, 0.015, -0.03);
-    let len = if hind { 0.07 } else { 0.045 }; let p = [hip, ham, mid, ank, heel, foot + toe * len, foot + toe * (len + 0.05) - v3(0., 0.008, 0.)];
+    let toe = v3(0., -0.75 * lift, 1.0 - 0.3 * lift); let heel = foot + v3(0., 0.035, -0.015) - toe * 0.03;
+    let low = reach * 5.9;  // Short legs have a low hock.
+    let ank = if hind { heel + v3(0., (0.15 - 0.05 * lift - 0.1 * fold) * low, (-0.075 - 0.06 * lift + 0.01 * fold) * low) } else { heel + v3(0., 0.08, 0.015 * lift) };
+    let mid = knee(hip, ank, reach, if hind { -1.0 } else { 1.0 }); let side = if hip.x < 0. { -1.0 } else { 1.0 };
+    // The haunch and the shoulder grow out of the flank: a skin closed at the top, deep inside the body, and widest where the muscle is.
+    let top = hip + if hind { v3(0., 0.125, 0.01) } else { v3(-0.03 * side, 0.12, -0.01) };
+    let ham = if hind { hip.lerp(mid, 0.14) + v3(0.032 * side, 0.03, 0.) } else { hip.lerp(mid, 0.2) + v3(0., 0.01, 0.) };
+    let len = 0.045; let p = [top, ham, mid, ank, heel, foot + toe * len, foot + toe * (len + 0.04) - v3(0., 0.008, 0.)];
     let r: &[(f32, f32); 7] = if hind { &HOCK } else { &ELBOW };
-    loft(g, OPAQUE, LIMB_AT[near + if hind { 3 } else { 0 }], [5, 4, 3][near], 2, &mut |i| {
+    loft(g, if near == 0 { HAIR } else { OPAQUE }, LIMB_AT[near + if hind { 3 } else { 0 }], [7, 4, 3][near], 3, &mut |i| {
         let d = (p[(i + 1).min(6)] - p[i.max(1) - 1]).norm();
-        let c = if i < 3 { COAT } else { DUSK.lerp(COAT, 0.35) };
-        Ring { c: m.pt(p[i]), x: m.x * (r[i].0 * thick), y: m.dir(v3(0., d.z, -d.y)) * (r[i].1 * thick), top: c, low: if i < 4 { COAT.lerp(PALE, 0.25) } else { DUSK } }
+        let c = COAT.lerp(DUSK, [0.3, 0.22, 0.2, 0.55, 0.85, 1.0, 1.0][i]); let deep = if hind && i < 3 { thick * (0.2 + 4.7 * reach) } else { thick };
+        Ring { c: m.pt(p[i]), x: m.x * (r[i].0 * thick), y: m.dir(v3(0., d.z, -d.y)) * (r[i].1 * deep), top: c, low: c }
     });
 }
 /// Half-width and half-depth of a leg from hip to toe.
-static HOCK: [(f32, f32); 7] = [(0.06, 0.12), (0.092, 0.14), (0.062, 0.068), (0.04, 0.048), (0.044, 0.042), (0.06, 0.04), (0.025, 0.012)];
-static ELBOW: [(f32, f32); 7] = [(0.085, 0.1), (0.08, 0.1), (0.062, 0.075), (0.044, 0.048), (0.046, 0.042), (0.06, 0.04), (0.025, 0.012)];
-/// Fore or hind wing of a moth: a dusty root, a coloured band and a dark scalloped border, with veins fanning out.
+static HOCK: [(f32, f32); 7] = [(0.02, 0.02), (0.1, 0.13), (0.07, 0.078), (0.038, 0.044), (0.044, 0.042), (0.055, 0.042), (0.03, 0.02)];
+static ELBOW: [(f32, f32); 7] = [(0.02, 0.02), (0.082, 0.1), (0.06, 0.068), (0.042, 0.046), (0.046, 0.042), (0.055, 0.042), (0.03, 0.02)];
+/// A strip of fluff along the skin with a ragged hem. `at` gives for each place its root on the skin, its hem, which way the skin faces there and its colour;
+/// every other hem point should reach further. Lit like the skin where it faces you, a little brighter at the outline, so it seems to grow from it.
+#[inline(never)]
+fn fringe(g: &mut Gfx, n: usize, at: &dyn Fn(usize) -> (V3, V3, V3, V3)) {
+    let mut old = [Sv::default(); 2];
+    for i in 0..=n {
+        let (root, hem, up, c) = at(i); let v = (g.eye - root).norm(); let up = up.norm(); let q = up.dot(v); let up = if q < 0. { (up - v * (1.8 * q)).norm() } else { up }; let u = i as i16 * 90;
+        let new = [g.project(root, g.shade_rim(root, up, c)).uv(u, 0), g.project(hem, g.shade_rim(hem, up, c.lerp(PALE, 0.15))).uv(u, 90)]; if i > 0 { g.tri_mode(HAIR, &old[0], &old[1], &new[1], false); g.tri_mode(HAIR, &old[0], &new[1], &new[0], false); } old = new;
+    }
+}
+/// Fore or hind wing of a moth: a dusty root, a soft field, a pale band and a dark scalloped border, with an eyespot on the fore wing.
 /// `out` runs from root to tip, `lead` towards the leading edge; `tuck` narrows the trailing half when folded.
 /// It arches away from `up`, so it never thins to a line when seen edge-on.
 #[inline(never)]
-fn moth(g: &mut Gfx, at: V3, out: V3, lead: V3, up: V3, shape: &[(f32, f32); 7], tuck: f32, c: V3, glow: f32, fine: bool) {
+fn moth(g: &mut Gfx, at: V3, out: V3, lead: V3, up: V3, shape: &[(f32, f32); 7], tuck: f32, c: V3, glow: f32, fine: bool, spot: u8) {
     let n = if up.dot(g.eye - at) < 0.0 { up * -1.0 } else { up };
     // Flat and thin: one light for the whole wing, some of it shining through from behind.
     let p = at + out * 0.5; let fog = g.shade(p, n, V3::default());
     let l = (g.shade(p, n, v3(1., 1., 1.)) - fog) * 0.75 + (g.shade(p, n * -1.0, v3(1., 1., 1.)) - fog) * 0.4;
-    let put = |g: &Gfx, k: usize, r: f32, base: V3| { let (s, w) = shape[k]; let w = if w < 0. { w * tuck } else { w }; g.project(at + out * (s * r) + lead * (w * r) - up * (r * r * (0.16 * s * s + 0.6 * w * w)), base.mulv(l * (1.0 - 0.5 * w)).lerp(base, glow) + fog) };
-    let dust = PALE.lerp(COAT, 0.8); let rim = if fine { c.lerp(DUSK, 0.75) * 0.75 } else { c.lerp(DUSK, 0.3) };
-    let root = put(g, 0, 0., dust); let mut a = root; let mut b = root;
+    let (bow, roll) = (0.175 * out.len(), 0.67 * lead.len());
+    let spread = |s: f32, w: f32, base: V3, g: &Gfx| { let w = if w < 0. { w * tuck } else { w }; g.project(at + out * s + lead * w - up * (bow * s * s + roll * w * w), base.mulv(l * (1.0 - 0.5 * w)).lerp(base, glow) + fog) };
+    let put = |g: &Gfx, k: usize, r: f32, base: V3| { let (s, w) = shape[k]; spread(s * r, w * r, base, g) };
+    let dust = COAT.lerp(PALE, 0.35); let rim = if spot > 1 { c.lerp(DUSK, 0.8) * 0.8 } else { c.lerp(DUSK, if fine { 0.5 } else { 0.3 }) };
+    // From the edge a spot would only be a smudge.
+    let spot = if abs(up.dot((g.eye - p).norm())) < if spot > 1 { 0.15 } else { 0.4 } { 0 } else { spot };
+    let root = put(g, 0, 0., dust); let mut a = root; let mut b = root; let mut deep = root;
     for k in 0..7 {
-        let vein = if k & 1 == 0 { 0.6 } else { 1.0 };
-        let (e, f) = (put(g, k, 1.0, rim * if k & 1 == 0 { 0.8 } else { 1.0 }), if fine { put(g, k, 0.7, c.lerp(PALE, 0.3) * vein) } else { root });
-        if k > 0 { if fine { g.tri::<OPAQUE>(root, a, f, false); g.tri::<OPAQUE>(a, b, e, false); g.tri::<OPAQUE>(a, e, f, false); } else { g.tri::<OPAQUE>(root, b, e, false); } }
-        a = f; b = e;
+        // Up close the veins between the scallops show.
+        let vein = if spot > 1 && k & 1 == 0 { 0.88 } else { 1.0 };
+        let (e, f) = (put(g, k, 1.0, rim), if fine { put(g, k, 0.76, c.lerp(PALE, 0.45) * vein) } else { root });
+        let d = if spot > 1 { put(g, k, 0.4, c.lerp(DUSK, 0.25) * vein) } else { root };
+        if k > 0 { if fine { if spot > 1 { g.tri::<OPAQUE>(root, deep, d, false); g.tri::<OPAQUE>(deep, a, f, false); g.tri::<OPAQUE>(deep, f, d, false); } else { g.tri::<OPAQUE>(root, a, f, false); } g.tri::<OPAQUE>(a, b, e, false); g.tri::<OPAQUE>(a, e, f, false); } else { g.tri::<OPAQUE>(root, b, e, false); } }
+        a = f; b = e; deep = d;
     }
+    // The eyespot: a dark spot, up close with a pale ring and a heart, painted on the wing.
+    let sides = if spot > 1 { 8 } else { 5 }; if spot > 0 { let mut toward = V3::default(); let lift = (g.eye - p).norm() * 0.014; for (r, c) in [(if spot > 1 { 0.12f32 } else { 0.1 }, c.lerp(DUSK, 0.75) * 0.8), (0.085, c.lerp(PALE, 0.7)), (0.055, INK.lerp(DUSK, 0.4))][..spot as usize * 2 - 1].iter().copied() {
+        toward = toward + lift;
+        let v = |g: &Gfx, j: usize| { let (x, y) = CIRCLE[sides][j]; let (s, w) = (0.60 + r * x, -0.13 + r * y); let w = if w < 0. { w * tuck } else { w }; let q = at + toward + out * s + lead * w - up * (bow * s * s + roll * w * w); g.project(q, c.mulv(l).lerp(c, glow) + fog) };
+        let o = v(g, 0); let mut a = v(g, 1); for j in 2..sides { let b = v(g, j); g.tri::<OPAQUE>(o, a, b, false); a = b; }
+    } }
 }
-static FORE: [(f32, f32); 7] = [(0.45, 0.13), (0.82, 0.16), (1.0, 0.06), (0.94, -0.16), (0.8, -0.36), (0.55, -0.42), (0.2, -0.3)];
+static FORE: [(f32, f32); 7] = [(0.42, 0.17), (0.78, 0.19), (1.0, 0.08), (1.0, -0.12), (0.88, -0.32), (0.6, -0.42), (0.2, -0.3)];
 static HIND: [(f32, f32); 7] = [(0.4, 0.2), (0.78, 0.2), (0.96, -0.02), (0.9, -0.28), (0.66, -0.46), (0.36, -0.46), (0.1, -0.24)];
 
-/// The Lumkin: a slim, soft-furred woodland animal with long moth-feathered ears. Faces +z in its own space.
+/// The Lumkin: a slim, soft-furred woodland animal with long ears, feathered feelers and, when it is older, the wings of a moth. Faces +z in its own space.
 pub fn lumkin(g: &mut Gfx, base: M, p: &Pose) {
     let k = stage_scale(p.stage) * 1.14; let b = &BUILD[(p.stage.max(1) as usize - 1).min(2)];
     if !g.sees(base.t + v3(0., 0.7 * k, 0.), 1.3 * k) { return; }
@@ -236,7 +259,7 @@ pub fn lumkin(g: &mut Gfx, base: M, p: &Pose) {
         let s = if i & 1 == 0 { -1.0f32 } else { 1.0 }; let hind = i < 2;
         let a = w + [lerp(0., 0.3, v), lerp(PI, -0.4, v), lerp(PI, PI + 0.5, v), lerp(0., PI - 0.3, v)][i];
         let (st, up) = (0.25 * v * cos(a), (-sin(a)).max(0.) * v);
-        let z = if hind { -0.29 } else { 0.27 } * b.long; let bend = nap * (0.08 - 1.2 * z * z); let hip = v3(0.1 * s * b.girth * (1. - 0.25 * nap) + bend, back(z) - if hind { 0.02 } else { 0.05 }, z);
+        let z = if hind { -0.29 } else { 0.27 } * b.long; let bend = nap * (0.08 - 1.2 * z * z); let hip = v3(0.108 * s * b.girth * (1. - 0.25 * nap) + bend, back(z) - if hind { 0.02 } else { 0.05 }, z);
         let foot = v3(0.115 * s * b.girth + bend, 0.036 + 0.15 * up, z + st + if hind { 0.03 + 0.2 * nap } else { 0.03 + 0.16 * nap });
         // In the saddle the hind legs hang either side and the front paws rest on the mane. In the air they tuck and trail.
         let seat = if hind { v3(0.27 * s, back(z) - 0.24, z + 0.1) } else { v3(0.1 * s, back(z) - 0.1, z + 0.2) };
@@ -244,7 +267,7 @@ pub fn lumkin(g: &mut Gfx, base: M, p: &Pose) {
         // Afloat, the front paws paddle in circles and the hind legs kick out behind.
         let dip = if hind { v3(0.13 * s, back(z) - 0.2 + 0.09 * sin(a), z - 0.22 + 0.1 * cos(a)) } else { v3(0.14 * s, back(z) - 0.24 + 0.1 * sin(a), z + 0.14 + 0.15 * cos(a)) };
         let foot = foot.lerp(leap, p.air).lerp(dip, sw * (1. - p.air)).lerp(seat, p.ride);
-        limb(g, &m, hip, foot, up, nap, hind, b.high * if hind { 0.31 } else { 0.345 }, 0.5 + 0.5 * b.girth, near);
+        limb(g, &m, hip, foot, up, nap, hind, b.high * if hind { 0.32 } else { 0.33 }, (0.5 + 0.5 * b.girth) * b.leg, near);
     }
     // Trunk and neck are one skin. The neck leads to the head; asleep, the chin sinks to the paws.
     let chest = v3(0., back(0.29) + 0.05, 0.3 * b.long);
@@ -259,110 +282,156 @@ pub fn lumkin(g: &mut Gfx, base: M, p: &Pose) {
         } else {
             let t = (i - 6) as f32 * (1.0 / 3.0); let r = [0.185, 0.162, 0.145, 0.0][i - 7] * lerp(fat, 1.0, 0.3);
             let c = chest.lerp(top, t) + v3(0., -0.02, 0.05) * (t * (1. - t) * 4.0);
-            Ring { c: m.pt(c), x: m.x * r, y: m.dir(v3(0., dir.z, -dir.y)) * (r * 1.12), top: DUSK.lerp(COAT, 0.7), low: PALE }
+            Ring { c: m.pt(c), x: m.x * r, y: m.dir(v3(0., dir.z, -dir.y)) * (r * 1.12), top: DUSK.lerp(COAT, 0.75), low: PALE }
         }
     });
+    if near < 2 { ruff(g, &m, chest, dir, fat, near); }
     if scarf { neckcloth(g, &m, chest.lerp(top, 0.55) + v3(0., -0.02, 0.045), dir, SCARF[(p.scarf as usize - 1) % 6], near, 0.3 * v + 0.08 * sin(p.t * 3.0)); }
-    // Tail: each joint repeats the one before it a little later.
-    let wag = 0.3 * p.happy * sin(p.t * 11.0); let mut c = v3(-0.16 * nap, back(-0.42) + 0.05, -0.4 * b.long); let mut yaw = 0.0; let mut done = 0;
-    loft(g, HAIR, TAIL_AT[near], [8, 6, 4][near], 2, &mut |i| {
+    // Tail: a fox's brush with a pale tip. Each joint repeats the one before it a little later.
+    let wag = 0.3 * p.happy * sin(p.t * 11.0); let mut c = v3(-0.16 * nap, back(-0.42) + 0.06, -0.4 * b.long); let mut yaw = 0.0; let mut done = 0;
+    loft(g, HAIR, TAIL_AT[near], [9, 6, 4][near], 2, &mut |i| {
         let mut d = v3(0., -0.5, -1.0);
         while done <= i {
-            let f = done as f32; let lag = v * 0.3 * sin(w - 0.6 - f * 0.7) + 0.05 * sin(p.t * 1.3 - f * 0.6);
-            let a = [-0.4, -0.9, -0.9, -0.4, 0.1, 0.4][done] * (1. - 0.7 * v) * (1. - nap) * (1. - 0.8 * sw) + lag; yaw += wag * 0.5 + 0.06 * sin(p.t * 1.1 - f * 0.7) + nap * [1.0, 0.5, 0.5, 0.6, 0.4, 0.3][done];
-            d = v3(-sin(yaw), a, -cos(yaw)).norm(); if done > 0 { c = c + d * (0.12 * b.tail); } done += 1;
+            let f = done as f32 * 0.85; let lag = v * 0.3 * sin(w - 0.6 - f * 0.7) + 0.05 * sin(p.t * 1.3 - f * 0.6);
+            let a = [-0.1, -0.6, -0.8, -0.5, 0.0, 0.35, 0.4][done] * (1. - 0.7 * v) * (1. - nap) * (1. - 0.8 * sw) + lag; yaw += wag * 0.45 + 0.05 * sin(p.t * 1.1 - f * 0.7) + nap * [1.0, 0.45, 0.4, 0.45, 0.4, 0.3, 0.3][done];
+            d = v3(-sin(yaw), a, -cos(yaw)).norm(); if done > 0 { c = c + d * ([0., 0.1, 0.1, 0.1, 0.11, 0.12, 0.17][done] * b.tail); } done += 1;
         }
-        let r = [0.06, 0.095, 0.125, 0.128, 0.095, 0.01][i] * (0.35 + 0.65 * b.tail); let q = v3(c.x, c.y.max(r + 0.01), c.z); let x = v3(d.z, 0., -d.x).norm();
-        Ring { c: m.pt(q), x: m.dir(x) * r, y: m.dir(d.cross(x)) * r, top: DUSK.lerp(COAT, [0.5, 0.8, 1.0, 0.8, 0.2, 0.0][i]), low: COAT.lerp(PALE, [0.3, 0.4, 0.5, 0.4, 0.1, 0.0][i]) }
+        let r = [0.05, 0.064, 0.096, 0.13, 0.134, 0.09, 0.006][i] * (0.35 + 0.65 * b.tail); let q = v3(c.x, c.y.max(r + 0.01), c.z); let x = v3(d.z, 0., -d.x).norm(); let tip = [0., 0., 0., 0., 0.12, 0.95, 1.0][i];
+        Ring { c: m.pt(q), x: m.dir(x) * r, y: m.dir(d.cross(x)) * r, top: DUSK.lerp(COAT, [0.6, 0.7, 0.8, 0.6, 0.35, 0.8, 1.0][i]).lerp(PALE, tip), low: COAT.lerp(PALE, [0.0, 0.1, 0.25, 0.3, 0.4, 0.95, 1.0][i]) }
     });
     let h = m.at(top + dir * 0.085).ry(p.look - 0.6 * nap).rx(0.12 + pitch * -0.5 + nod * 2.2 + 0.2 * nap).scale(v3(b.head, b.head, b.head));
-    skull(g, &h, near, seg); eyes(g, &h, p, near);
+    skull(g, &h, near, seg, b.eye); face(g, &h, p, near, b.eye);
     for s in [-1.0f32, 1.0] { ear(g, &h, s, p, near, b.ear); if near < 2 && seg > 6 { plume(g, &h, s, p, near == 0); } }
     if p.stage >= 2 {
-        let sz = if p.stage == 2 { 0.66 } else { 1.0 }; let tint = p.wing.lerp(PALE, 0.14); let gl = 0.05 + 0.35 * p.night;
-        // Folded like a resting moth's, sloping over the back; they swing out to beat.
+        let sz = if p.stage == 2 { 0.66 } else { 1.0 }; let tint = p.wing * 0.92; let gl = 0.05 + 0.35 * p.night;
+        // Folded like a resting moth's, a low roof over the back; they swing out to beat.
         let o = clamp(p.flap * 2.2, 0., 1.); let o = o * o * (3. - 2. * o); let idle = 0.02 + 0.03 * sin(p.t * 1.6) + 0.12 * v + 0.05 * v * sin(w * 2.0);
         let beat = 0.25 + 0.85 * sin(p.t * 26.0);
         for s in [-1.0f32, 1.0] {
             let root = m.pt(v3(0.05 * s, back(0.2) + 0.225 * fat + 0.05 * nap, 0.17 * b.long));
             let (co, si) = (cos(beat * o), sin(beat * o));
-            for (i, (len, wid)) in [(0.7, 0.8), (0.95, 1.05)].iter().enumerate() {
-                if i == 0 && px < 11.0 { continue; }
+            for (i, (len, wid)) in [(0.7, 0.8), (0.92, 1.05)].iter().enumerate() {
+                if i == 0 && (px < 11.0 || o < 0.02) { continue; }
                 let f = i as f32; let open = (v3(s * co, si, -0.55 + 0.6 * f), v3(0.2 * s, 0., 1.0));
-                let shut = (v3(s * (0.32 + idle + 0.12 * f + 0.1 * nap), -0.28 + idle + 0.13 * nap, -0.9), v3(s * 0.74, -0.36, 0.33));
+                let shut = (v3(s * (0.24 + idle + 0.08 * f + 0.1 * nap), -0.24 + idle + 0.12 * nap, -0.9), v3(s * 0.76, -0.52, 0.25));
                 let (out, lead) = (shut.0.lerp(open.0, o).norm() * (len * sz), shut.1.lerp(open.1, o).norm() * (wid * sz * (0.85 + 0.15 * o)));
-                moth(g, root + m.dir(v3(0., 0.012 * f, -0.06 * (1. - f))), m.dir(out), m.dir(lead), m.dir(out.cross(lead)).norm() * -s, if i == 0 { &HIND } else { &FORE }, 0.6 + 0.4 * o, if i == 0 { tint * 0.85 } else { tint }, gl, near == 0 || near == 1 && i == 1 && seg > 6);
+                moth(g, root + m.dir(v3(0., -0.035 * (1. - f), -0.06 * (1. - f))), m.dir(out), m.dir(lead), m.dir(out.cross(lead)).norm() * -s, if i == 0 { &HIND } else { &FORE }, 0.64 + 0.36 * o, if i == 0 { tint * 0.85 } else { tint }, gl, near == 0 || near == 1 && i == 1 && seg > 6, if i == 1 { [2, 1, 0][near] } else { 0 });
             }
         }
     }
     g.env.lamp = lamp;
     if p.crown { for i in 0..5 { let a = i as f32 * 1.2566 + p.t; let q = h.pt(v3(0.3 * cos(a), 0.36, 0.3 * sin(a) - 0.05)); g.glow(q, 0.12, rgb(0xffd860) * 0.7); g.dot(q, 2, rgb(0xfff3b0)); } }
 }
+/// The ruff: pale locks hanging from the front of the neck over the chest.
+#[inline(never)]
+fn ruff(g: &mut Gfx, m: &M, chest: V3, dir: V3, fat: f32, near: usize) {
+    let fwd = v3(0., -dir.z, dir.y); let n = if near == 0 { 8 } else { 4 }; let r = 0.19 * fat; let at = |a: f32, r: f32, up: f32| chest + v3(sin(a) * r, 0., 0.) + fwd * (cos(a) * r * 1.12) + dir * up;
+    fringe(g, n, &|i| {
+        // Longest in front, running out to nothing at the sides, in the colour of the skin beneath.
+        let f = i as f32 * recip(n as f32); let a = (f - 0.5) * 2.9; let long = if i & 1 == 1 { 0.17 } else { 0.1 } * sin(PI * (0.08 + 0.84 * f));
+        (m.pt(at(a, r * 0.97, 0.06)), m.pt(at(a, r * (1.03 + 0.5 * long), 0.03 - long)), m.dir(at(a, 1.0, 0.1) - chest), PALE.lerp(DUSK.lerp(COAT, 0.75), clamp(0.72 - 0.75 * cos(a), 0., 1.)))
+    });
+}
 /// Scarf: a soft roll around the neck with one end blowing back.
 #[inline(never)]
 fn neckcloth(g: &mut Gfx, m: &M, at: V3, dir: V3, c: V3, near: usize, blow: f32) {
     let up = v3(0., dir.z, -dir.y); let c = c.lerp(COAT, 0.2) * 0.85;
-    loft(g, OPAQUE, if near < 2 { &[0, 1, 2] } else { &[1, 2] }, [8, 8, 5][near], 0, &mut |i| { let r = [0.16, 0.23, 0.155][i]; Ring { c: m.pt(at + dir * (0.075 * i as f32 - 0.075)), x: m.x * r, y: m.dir(up) * (r * 1.1), top: c, low: c * 0.85 } });
+    loft(g, OPAQUE, if near < 2 { &[0, 1, 2] } else { &[1, 2] }, [10, 8, 5][near], 0, &mut |i| { let r = [0.16, 0.225, 0.155][i]; Ring { c: m.pt(at + dir * (0.075 * i as f32 - 0.075)), x: m.x * r, y: m.dir(up) * (r * 1.1), top: c, low: c * 0.85 } });
     if near < 2 { loft(g, OPAQUE, &[0, 1, 2], 4, 2, &mut |i| { let f = i as f32; Ring { c: m.pt(at + v3(0.1 + 0.03 * f, 0.02 - 0.13 * f + 0.1 * blow * f * f, 0.15 + 0.03 * f - 0.12 * blow * f)), x: m.x * (0.045 + 0.02 * f), y: m.z * 0.02, top: c, low: c } }); }
 }
+/// The young have a shorter muzzle: `z` along the head, moved back in front of the cheeks.
+fn snout(z: f32, big: f32) -> f32 { if z > 0.1 { 0.1 + (z - 0.1) * (2.4 - 1.4 * big) } else { z } }
 /// Skull and muzzle in one skin. Faces +z.
 #[inline(never)]
-fn skull(g: &mut Gfx, h: &M, near: usize, seg: usize) {
-    loft(g, HAIR, SKULL_AT[near], seg, 3, &mut |i| { let [z, y, rx, ry, pale] = SKULL[i]; Ring { c: h.pt(v3(0., y, z)), x: h.x * rx, y: h.y * ry, top: DUSK.lerp(COAT, [0.8, 0.8, 0.6, 0.45, 0.6, 0.8, 0.8][i]).lerp(PALE, pale), low: PALE } });
+fn skull(g: &mut Gfx, h: &M, near: usize, seg: usize, big: f32) {
+    loft(g, HAIR, SKULL_AT[near], seg, 3, &mut |i| { let [z, y, rx, ry, pale] = SKULL[i]; Ring { c: h.pt(v3(0., y, snout(z, big))), x: h.x * rx, y: h.y * ry, top: DUSK.lerp(COAT, [0.8, 0.8, 0.75, 0.7, 0.7, 0.8, 0.9, 0.9, 0.9][i]).lerp(PALE, pale), low: PALE.lerp(COAT, [0.8, 0.7, 0., 0., 0., 0., 0., 0., 0.][i]) } });
+    // Close by, three soft locks on each cheek, sweeping back. The tips are pale; the roots take the colour of the skin just there.
+    if near == 0 { for s in [-1.0f32, 1.0] { for i in 0..3 {
+        let a = [1.62, 2.0, 2.36][i]; let (x, y) = (sin(a) * s, cos(a)); let on = |a: f32, k: f32, z: f32| h.pt(v3(0.18 * k * sin(a) * s, 0.027 + 0.161 * k * cos(a), z));
+        let n = h.dir(v3(x, y, 0.2)).norm(); let v = (g.eye - on(a, 1., 0.)).norm(); let q = n.dot(v); let n = (if q < 0. { n - v * (1.8 * q) } else { n } + v * 0.2 + h.y.norm() * 0.2).norm();
+        let c = PALE.lerp(DUSK.lerp(COAT, 0.7), clamp(y * 0.75 + 0.72, 0., 1.)); let put = |g: &Gfx, p: V3, c: V3| g.project(p, g.shade_rim(p, n, c));
+        let (r, t) = (put(g, on(a, 0.97, 0.05), c), put(g, on(a + 0.06, 1.1, -0.105 + 0.015 * i as f32), c.lerp(PALE, 0.35)));
+        for w in [-0.24f32, 0.24] { let k = put(g, on(a + w, 1.02, -0.03), c); g.tri::<OPAQUE>(r, k, t, false); }
+    } } }
 }
-/// Nose and eyes. Kept apart from the skins so that neither adds to the other's stack.
+/// Nose, mouth and eyes. Kept apart from the skins so that neither adds to the other's stack.
 #[inline(never)]
-fn eyes(g: &mut Gfx, h: &M, p: &Pose, near: usize) {
-    ell(g, &h.at(v3(0., -0.031, 0.277)), v3(0.024, 0.019, 0.018), INK, 5, 3, 0.0);
-    // The young have bigger eyes for their size.
-    let shut = clamp(p.blink + p.sleep, 0., 1.); let big = [1.0, 1.32, 1.24, 1.18][p.stage.min(3) as usize];
-    let disc = 0.034 * big * g.focal * h.y.len() < 4.0 * (h.t - g.eye).dot(g.fw);
+fn face(g: &mut Gfx, h: &M, p: &Pose, near: usize, big: f32) {
+    use crate::sculpt::{eyes, stroke, Eyes};
+    let at = |x: f32, y: f32, z: f32| v3(x, y, snout(z, big));
+    ell(g, &h.at(at(0., -0.038, 0.248)), v3(0.024, 0.017, 0.016), INK, [7, 5, 4][near], 3, 0.0);
+    let open = 1.0 - clamp(p.blink + p.sleep, 0., 1.);
+    // Shut, they are two soft curves.
+    if open < 0.3 { if near < 2 { for s in [-1.0f32, 1.0] { stroke(g, h, &[at(0.12 * s, 0.046, 0.112), at(0.114 * s, 0.021, 0.124), at(0.1 * s, 0.013, 0.137), at(0.077 * s, 0.024, 0.146)], 0.0075, v3(0.6 * s, 0.6, 0.53), DUSK * 0.5); } } }
+    else {
+        let e = Eyes { at: at(0.092, 0.034, 0.134), n: v3(0.7, 0.2, 0.75), r: (0.037 * big, 0.041 * big), white: V3::default(), iris: rgb(0x55331f), pupil: 0.84, lid: DUSK, open: open * (0.86 - 0.22 * clamp(p.happy, 0., 1.)), slant: 0.12 };
+        if e.r.1 * crate::sculpt::detail(g, h).0 > 3.7 * SF { eyes(g, h, &e); } else { beads(g, h, &e); }
+    }
+    // A small closed smile, wider when it is glad. In the distance a line so fine would only smudge the muzzle.
+    if near == 0 { let u = 0.014 * clamp(p.happy, 0., 1.); let c = DUSK * 0.72; for s in [-1.0f32, 1.0] { stroke(g, h, &[at(0., -0.076, 0.248), at(0.018 * s, -0.086, 0.24), at(0.04 * s, -0.081 + u * 0.5, 0.222), at((0.053 + u) * s, -0.068 + u, 0.206)], 0.0042, v3(0.6 * s, -0.25, 0.75), c); } }
+}
+/// Eyes a few dots wide. Lids and rings would only turn into a squint, so each is a round dark bead, laid on whole dots so that both keep the same shape.
+/// The catch of light always has dark all round it: on the rim it would bite a corner out of the eye and make it frown.
+#[inline(never)]
+fn beads(g: &mut Gfx, h: &M, e: &crate::sculpt::Eyes) {
+    let size = h.y.len(); let big = e.r.1 * crate::sculpt::detail(g, h).0 * recip(SF);
     for s in [-1.0f32, 1.0] {
-        let e = h.at(v3(0.114 * s, 0.035, 0.128)).ry(0.85 * s);
-        if !disc || shut > 0.5 { ell(g, &e, v3(0.033 * big, 0.04 * big * (1. - shut * 0.85) * (1. - 0.3 * clamp(p.happy, 0., 1.)), 0.018), IRIS.lerp(DUSK, shut * 0.6), 7, 5, 0.0); }
-        if shut <= 0.5 { gaze(g, &e, big, near, disc); }
+        let p = h.pt(v3(e.at.x * s, e.at.y, e.at.z)); let n = h.dir(v3(e.n.x * s, e.n.y, e.n.z)).norm(); let v = (g.eye - p).norm(); let turn = n.dot(v); if turn < 0.3 { continue; }
+        let r = (big * clamp(0.3 + 0.8 * turn, 0., 1.)).max(0.75); let q = g.project(p + v * (0.7 * e.r.0 * size), V3::default()); if q.w <= 0. { continue; }
+        let (x, y) = (floor(q.x * recip(SF)) + 0.5, floor(q.y * recip(SF)) + 0.5);
+        let put = |g: &mut Gfx, dx: f32, dy: f32, r: f32, c: V3| { g.tris += 1; g.disc((x + dx) * SF, (y + dy) * SF, r * SF, c, 3, q.w as u16); };
+        let (c, warm) = (g.shade(p, n, e.iris * 0.42), g.shade(p, n, e.iris * 0.95)); let rim = c.lerp(g.shade(p, n, e.lid), 0.6);
+        // Turned away or far off: two dots wide, leaning in towards the face.
+        if turn < 0.5 { put(g, 0., 0., 0.75, c); put(g, 0., 1., 0.75, c); continue; }
+        if r < 1.4 { let k = if (h.t - p).dot(g.rt) > 0. { 0.5 } else { -0.5 }; if r < 1. { put(g, k, 0.5, 0.9, c); } else { put(g, k, 0., 1.2, c); } continue; }
+        let large = r > 2.2; let r = if large { r.max(2.35) } else { 1.6 }; put(g, 0., 0., r, rim); put(g, 0., 1., r, rim); let r = if large { r - 0.3 } else { 1.1 }; put(g, 0., 0., r, c); put(g, 0., 1., r, c);
+        if large { put(g, 0., 2., 1.2, warm); put(g, -1., -1., 0.55, rgb(0xf6f4ee)); } else { put(g, 0., 1., 0.55, warm); put(g, 0., 0., 0.55, rgb(0xf6f4ee)); }
     }
 }
-/// The light in an open eye, and at play distance the eye itself: there a plain dark disc reads better than a tiny shape.
-#[inline(never)]
-fn gaze(g: &mut Gfx, e: &M, big: f32, near: usize, disc: bool) {
-    let away = g.eye - e.t; let v = away.norm(); let turn = e.z.norm().dot(v); if turn < 0.05 { return; }
-    let size = e.y.len(); let px = g.focal * size * recip((-away.dot(g.fw)).max(0.5)); let r = (0.034 * big * px).max(1.4);
-    // It narrows as it turns out of sight.
-    if disc { let c = g.shade(e.t, v, IRIS); g.speck(e.t + v * (0.05 * size), r * clamp(0.4 + 0.9 * turn, 0., 1.), c); }
-    // One small highlight, always on the side you look from.
-    if near < 2 && turn > 0.35 {
-        let q = e.t + e.y * (0.35 * r * recip(px)) + v * (0.055 * size); let r = 0.0085 * px;
-        if r > 0.75 { g.speck(q, r, rgb(0xe6e8ee)); } else { g.dot(q, 1, rgb(0xe6e8ee)); }
-    }
-}
-/// One long ear (`s` is its side): dark fur behind, pale and barred like a moth's feeler inside.
+/// One long ear (`s` is its side): a cupped leaf of fur, dusky behind, pale and rosy inside, with a soft fold towards the tip.
 #[inline(never)]
 fn ear(g: &mut Gfx, h: &M, s: f32, p: &Pose, near: usize, size: f32) {
+    static WIDE: [(f32, f32); 5] = [(0.05, 0.05), (0.08, 0.045), (0.09, 0.035), (0.066, 0.02), (0.0, 0.0)];
     // Ears trail behind each bound and droop in sleep.
     let trail = p.speed * (0.3 + 0.22 * sin(p.walk - 1.4)) + 0.04 * sin(p.t * 1.7 + s) + 0.35 * p.flap + 1.5 * p.sleep;
-    let side = 0.38 + 0.3 * p.sleep + 0.04 * sin(p.t * 2.3 - s);
-    let mut c = v3(0.08 * s, 0.12, -0.05); let mut done = 0;
-    loft(g, HAIR, EAR_AT[near], [5, 4, 3][near], 2, &mut |i| {
-        let mut d = v3(0., 1., 0.);
-        while done <= i { let f = done as f32; d = v3(s * (side + 0.06 * f * f), 1.0 - 0.8 * p.sleep, -trail - 0.1 * f).norm(); if done > 0 { c = c + d * (0.108 * size); } done += 1; }
-        let r = [0.045, 0.078, 0.085, 0.056, 0.01][i] * (0.55 + 0.45 * size); let x = v3(d.y, -d.x, 0.).norm(); let b = d.cross(x);
-        Ring { c: h.pt(c), x: h.dir(x) * r, y: h.dir(b) * (0.028 - 0.004 * i as f32), top: DUSK.lerp(COAT, [0.9, 0.8, 0.7, 0.4, 0.1][i]), low: if i & 1 == 0 { rgb(0xa88890) } else { rgb(0xc4a8a4) } }
-    });
+    let side = 0.42 + 0.3 * p.sleep + 0.04 * sin(p.t * 2.3 - s); let k = 0.55 + 0.45 * size; let up = v3(0., 0.7, 0.);
+    let mut c = v3(0.095 * s, 0.125, -0.04); let mut old = [Sv::default(); 4]; let mut inner = [true; 2];
+    for i in 0..5 {
+        let f = i as f32; let d = v3(s * (side + 0.075 * f * f), 1.0 - 0.8 * p.sleep, 0.05 * f - trail).norm(); if i > 0 { c = c + d * (0.11 * size); }
+        if near == 2 && i & 1 == 1 { continue; }
+        // `x` runs across the ear and `n` points out of its hollow, forward and a little to the side.
+        let x = d.cross(v3(0.45 * s, 0.1, 0.85)).norm(); let n = x.cross(d); let (w, cup) = (WIDE[i].0 * k, WIDE[i].1 * k);
+        let pts = [h.pt(c - x * w + n * cup), h.pt(c - n * (cup * 0.4)), h.pt(c + x * w + n * cup)];
+        if i == 0 { for e in 0..2 { let y = if e == 0 { -1.0 } else { 1.0 }; inner[e] = h.dir(n * w - x * (y * cup * 1.4)).dot(g.eye - pts[1]) > 0.; } }
+        // Each half shows its fur or its hollow; the ridge between them has a colour for either.
+        let v = (g.eye - pts[1]).norm(); let lit = |g: &Gfx, j: usize, e: usize| { let y = if e == 0 { -1.0 } else { 1.0 }; if inner[e] { let q = if j == 1 { rgb(0xb08a8c).lerp(DUSK, [0.5, 0.15, 0.1, 0.2, 0.3][i]) } else { PALE.lerp(COAT, [0.65, 0.5, 0.5, 0.6, 0.8][i]) }; g.vert(pts[j], (h.dir(n - x * if j == 1 { 0. } else { y * 0.4 }).norm() + up + v * 0.6).norm(), q) } else { let q = DUSK.lerp(COAT, [0.9, 0.85, 0.75, 0.45, 0.2][i]); let n = (h.dir(x * if j == 1 { 0. } else { y } - n).norm() + up * 0.7).norm(); g.project(pts[j], g.shade_rim(pts[j], n, q)) } };
+        let new = [lit(g, 0, 0), lit(g, 1, 0), lit(g, 1, 1), lit(g, 2, 1)];
+        if i > 0 { let o = &old; for e in 0..2 { let (a, b) = (e * 2, e * 2 + 1); g.tri_mode(OPAQUE, &o[a], &o[b], &new[b], false); if i < 4 { g.tri_mode(OPAQUE, &o[a], &new[b], &new[a], false); } } }
+        old = new;
+    }
 }
-/// A moth's feathered antenna: a thin curved quill with a toothed edge, faintly alight after dark.
+/// A moth's feathered antenna: a thin arched quill with a comb of soft barbs on either side, faintly alight after dark. Its flat side always faces you.
 #[inline(never)]
 fn plume(g: &mut Gfx, h: &M, s: f32, p: &Pose, fine: bool) {
-    let sway = 0.05 * sin(p.t * 2.1 + s) - 0.25 * p.speed - 0.3 * p.sleep; let c = DUSK.lerp(PALE, 0.08); let at = h.pt(v3(0.035 * s, 0.17, 0.05));
-    let l = g.shade(at, h.y.norm(), c).lerp(p.wing, 0.4 * p.night); let n = if fine { 7 } else { 2 };
-    let mut a = g.project(at, l); let mut b = a;
-    for i in 1..=n {
-        let f = i as f32 * recip(n as f32); let q = v3(s * (0.035 + 0.02 * f + 0.16 * f * f), 0.16 + 0.27 * f - 0.08 * f * f, 0.05 + (0.12 + sway) * f);
-        let wide = if i == n { 0.0 } else if i & 1 == 1 { 0.02 } else { 0.007 } * (1.1 - 0.5 * f);
-        let e = g.project(h.pt(q + v3(-0.9 * wide, 0.4 * wide * s, 0.)), l * 0.85); let d = g.project(h.pt(q + v3(0.9 * wide, -0.4 * wide * s, 0.)), l);
-        g.tri::<OPAQUE>(a, b, e, false); g.tri::<OPAQUE>(b, e, d, false); a = e; b = d;
-        if i == n && p.night > 0.05 { g.glow(h.pt(q), 0.1, p.wing * (0.35 * p.night)); }
+    let sway = 0.05 * sin(p.t * 2.1 + s) - 0.25 * p.speed - 0.3 * p.sleep; let c = DUSK * 0.8; let root = v3(0.036 * s, 0.168, 0.06); let at = h.pt(root); let up = h.y.norm();
+    let l = g.shade(at, up, c).lerp(p.wing, 0.4 * p.night); let soft = g.shade(at, up, COAT.lerp(PALE, 0.3)).lerp(p.wing, 0.5 * p.night); let n = if fine { 9 } else { 3 }; let size = h.y.len();
+    let path = |f: f32| h.pt(root + v3(s * (0.01 * f + 0.075 * f * f), 0.27 * f - 0.05 * f * f, (0.10 + sway) * f + 0.05 * f * f));
+    let mut old = path(0.);
+    // At play distance the barbs would look like twigs, so each feeler is one soft plume.
+    if !fine {
+        let thin = 0.6 * recip(crate::sculpt::detail(g, h).0) * SF; let mut wide = size * thin; let mut c0 = l;
+        for i in 1..=n { let q = path(i as f32 * recip(n as f32)); let x = (q - old).cross(g.eye - q).norm(); let w = size * [0.034f32, 0.036, 0.0][i - 1].max(thin); let c = l.lerp(soft, [0.25, 0.45, 0.7][i - 1]);
+            let (a, b, d, e) = (g.project(old - x * wide, c0), g.project(old + x * wide, c0), g.project(q + x * w, c), g.project(q - x * w, c)); g.tri::<OPAQUE>(a, b, d, false); g.tri::<OPAQUE>(a, d, e, false); old = q; wide = w; c0 = c; }
     }
+    else { for i in 1..=n {
+        let f = i as f32 * recip(n as f32); let q = path(f); let d = (q - old).norm(); let x = d.cross(g.eye - q).norm(); let w = size * 0.0055 * (1.3 - f); let (a, b, e) = (g.project(old - x * w, l), g.project(old + x * w, l), g.project(q, l));
+        g.tri::<OPAQUE>(a, b, e, false);
+        // Barbs: longest a third of the way up, each a soft leaf leaning towards the tip.
+        let long = size * 0.05 * (1.0 - (f - 0.45) * (f - 0.45) * 2.6) * if i == 1 { 0.6 } else { 1.0 }; let z = d * (size * 0.032);
+        for y in [-1.0f32, 1.0] { let (a, b, t, k) = (g.project(old, l), g.project(old + z, l), g.project(q + x * (y * long) + z * 0.6, soft), g.project(old + x * (y * long * 0.75), soft)); g.tri::<OPAQUE>(a, b, t, false); g.tri::<OPAQUE>(a, t, k, false); }
+        old = q;
+    } }
+    if p.night > 0.05 { g.glow(old, 0.1, p.wing * (0.35 * p.night)); }
 }
 pub fn egg(g: &mut Gfx, p: V3, warm: f32, t: f32) {
     let w = sin(t * 14.0) * 0.12 * warm * if sin(t * 2.0) > 0.2 { 1.0 } else { 0.2 };
@@ -429,12 +498,12 @@ impl Loft {
 /// Gale's body from rump to poll: height, distance forward, half width, reach up, reach down, slope of the spine, how far it follows the neck.
 static BODY: [[f32; 7]; 11] = [
     [1.05, -0.700, 0.075, 0.09, 0.12, 0.00, 0.0], [1.01, -0.640, 0.165, 0.20, 0.19, 0.00, 0.0], [0.98, -0.470, 0.230, 0.28, 0.24, 0.00, 0.0], [0.99, -0.220, 0.225, 0.24, 0.24, 0.00, 0.0],
-    [0.95, 0.050, 0.255, 0.27, 0.29, 0.00, 0.0], [0.95, 0.280, 0.240, 0.33, 0.32, 0.05, 0.0], [0.98, 0.440, 0.205, 0.33, 0.28, 0.25, 0.0], [1.11, 0.545, 0.160, 0.22, 0.23, 0.70, 0.2],
+    [0.95, 0.050, 0.245, 0.27, 0.262, 0.00, 0.0], [0.95, 0.280, 0.235, 0.33, 0.30, 0.05, 0.0], [0.98, 0.440, 0.205, 0.33, 0.28, 0.25, 0.0], [1.11, 0.545, 0.160, 0.22, 0.23, 0.70, 0.2],
     [1.265, 0.655, 0.122, 0.19, 0.19, 0.92, 0.6], [1.435, 0.770, 0.094, 0.165, 0.135, 0.92, 0.9], [1.565, 0.855, 0.080, 0.11, 0.10, 0.75, 1.0]];
 /// The head from poll to lips: distance along the face, height, half width, reach up, reach down.
 static HEAD: [[f32; 5]; 7] = [
-    [-0.045, -0.02, 0.055, 0.05, 0.06], [0.03, -0.02, 0.092, 0.085, 0.15], [0.14, -0.015, 0.100, 0.085, 0.155], [0.27, -0.02, 0.068, 0.066, 0.095],
-    [0.38, -0.03, 0.055, 0.052, 0.066], [0.455, -0.035, 0.062, 0.055, 0.068], [0.51, -0.045, 0.044, 0.036, 0.045]];
+    [-0.045, -0.02, 0.058, 0.055, 0.06], [0.03, -0.015, 0.096, 0.090, 0.15], [0.125, -0.01, 0.112, 0.092, 0.152], [0.235, -0.027, 0.076, 0.066, 0.10],
+    [0.335, -0.042, 0.061, 0.052, 0.068], [0.415, -0.046, 0.071, 0.060, 0.074], [0.47, -0.055, 0.050, 0.040, 0.050]];
 /// Leg rings: which joint, how far to the next one, half width, half depth. Fore legs, then hind legs.
 static LEGS: [[[f32; 4]; 9]; 2] = [
     [[0., 0.0, 0.088, 0.180], [0., 0.75, 0.090, 0.150], [1., 0.25, 0.066, 0.086], [1., 0.75, 0.045, 0.050], [2., 0.0, 0.047, 0.052], [2., 0.45, 0.034, 0.038], [3., 0.0, 0.046, 0.050], [4., 0.0, 0.050, 0.056], [5., 0.0, 0.060, 0.076]],
@@ -448,8 +517,9 @@ static LEG_LOD: [u16; 5] = [0b1_1101_0111, 0b1_0101_0111, 0b1_0101_0011, 0b1_010
 fn lock(g: &mut Gfx, a: V3, b: V3, p: V3, q: V3, tip: V3, n: V3, root: V3, end: V3) {
     let n = n.norm(); let mid = root.lerp(end, 0.7); let lit = |g: &Gfx, at: V3, c: V3| g.shade(at, n, c).lerp(g.fog(at, c), 0.38);
     let (c0, c1) = (lit(g, a, root), lit(g, p, mid)); let c2 = c1 * 1.08;
-    let (a, b, p, q, tip) = (g.project(a, c0), g.project(b, c0), g.project(p, c1 * 0.9), g.project(q, c1 * 1.05), g.project(tip, c2));
-    g.tri_mode(OPAQUE, &a, &b, &q, false); g.tri_mode(OPAQUE, &a, &q, &p, false); g.tri_mode(OPAQUE, &p, &q, &tip, false);
+    // It ends softly, not in a spike.
+    let w = (q - p) * 0.24; let (a, b, p, q, t, u) = (g.project(a, c0), g.project(b, c0), g.project(p, c1 * 0.9), g.project(q, c1 * 1.05), g.project(tip - w, c2), g.project(tip + w, c2));
+    g.tri_mode(OPAQUE, &a, &b, &q, false); g.tri_mode(OPAQUE, &a, &q, &p, false); g.tri_mode(OPAQUE, &p, &q, &u, false); g.tri_mode(OPAQUE, &p, &u, &t, false);
 }
 /// One stride of one foot: `p` 0..1 from landing, `duty` the part spent on the ground. Gives reach (1 forward, -1 back), lift and fold.
 fn stride(p: f32, duty: f32) -> (f32, f32, f32) {
@@ -462,23 +532,20 @@ fn stride(p: f32, duty: f32) -> (f32, f32, f32) {
 #[inline(never)]
 fn tipped(m: &M, p: V3, a: f32) -> M { m.at(p).rx(a) }
 const SLATE: V3 = rgb(0x596d84); const BACK: V3 = rgb(0x3f5066); const BELLY: V3 = rgb(0x828f9b); const POINTS: V3 = rgb(0x333c47);
-const CLOUD: V3 = rgb(0xafbac7); const ROOTS: V3 = rgb(0x8090a5); const HOOF: V3 = rgb(0x2b2c31);
+const CLOUD: V3 = rgb(0xafbac7); const ROOTS: V3 = rgb(0x8090a5); const HOOF: V3 = rgb(0x2b2c31); const MUZZLE: V3 = rgb(0x787a88);
 /// How Gale stands or moves this frame. `rest` is 1 when standing; `trot` and `run` rise with speed.
 struct Colt { m: M, b: M, walk: f32, speed: f32, t: f32, air: bool, rest: f32, trot: f32, run: f32, graze: f32, side: f32, px: f32, lod: usize, tiny: bool, fur: u8 }
 impl Colt {
-    /// The eye, nostril and ear on side `s` of the head `h`.
+    /// The nostril, mouth and ear on side `s` of the head `h`.
     #[inline(never)]
     fn face(&self, g: &mut Gfx, h: &M, s: f32) {
-        let (t, px, lod) = (self.t, self.px, self.lod); let lid = if sin(t * 1.1) + sin(t * 2.7) > 1.93 { BACK } else { rgb(0x17131a) };
-        let e = h.at(v3(0.090 * s, 0.018, 0.135));
-        if (g.eye - e.t).dot(h.x * s + h.z * 0.35) > 0. {
-            if lod == 0 {
-                let v = |g: &Gfx, j: usize| { let (c, d) = CIRCLE[6][j]; g.project(e.pt(v3(0.016 * s, 0.025 * d, 0.034 * c)), lid) }; let a = v(g, 0); let mut p = v(g, 1);
-                for j in 2..6 { let q = v(g, j); g.tri_mode(OPAQUE, &a, &p, &q, false); p = q; }
-                if lid.x < 30. { g.speck(e.pt(v3(0.02 * s, 0.01, 0.010)), 0.005 * px, rgb(0xf4f6fa)); }
-            } else { g.speck(e.t, (0.026 * px).max(0.75), if self.tiny { lid.lerp(SLATE, 0.5) } else { lid }); }
+        let (t, px, lod) = (self.t, self.px, self.lod);
+        if lod == 0 {
+            let q = h.pt(v3(0.047 * s, -0.014, 0.446)); if (g.eye - q).dot(h.x * s + h.z) > 0. { let c = g.shade(q, h.z, MUZZLE * 0.42); g.speck(q, 0.0115 * px, c); }
+            // A soft upper lid.
+            crate::sculpt::stroke(g, h, &[v3(0.094 * s, 0.026, 0.112), v3(0.086 * s, 0.046, 0.136), v3(0.080 * s, 0.054, 0.166), v3(0.076 * s, 0.036, 0.208)], 0.011, v3(0.86 * s, 0.34, 0.38), BACK * 0.75);
+            crate::sculpt::stroke(g, h, &[v3(0.02 * s, -0.09, 0.468), v3(0.05 * s, -0.093, 0.435), v3(0.062 * s, -0.082, 0.395)], 0.005, v3(s, -0.3, 0.2), POINTS);
         }
-        if lod == 0 { let q = h.pt(v3(0.054 * s, -0.012, 0.475)); if (g.eye - q).dot(h.x * s + h.z) > 0. { g.speck(q, 0.014 * px, rgb(0x15161b)); } }
         if px < 5. { return; }
         // Ears prick up, flick now and then, and lie back at speed.
         let flick = 0.35 * smooth(0.93, 1.0, sin(t * 1.9 + s * 1.3)); let a = tipped(&h.at(v3(0.052 * s, 0.045, -0.01)).rz(-s * (0.2 + flick)), V3::default(), -0.42 - 0.55 * self.speed - 0.3 * self.graze);
@@ -533,20 +600,24 @@ impl Colt {
     /// Tapered locks rooted along the crest, falling to both sides and blown back by the wind. `crest` holds points, directions and neck widths.
     #[inline(never)]
     fn mane(&self, g: &mut Gfx, h: &M, crest: &[(V3, V3, f32); 4]) {
-        let (m, t, speed) = (&self.m, self.t, self.speed); let wind = speed * speed; let n = [6, 4, 3, if self.tiny { 1 } else { 2 }][self.lod]; let step = 3.0 * recip(n as f32);
+        let (m, t, speed) = (&self.m, self.t, self.speed); let turn = clamp((g.eye - m.t).norm().dot(m.z) * 2., -1., 1.); let wind = speed * speed; let n = [6, 4, 3, if self.tiny { 1 } else { 2 }][self.lod]; let step = 3.0 * recip(n as f32);
         let at = |f: f32| { let f = clamp(f, 0., 2.99); let k = f as usize; let f = f - k as f32; let (a, b) = (&crest[k], &crest[k + 1]); (a.0.lerp(b.0, f), a.1.lerp(b.1, f), lerp(a.2, b.2, f)) };
         for i in 0..n * 2 {
             let s = if i & 1 == 0 { 1.0 } else { -1.0 }; if self.side * s < -0.55 { continue; }
             let f = (i / 2) as f32 * step + if s > 0. { 0.0 } else { step * 0.4 }; let ((p, up, wide), w) = (at(f - step * 0.35), sin(t * 2.1 - i as f32 * 0.7) * 0.03); let q = at(f + step * 1.15).0;
-            let long = (0.33 + 0.10 * hash(i as u32 + 3)) * (0.6 + 0.35 * f).min(1.0); let fall = m.z * (-0.10 - 0.90 * wind) + m.y * (-1.0 + 0.77 * wind + w * 3.);
-            let c = p.lerp(q, 0.5) + up * 0.05 + m.x * (s * (wide * 0.9 + 0.06) + w * 0.5) + fall * (long * 0.5); let half = (q - p) * 0.46;
+            let long = (0.37 + 0.12 * hash(i as u32 + 3)) * (0.62 + 0.35 * f).min(1.0); let fall = m.z * (-0.10 - 0.90 * wind) + m.y * (-1.0 + 0.77 * wind + w * 3.);
+            let c = p.lerp(q, 0.5) + up * 0.05 + m.x * (s * (wide * 0.9 + 0.083) + w * 0.5) + fall * (long * 0.5);
+            // Each lock is turned a little towards you, like a shingle, so the mane stays full from the front and from behind.
+            let half = (q - p) * 0.56 - m.x * (s * 0.044 * turn);
             let tip = c + fall * (long * 0.65) + m.x * (s * (wide * 0.3 + 0.03) * (1.0 - 1.7 * self.graze) + w); let lift = up * 0.015 + m.x * (s * 0.02);
             lock(g, p + lift, q + lift, c - half, c + half, tip, m.x * s + m.y * 0.5, ROOTS, CLOUD * (0.84 + 0.2 * hash(i as u32 * 5 + 1)));
         }
         if self.lod > 1 { return; }
         // Forelock, falling between the ears.
-        let c = h.pt(v3(0.01, 0.105 + 0.03 * speed, 0.06 - 0.08 * speed)); let k = h.x * 0.04;
-        lock(g, h.pt(v3(-0.045, 0.05, -0.04)), h.pt(v3(0.045, 0.05, -0.04)), c - k, c + k, h.pt(v3(0.02 + 0.01 * sin(t * 2.), 0.085 + 0.05 * speed, 0.20 - 0.24 * speed)), h.y, ROOTS, CLOUD);
+        for i in 0..3 - self.lod {
+            let o = [-0.024, 0.026, 0.0][i]; let c = h.pt(v3(o * 1.3 + 0.004, 0.106 + 0.03 * speed, 0.05 - 0.07 * speed)); let k = h.x * 0.036;
+            lock(g, h.pt(v3(o - 0.03, 0.05, -0.05)), h.pt(v3(o + 0.03, 0.05, -0.05)), c - k, c + k, h.pt(v3(o * 1.1 + 0.014 + 0.008 * sin(t * 2. + o * 40.), 0.092 + 0.05 * speed, [0.15, 0.185, 0.225][i] - 0.24 * speed)), h.y + h.x * (o * 8.), ROOTS, CLOUD * [0.94, 1.0, 1.05][i]);
+        }
     }
     /// Hangs at rest, streams out at speed, and ends in a few loose locks.
     #[inline(never)]
@@ -561,7 +632,7 @@ impl Colt {
             if self.lod < 3 || i != 1 { l.ring(g, p, left * q[2], up * q[2], 1.0, (c, c * 0.95, c * 0.85)); }
             if self.lod < 2 && i == 2 { for s in [-1.0f32, 1.0] {
                 let o = p + d * 0.15 + m.x * (0.07 * s) - up * 0.02;
-                lock(g, p + up * 0.07, p - up * 0.07, o + up * 0.05, o - up * 0.05, p + d * (0.40 + 0.05 * s) + m.x * (0.07 * s) + m.z * -0.05, m.x * s + m.y * 0.3, c * 0.8, CLOUD * 0.84);
+                let k = up * 0.05 + m.x * (0.025 * s); lock(g, p + up * 0.07, p - up * 0.07, o + k, o - k, p + d * (0.40 + 0.05 * s) + m.x * (0.07 * s) + m.z * -0.05, m.x * s + m.y * 0.3, c * 0.8, CLOUD * 0.84);
             } }
             p = p + d * q[3];
         }
@@ -595,15 +666,18 @@ pub fn steed(g: &mut Gfx, m: M, walk: f32, speed: f32, air: bool, ridden: bool, 
         l.ring(g, f.t, f.x * r[2], f.y * r[3], r[4] * recip(r[3]), (BACK, SLATE, BELLY.lerp(SLATE, k)));
     }
     l.cap(g);
-    let h = tipped(&neck, v3(0., 0.538, 0.42), 0.86 - 0.12 * run - c.graze * 0.95 + 0.04 * sin(t * 0.9));
+    let h = tipped(&neck, v3(0., 0.538, 0.42), 0.80 - 0.10 * run - c.graze * 0.95 + 0.04 * sin(t * 0.9)); let h = h.scale(v3(1.17, 1.17, 1.16));
     l.start([6, 5, 4, 4][lod], c.fur, 0.0, false);
     for (i, r) in HEAD.iter().enumerate() {
         if HEAD_LOD[lod] >> i & 1 == 0 { continue; }
-        // The muzzle is dark.
+        // The muzzle is soft and pale.
         let k = smooth(2.5, 5.0, i as f32);
-        l.ring(g, h.pt(v3(0., r[1], r[0])), h.x * r[2], h.y * r[3], r[4] * recip(r[3]), (SLATE.lerp(POINTS, k), SLATE.lerp(POINTS, k * 0.8), BELLY.lerp(POINTS, k)));
+        l.ring(g, h.pt(v3(0., r[1], r[0])), h.x * r[2], h.y * r[3], r[4] * recip(r[3]), (SLATE.lerp(MUZZLE, k * 0.8), SLATE.lerp(MUZZLE, k), BELLY.lerp(MUZZLE, k)));
     }
     l.cap(g);
+    let shut = sin(t * 1.1) + sin(t * 2.7) > 1.93;
+    let e = crate::sculpt::Eyes { at: v3(0.086, 0.024, 0.162), n: v3(0.86, 0.34, 0.38), r: (0.037, 0.033), white: V3::default(), iris: rgb(0x382a26), pupil: 0.84, lid: BACK, open: if shut { 0. } else { 0.86 }, slant: 0.14 };
+    if shut || e.r.1 * crate::sculpt::detail(g, &h).0 > 3.2 * SF { crate::sculpt::eyes(g, &h, &e); } else { beads(g, &h, &e); }
     c.face(g, &h, -1.0); c.face(g, &h, 1.0);
     for i in 0..4 { c.leg(g, &mut l, i); }
     c.mane(g, &h, &crest); c.tail(g, &mut l, pitch);

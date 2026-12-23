@@ -258,25 +258,40 @@ fn cut(g: &mut Gfx, m: &M, r: f32, h: f32, turn: f32, warm: f32) {
     for i in 0..3 { for j in 0..N { let (a, b, c, d) = if i & 1 == 0 { (at(i, j), at(i, j + 1), at(i + 1, j), at(i + 1, j + N - 1)) } else { (at(i, j), at(i, j + 1), at(i + 1, j + 1), at(i + 1, j)) }; face(a, b, c, i + j); face(c, d, a, i + j + 1); } }
     for j in 1..N - 1 { face(at(3, 0), at(3, j), at(3, j + 1), 0); }
 }
-/// Glint: a soft apricot body with two mittens and round eyes on short stalks, under three lumps of cut glass that curl to a tip.
+/// Glint in one skin from tail to crown: rise, place forward, the way it points (0 up, a quarter turn is forward), half-width, half-height.
+/// The rows from `NAPE` on are measured from the root of the neck, which nods.
+static SNAIL: [[f32; 5]; 13] = [[0.02, -0.72, 1.5, 0.01, 0.01], [0.042, -0.56, 1.5, 0.095, 0.042], [0.095, -0.34, 1.5, 0.2, 0.095], [0.125, -0.06, 1.55, 0.232, 0.125], [0.135, 0.18, 1.4, 0.205, 0.128], [0.19, 0.345, 0.9, 0.165, 0.145],
+    [0.02, 0.005, 0.35, 0.128, 0.118], [0.125, 0.03, 0.2, 0.112, 0.106], [0.215, 0.06, 0.35, 0.15, 0.148], [0.29, 0.088, 0.3, 0.17, 0.162], [0.355, 0.09, 0.2, 0.146, 0.142], [0.40, 0.082, 0.1, 0.09, 0.09], [0.416, 0.076, 0., 0.01, 0.01]];
+const NAPE: usize = 6;
+/// Glint: a soft apricot snail with bright eyes at the ends of slender feelers, under three lumps of cut glass that curl to a tip.
 pub(super) fn glint(g: &mut Gfx, m: M, t: f32, hello: f32, d: f32, warm: f32, night: f32) {
-    let (skin, hem, pale) = (rgb(0xe4ac7c), rgb(0xb0705a), rgb(0xf6dcb8)); let b = 0.012 * sin(t * 2.); let warm = warm * (0.75 + 0.35 * night + 0.15 * sin(t * 3.1));
+    let b = 0.008 * sin(t * 2.); let warm = warm * (0.75 + 0.35 * night + 0.15 * sin(t * 3.1));
     let shell = m.at(v3(0., 0.2, -0.2)).rx(-0.18 + 0.03 * sin(t * 1.3));
-    if d > 25. { ell(g, &m.at(v3(0., 0.2, 0.1)), v3(0.24, 0.2, 0.5), skin, 5, 3, 0.); ell(g, &shell.at(UP * 0.36), v3(0.4, 0.42, 0.4), rgb(0xc4dcec), 5, 3, 0.2 * warm); return; }
-    ell(g, &m.at(v3(0., 0.06, -0.06)), v3(0.27, 0.07, 0.6), hem, 8, 3, 0.); ell(g, &m.at(v3(0., 0.15, 0.)), v3(0.21, 0.13, 0.5), skin, 7, 4, 0.);
-    cut(g, &shell, 0.42, 0.52, 0.2, warm); let two = shell.at(v3(0., 0.47, -0.03)).rx(0.2); cut(g, &two, 0.25, 0.3, 0.7, warm * 0.8); cone(g, &two.at(v3(0., 0.28, 0.01)).rx(0.6), 0.1, 0.01, 0.22, 5, rgb(0xe6d2ee), 0.25);
+    if d > 25. { ell(g, &m.at(v3(0., 0.2, 0.1)), v3(0.24, 0.2, 0.5), rgb(0xc08a62), 5, 3, 0.); ell(g, &shell.at(UP * 0.36), v3(0.4, 0.42, 0.4), rgb(0xc4dcec), 5, 3, 0.2 * warm); return; }
+    cut(g, &shell, 0.42, 0.52, 0.2, warm); let two = shell.at(v3(0., 0.47, -0.03)).rx(0.2); cut(g, &two, 0.25, 0.3, 0.7, warm * 0.8); cone(g, &two.at(v3(0., 0.262, 0.01)).rx(0.6), 0.1, 0.01, 0.22, 5, rgb(0xe6d2ee), 0.25);
     g.glow(shell.pt(UP * 0.4), 0.85, rgb(0xffd080) * ((0.1 + 0.26 * night) * warm));
-    // Neck and head, nodding along.
-    let n = m.at(v3(0., 0.3, 0.33)).rx(0.12); ell(g, &n, v3(0.15, 0.24, 0.14), skin, 6, 4, 0.); ell(g, &n.at(v3(0., -0.03, 0.05)), v3(0.105, 0.19, 0.11), pale, 5, 4, 0.);
-    let h = m.at(v3(0., 0.56 + b, 0.4)).rz(0.07 * sin(t * 1.7) * (1. + hello)); ell(g, &h, v3(0.21, 0.165, 0.18), skin, 8, 5, 0.);
+    // The neck nods along.
+    let h = m.at(v3(0., 0.30 + b, 0.42)).rz(0.06 * sin(t * 1.7) * (1. + hello)); snail(g, &m, &h, t, hello);
+}
+#[inline(never)]
+fn snail(g: &mut Gfx, m: &M, h: &M, t: f32, hello: f32) {
+    use crate::sculpt::{blink, eyes, stroke, tube, Eyes}; let (_, near) = crate::sculpt::detail(g, m); let (skin, hem, pale) = (rgb(0xb27e58), rgb(0x8c5c4a), rgb(0xd6b48c));
+    // The foot ripples as snails' feet do.
+    loft(g, OPAQUE, if near < 2 { &[0, 1, 2, 3, 4, 5] } else { &[0, 2, 5] }, [12, 8, 5, 4][near], 3, &mut |i| { let (z, r) = [(-0.77f32, 0.01f32), (-0.60, 0.115), (-0.32, 0.225), (0.0, 0.265), (0.27, 0.225), (0.46, 0.02)][i]; let r = r * (1. + 0.035 * sin(t * 2.2 + i as f32 * 1.9)); Ring { c: m.pt(v3(0., 0.03, z)), x: m.x * r, y: m.y * (0.036f32).min(r), top: hem, low: hem * 0.8 } });
+    loft(g, OPAQUE, [&[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12][..], &[0, 2, 3, 4, 5, 6, 7, 9, 10, 12], &[0, 3, 5, 7, 9, 12], &[0, 4, 6, 9, 12]][near], [12, 8, 5, 4][near], 3, &mut |i| {
+        let [y, z, a, rx, ry] = SNAIL[i]; let (s, c) = (sin(a), cos(a)); let m = if i < NAPE { m } else { h }; let low = if i < 4 { hem } else if i < 8 { pale } else { pale.lerp(rgb(0xc08068), 0.3) }; Ring { c: m.pt(v3(0., y, z)), x: m.x * rx, y: m.y * (s * ry) - m.z * (c * ry), top: skin * 0.88, low }
+    });
+    // Two long feelers with an eye at each end. To greet a friend one of them waves.
+    let open = 0.8 * blink(t, 0.6);
     for s in [-1.0f32, 1.] {
-        let up = if s > 0. { 0.6 } else { 0.6 + hello * (1.5 + 0.35 * sin(t * 6.)) }; let a = m.at(v3(0.14 * s, 0.36, 0.38)).rz(s * up); ell(g, &a.at(v3(0., -0.1, 0.03)), v3(0.055, 0.12, 0.06), hem, 5, 3, 0.);
-        ell(g, &h.at(v3(0.135 * s, -0.05, 0.12)), v3(0.05, 0.035, 0.04), rgb(0xd67c68), 4, 3, 0.);
-        let q = h.at(v3(0.1 * s, 0.1, 0.03)).rz(-0.28 * s + 0.05 * sin(t * 2.3 + s)); cone(g, &q, 0.05, 0.04, 0.15, 4, skin, 0.); let e = q.at(v3(0., 0.2, 0.)).rz(0.28 * s);
-        let blink = if (t * 0.27 + 0.2) % 1. < 0.035 { 0.15 } else { 1. }; ell(g, &e, v3(0.105, 0.11, 0.09), if blink < 1. { skin } else { rgb(0xfff4c8) }, 7, 4, 0.3);
-        if blink == 1. { let q = e.at(v3(-0.012 * s, -0.004, 0.062)); ell(g, &q, v3(0.055, 0.064, 0.04), rgb(0x2a1c30), 5, 3, 0.1); if d < 12. { g.dot(q.pt(v3(0.014, 0.026, 0.05)), 1, rgb(0xffffff)); } }
+        let wave = if s < 0. { hello } else { 0. }; let w = 0.015 * sin(t * 1.9 + s) + wave * (0.05 + 0.055 * sin(t * 6.)); let e = v3((0.13 + w) * s, 0.565 - 0.3 * w * wave, 0.12 + 0.03 * wave); let tip = skin.lerp(pale, 0.6);
+        tube(g, h, OPAQUE, 8, 3, near, &[v3(0.065 * s, 0.34, 0.08), v3(0.075 * s, 0.42, 0.092), v3((0.10 + 0.3 * w) * s, 0.50 + 0.12 * w * wave, 0.105), e - v3(0., 0.016, 0.), e + v3(0.003 * s, 0.026, 0.), e + v3(0.006 * s, 0.052, 0.)], &[0.05, 0.034, 0.025, 0.054, 0.052, 0.012], 1., &|i| if i > 2 { tip } else { skin });
+        if near > 1 { continue; }
+        // `eyes` draws pairs, so each of these two lies on its own mirror line.
+        eyes(g, &h.at(e).ry(0.38 * s), &Eyes { at: v3(0., 0.004, 0.048), n: v3(0., 0.04, 1.), r: (0.037, 0.0435), white: v3(0., 0., 0.), iris: rgb(0x4e3828), pupil: 0.76, lid: skin, open, slant: 0. });
+        if near == 0 { tube(g, h, OPAQUE, 6, 3, near, &[v3(0.095 * s, 0.262, 0.15), v3(0.125 * s, 0.258, 0.2), v3(0.142 * s, 0.264 + 0.3 * w, 0.222), v3(0.152 * s, 0.272 + 0.3 * w, 0.232)], &[0.046, 0.025, 0.016, 0.004], 1., &|_| skin); }
     }
-    ell(g, &h.at(v3(0., -0.075, 0.165)), v3(0.05, 0.016, 0.02), rgb(0x7a3c3a), 4, 3, 0.);
+    let u = 0.02 + 0.01 * hello; stroke(g, h, &[v3(-0.072, 0.253 + u, 0.215), v3(-0.045, 0.243, 0.229), v3(0., 0.236 - 0.2 * u, 0.236), v3(0.045, 0.243, 0.229), v3(0.072, 0.253 + u, 0.215)], 0.007, v3(0., 0., 1.), rgb(0x74443a));
 }
 
 // ---- the test ----

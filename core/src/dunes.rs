@@ -167,32 +167,80 @@ fn draw(s: &Game, g: &mut Gfx, night: f32) {
     if d < 25. { shadow(g, p + UP * 0.04, 0.95, 0.8); } let to = s.pos - p; let see = if to.dot(to) < 81. { wrap_angle(atan2(to.x, to.z) - a.y) } else { 0.5 * sin(t * 0.3) }; let turn = clamp(see, -1.2, 1.2) * smooth(PI, 2.3, abs(see)); let lift = clamp((to.y - 0.3) * recip(sqrt(to.x * to.x + to.z * to.z).max(1.5)), -0.1, 0.8);
     oona(g, M::trans(p).ry(a.y).scale(v3(1.25, 1.25, 1.25)), t, d, turn, lift, hand(s), s.tale(K) >= READY, night);
 }
-/// Oona Slow: a shell like a worn sundial, a long patient neck in a blue-green shawl, heavy eyelids, and a tuft of dune grass that grew on her while she waited.
+/// Oona's neck, then her head, in one skin: rise, place forward, the way it points (0 up, a half turn over 2 is forward), half-width, half-height.
+static NECK: [[f32; 5]; 18] = [[0.19, 0.03, 1.5, 0.125, 0.125], [0.20, 0.18, 1.25, 0.125, 0.125], [0.27, 0.29, 0.75, 0.12, 0.12], [0.41, 0.348, 0.2, 0.114, 0.116],
+    [-0.10, -0.045, 0.35, 0.112, 0.115], [-0.02, -0.03, 0.9, 0.15, 0.138], [0.0, 0.06, 1.5, 0.168, 0.135], [-0.012, 0.13, 1.6, 0.15, 0.118], [-0.03, 0.19, 1.7, 0.112, 0.092], [-0.05, 0.236, 1.85, 0.068, 0.06], [-0.092, 0.262, 2.2, 0.012, 0.014],
+    [0.315, 0.314, 0.6, 0.103, 0.104], [0.36, 0.334, 0.35, 0.118, 0.12], [0.385, 0.342, 0.25, 0.102, 0.104], [0.44, 0.35, 0.2, 0.1, 0.102], [0.475, 0.348, 0.2, 0.114, 0.116], [0.51, 0.342, 0.2, 0.1, 0.102], [-0.004, 0.012, 1.22, 0.167, 0.143]];
+/// Her shawl, laid round the foot of the neck; its first and last rows are tucked away.
+static SHAWL: [[f32; 5]; 7] = [[0.185, 0.13, 1.35, 0.11, 0.11], [0.175, 0.155, 1.25, 0.192, 0.182], [0.215, 0.205, 1.05, 0.202, 0.19], [0.262, 0.243, 0.85, 0.162, 0.154], [0.285, 0.262, 0.75, 0.18, 0.17], [0.328, 0.292, 0.6, 0.156, 0.15], [0.33, 0.30, 0.5, 0.10, 0.10]];
+/// One of those rows, in the space of `m`.
+fn bent(m: &M, r: &[f32; 5], top: V3, low: V3) -> Ring { let [y, z, a, rx, ry] = *r; let (s, c) = (sin(a), cos(a)); Ring { c: m.pt(v3(0., y, z)), x: m.x * rx, y: m.y * (s * ry) - m.z * (c * ry), top, low } }
+/// Oona Slow: a very old tortoise. Her worn shell flattens into a sundial, she wears a blue-green shawl, and dune grass grew on her while she waited.
 pub(super) fn oona(g: &mut Gfx, m: M, t: f32, d: f32, turn: f32, lift: f32, hand: f32, awake: bool, night: f32) {
-    let (skin, dark, stone, pale, shawl) = (rgb(0x8aa68c), rgb(0x5f7a68), rgb(0xa87e54), rgb(0xba9a6a), rgb(0x3f8a96)); let b = 0.012 * sin(t * 1.4);
-    if d > 25. { cone(g, &m.at(UP * 0.1), 0.45, 0.6, 0.4, 5, stone, 0.); ell(g, &m.at(v3(0., 0.75, 0.75)), v3(0.18, 0.17, 0.2), skin, 4, 3, 0.); return; }
-    for (x, z) in [(-0.4f32, 0.32f32), (0.4, 0.32), (-0.4, -0.32), (0.4, -0.32)] { ell(g, &m.at(v3(x, 0.08, z)), v3(0.14, 0.11, 0.17), dark, 5, 3, 0.); }
-    cone(g, &m.at(v3(0., 0.16, -0.5)).rx(-1.9), 0.09, 0.02, 0.3, 4, skin, 0.);
-    // The shell, in two worn tiers, leaning a little towards whoever comes.
-    let s = m.at(v3(0., 0.14 + b, 0.)).rx(0.1); prism(g, &s, 0.46, 0.62, 0.17, 9, stone * 0.85, 0., crate::tex::STONE); prism(g, &s.at(UP * 0.17), 0.62, 0.56, 0.12, 9, stone, 0., crate::tex::STONE); let f = s.at(UP * 0.29); prism(g, &f, 0.5, 0.47, 0.06, 9, pale, 0.05, crate::tex::STONE);
+    let (skin, dark, stone, pale, shawl) = (rgb(0x7e8762), rgb(0x5c6549), rgb(0x947857), rgb(0xa2906f), rgb(0x3a6a74)); let b = 0.012 * sin(t * 1.4);
+    if d > 25. { cone(g, &m.at(UP * 0.1), 0.45, 0.6, 0.4, 5, stone, 0.); ell(g, &m.at(v3(0., 0.68, 0.8)), v3(0.16, 0.14, 0.2), skin, 4, 3, 0.); return; }
+    let (_, near) = crate::sculpt::detail(g, &m); oona_legs(g, &m, near, skin, dark);
+    // The shell leans a little towards whoever comes, and flattens into the dial.
+    let s = m.at(v3(0., 0.19 + b, 0.)).rx(0.1); plates(g, &s, near, stone); let f = s.at(UP * 0.30); prism(g, &f, 0.495, 0.47, 0.06, if near == 0 { 12 } else { 9 }, pale, 0.05, crate::tex::STONE);
     let f = f.at(UP * 0.065); let ink = |g: &Gfx, m: &M, x: f32, y: f32, z: f32, c: V3| { let p = m.pt(v3(x, y, z)); let c = g.shade(p, m.y.norm(), c); g.project(p, c) };
-    if d < 14. { for i in 0..8 { let q = f.ry(i as f32 * TAU / 8.); let c = if i == 0 { shawl } else { rgb(0x7a5636) }; let (x, y, z) = (ink(g, &q, -0.05, 0.005, 0.43, c), ink(g, &q, 0.05, 0.005, 0.43, c), ink(g, &q, 0., 0.005, 0.24, c)); g.tri::<OPAQUE>(x, y, z, false); } }
+    if d < 14. { for i in 0..8 { let q = f.ry(i as f32 * TAU / 8.); let c = if i == 0 { shawl } else { rgb(0x6a4a30) }; let (x, y, z) = (ink(g, &q, -0.04, 0.005, 0.43, c), ink(g, &q, 0.04, 0.005, 0.43, c), ink(g, &q, 0., 0.005, 0.26, c)); g.tri::<OPAQUE>(x, y, z, false); } }
     // The pin of the dial, and its own small shadow: it turns with the great one.
-    let bronze = if awake { rgb(0xf0bc4a) } else { rgb(0xa87844) }; let (x, y, z) = (ink(g, &f, 0., 0., -0.2, bronze), ink(g, &f, 0., 0.3, -0.14, bronze * 1.15), ink(g, &f, 0., 0., 0.2, bronze * 0.8)); g.tri::<OPAQUE>(x, y, z, false);
+    let bronze = if awake { rgb(0xc8963c) } else { rgb(0x8a6238) }; let (x, y, z) = (ink(g, &f, 0., 0., -0.2, bronze), ink(g, &f, 0., 0.3, -0.14, bronze * 1.15), ink(g, &f, 0., 0., 0.2, bronze * 0.8)); g.tri::<OPAQUE>(x, y, z, false);
     let to = v3(cos(hand), 0., sin(hand)); let (lx, lz) = (m.x.norm().dot(to), m.z.norm().dot(to));
     let k = v3(lerp(120., 50., night), 0., 0.); let q = |g: &Gfx, r: f32, o: f32| g.project(f.pt(v3(lx * r - lz * o, 0.008, lz * r + lx * o)), k); let (x, y, z) = (q(g, 0., 0.05), q(g, 0., -0.05), q(g, 0.4, 0.)); g.tri::<DARK>(x, y, z, false);
     // Dune grass and a small flower on the rim.
-    if d < 14. { let r = s.at(v3(-0.44, 0.28, -0.3)); for i in 0..3 { cone(g, &r.at(v3(0.05 * i as f32, 0., 0.03 * i as f32)).rz(0.5 - 0.45 * i as f32 + 0.08 * sin(t * 1.7 + i as f32)), 0.025, 0.004, 0.26, 3, rgb(0x9a9a4c), 0.); } ell(g, &r.at(v3(-0.1, 0.2, 0.)), v3(0.05, 0.05, 0.05), rgb(0xe0846a), 5, 3, 0.15); }
-    // The neck, the shawl, and the head, which follows its friend.
-    let n = m.at(v3(0., 0.26, 0.46)).ry(0.35 * turn).rx(0.55); cone(g, &n, 0.17, 0.12, 0.42, 6, skin, 0.); cone(g, &n.at(v3(0., 0.02, 0.)), 0.22, 0.16, 0.15, 7, shawl, 0.05); ell(g, &n.at(v3(0.05, 0.03, 0.19)), v3(0.07, 0.1, 0.04), shawl * 1.2, 4, 3, 0.05);
-    let e = n.pt(UP * 0.44); let h = M { t: e, ..m }.ry(turn + 0.05 * sin(t * 0.8)).rx(-0.7 * lift + 0.05 * sin(t * 1.1)).at(v3(0., 0.08 + b, 0.04)); fur(g, &h, v3(0.19, 0.17, 0.22), skin, 8, 5, 0.); ell(g, &h.at(v3(0., -0.05, 0.13)), v3(0.135, 0.09, 0.13), skin.lerp(rgb(0xe8d8b0), 0.45), 7, 4, 0.);
-    let blink = if (t * 0.19) % 1. < 0.05 { 0.15 } else { 1. };
-    for s in [-1.0f32, 1.] {
-        let q = h.at(v3(0.115 * s, 0.05, 0.135)).ry(0.45 * s); ell(g, &q, v3(0.062, 0.07 * blink, 0.045), rgb(0xfaf0d4), 6, 4, 0.25); if blink > 0.5 { let e = q.at(v3(-0.008 * s, -0.012, 0.026)); ell(g, &e, v3(0.036, 0.044, 0.026), rgb(0x2a1e26), 5, 3, 0.1); if d < 12. { g.dot(e.pt(v3(0.008, 0.01, 0.034)), 1, rgb(0xffffff)); } }
-        ell(g, &q.at(v3(0., 0.056, 0.002)).rz(-0.16 * s), v3(0.078, 0.036, 0.058), dark, 5, 3, 0.);
-        if d < 8. { ell(g, &h.at(v3(0.035 * s, -0.02, 0.25)), v3(0.012, 0.01, 0.01), dark * 0.6, 3, 3, 0.); }
+    if d < 14. { let r = s.at(v3(-0.47, 0.15, -0.33)); for i in 0..3 { let k = i as f32 - 1.; let w = 0.03 * sin(t * 1.7 + i as f32); let o = r.at(v3(0.06 * k, 0., -0.06 * k)); crate::sculpt::leaf(g, o.t, o.pt(v3(-0.1 + 0.08 * k + w, 0.27 - 0.04 * abs(k), -0.06 - 0.06 * k)), g.rt, 0.02, m.x * -0.02, rgb(0x7e8448), rgb(0x6c7240)); } ell(g, &r.at(v3(-0.24 + 0.03 * sin(t * 1.7), 0.235, 0.06)), v3(0.045, 0.035, 0.045), rgb(0xb06a58), if near == 0 { 6 } else { 4 }, 3, 0.1); }
+    let n = m.at(v3(0., 0., 0.42)).ry(0.35 * turn); let h = M { t: n.pt(v3(0., 0.59, 0.33)), ..m }.ry(turn + 0.05 * sin(t * 0.8)).rx(-0.7 * lift + 0.04 * sin(t * 1.1)).at(v3(0., 0.09 + b, 0.03)); oona_head(g, &n, &h, near, skin, shawl, t);
+}
+/// The dome: ten great plates, dark in the seams and pale where they are worn, over a rim of small ones that arches above the neck.
+#[inline(never)]
+fn plates(g: &mut Gfx, s: &M, near: usize, stone: V3) {
+    const N: usize = 10; let seam = stone * 0.5; const ROW: [(f32, f32); 4] = [(-0.045, 0.54), (0.0, 0.672), (0.075, 0.645), (0.345, 0.465)];
+    let at = |i: usize, j: f32| { let (y, r) = ROW[i]; let a = (j + 0.5) * (TAU / N as f32); let c = cos(a); let up = if i < 3 { 0.13 * smooth(0.55, 0.95, c) } else { 0. }; v3(sin(a) * r, y + up, c * r * if i < 3 { 1.06 } else { 1. }) };
+    let v = |g: &Gfx, p: V3, c: V3, u: i16, w: i16| g.vert(s.pt(p), s.dir(v3(p.x * 1.6, 0.35 + p.y, p.z * 1.6)).norm(), c).uv(u, w); let mode = TEXTURED + crate::tex::STONE;
+    for j in 0..N {
+        let x = j as f32; let (a, b, c, e) = (at(2, x), at(2, x + 1.), at(3, x), at(3, x + 1.)); let mid = (a + b + c + e) * 0.25; let out = v3(mid.x, 0.25, mid.z).norm(); if (s.pt(mid) - g.eye).dot(s.dir(out)) > 0.15 { continue; }
+        let tone = [1.0f32, 0.9, 1.07, 0.95, 1.03][j % 5]; let (worn, old) = (stone * (1.24 * tone), stone * (0.86 * tone)); let u = (j * 512) as i16; let uv = [(u, 400), (u + 400, 400), (u + 400, 200), (u + 400, 0), (u, 0), (u, 200)]; let round = |j: usize| { let a = (j as f32 + 0.5) * (TAU / N as f32); v3(sin(a) * 0.59, 0.22 + 0.05 * smooth(0.55, 0.95, cos(a)), cos(a) * 0.605) }; let edge = [a, b, round(j + 1), e, c, round(j)];
+        let m = v(g, mid + out * 0.07, worn, u + 200, 200);
+        for k in 0..6 {
+            let (p, q, x, y) = (edge[k], edge[(k + 1) % 6], uv[k], uv[(k + 1) % 6]);
+            if near > 0 { let (p, q) = (v(g, p, seam.lerp(old, 0.4), x.0, x.1), v(g, q, seam.lerp(old, 0.4), y.0, y.1)); g.tri_mode(mode, &p, &q, &m, false); continue; }
+            // Close by, every plate has a dark seam, a ring of old growth and a raised middle.
+            let (pi, qi) = (p.lerp(mid + out * 0.06, 0.17) + out * 0.018, q.lerp(mid + out * 0.06, 0.17) + out * 0.018); let (p, q, pi, qi) = (v(g, p, seam, x.0, x.1), v(g, q, seam, y.0, y.1), v(g, pi, old, x.0, x.1), v(g, qi, old, y.0, y.1));
+            g.tri_mode(mode, &p, &q, &qi, false); g.tri_mode(mode, &p, &qi, &pi, false); let ring = |g: &Gfx, a: V3, x: (i16, i16)| v(g, a.lerp(mid + out * 0.07, 0.42) + out * 0.012, seam.lerp(old, 0.6), (x.0 + u + 200) / 2, (x.1 + 200) / 2); let (ri, si) = (ring(g, edge[k], uv[k]), ring(g, edge[(k + 1) % 6], uv[(k + 1) % 6]));
+            g.tri_mode(mode, &pi, &qi, &si, false); g.tri_mode(mode, &pi, &si, &ri, false); g.tri_mode(mode, &ri, &si, &m, false);
+        }
+        // Two small plates of the rim to each great one, flared like a brim; the lip under them shows only from close by.
+        for k in 0..2 { let (p, q) = (0.5 * k as f32, 0.5 * k as f32 + 0.5); let c = stone * (tone * [0.98f32, 0.8][k]); let (a, b, r, w) = (v(g, a.lerp(b, p), c * 0.8, u, 0), v(g, a.lerp(b, q), c * 0.8, u + 200, 0), v(g, at(1, x + p), c, u, 120), v(g, at(1, x + q), c, u + 200, 120)); g.tri_mode(mode, &a, &b, &w, false); g.tri_mode(mode, &a, &w, &r, false);
+            if near == 0 { let (x, y) = (v(g, at(0, x + p), seam * 0.8, u, 240), v(g, at(0, x + q), seam * 0.8, u + 200, 240)); g.tri_mode(mode, &r, &w, &y, false); g.tri_mode(mode, &r, &y, &x, false); } }
     }
-    if d < 10. { ell(g, &h.at(v3(0., -0.075, 0.245)), v3(0.06, 0.012, 0.015), rgb(0x4a3432), 4, 3, 0.); }
+}
+/// Four bent legs like old tree stumps, with blunt claws, and the point of a tail.
+#[inline(never)]
+fn oona_legs(g: &mut Gfx, m: &M, near: usize, skin: V3, dark: V3) {
+    use crate::sculpt::tube;
+    for s in [-1.0f32, 1.] { for (z, f) in [(1.0f32, 1.0f32), (-1., 0.9)] {
+        let p = [v3(0.25 * s, 0.18, 0.27 * z), v3(0.38 * s, 0.17, 0.37 * z), v3(0.44 * s, 0.10, 0.41 * z), v3(0.445 * s, 0.04, 0.41 * z + 0.02), v3(0.445 * s, 0.0, 0.41 * z + 0.03)];
+        let hue = |i: usize| if i < 2 { dark } else { skin.lerp(dark, 0.5) };
+        if near == 0 { tube(g, m, OPAQUE, 8, 0, near, &p, &[0.12 * f, 0.13 * f, 0.112 * f, 0.122 * f, 0.10], 1.0, &hue); } else { tube(g, m, OPAQUE, 5, 0, near, &p[1..4], &[0.13 * f, 0.115 * f, 0.125 * f], 1.0, &hue); }
+        if near == 0 { for k in 0..3 { let a = (k as f32 - 1.) * 0.6 + 0.35 * s; let o = m.at(p[3] + v3(0., -0.01, 0.)).ry(a); tube(g, &o, OPAQUE, 5, 2, near, &[v3(0., 0.004, 0.09), v3(0., -0.012, 0.142)], &[0.036, 0.016], 0.8, &|_| rgb(0x9a8e70)); } }
+    } }
+    tube(g, m, OPAQUE, 5, 2, near, &[v3(0., 0.20, -0.5), v3(0.02, 0.15, -0.68), v3(0.05, 0.07, -0.79)], &[0.085, 0.05, 0.006], 0.8, &|_| dark);
+}
+/// The neck and head in one skin, the shawl, heavy lids and a beak with a long patient smile.
+#[inline(never)]
+fn oona_head(g: &mut Gfx, n: &M, h: &M, near: usize, skin: V3, shawl: V3, t: f32) {
+    use crate::sculpt::{eyes, stroke, Eyes}; let (throat, horn) = (skin.lerp(rgb(0xc8b88c), 0.55), rgb(0xa89a70)); let old = skin * 0.8;
+    loft(g, OPAQUE, [&[0, 1, 2, 11, 12, 13, 3, 14, 15, 16, 4, 5, 17, 6, 7, 8, 9, 10][..], &[2, 3, 4, 5, 6, 7, 8, 10], &[2, 3, 5, 7, 10], &[1, 3, 5, 10]][near], [12, 8, 5, 4][near], 2, &mut |i| { let (a, b) = match i { 11 | 13 | 14 | 16 => (old * 0.86, throat * 0.74), 0..=3 | 11..=16 => (old, throat * 0.92), 4..=6 | 17 => (skin * 0.94, throat), 7 => (skin, throat), _ => (skin.lerp(horn, 0.6), horn) }; bent(if i < 4 || i > 10 && i < 17 { n } else { h }, &NECK[i], a, b) });
+    loft(g, OPAQUE, [&[0, 1, 2, 3, 4, 5, 6][..], &[1, 2, 4, 6], &[1, 5], &[1, 5]][near], [12, 8, 5, 4][near], 0, &mut |i| { let c = if i == 3 || i == 0 { shawl * 0.72 } else { shawl }; bent(n, &SHAWL[i], c, c) });
+    if near > 1 { return; }
+    let k = 0.01 * sin(t * 1.3); for (a, b, c) in [(v3(0.03, 0.24, 0.37), v3(0.105 + k, 0.13, 0.355), 1.1f32), (v3(0.035, 0.23, 0.37), v3(0.02 + k, 0.10, 0.355), 0.95)] { crate::sculpt::tube(g, n, OPAQUE, 6, 3, near, &[a, a.lerp(b, 0.4) + v3(0., 0., 0.02), b, b - v3(0., 0.012, 0.)], &[0.04, 0.045, 0.058, 0.03], 0.4, &|i| shawl * if i > 1 { c * 1.15 } else { c }); if near > 0 { break; } }
+    let open = if (t * 0.19) % 1. < 0.05 { 0. } else { 0.58 };
+    eyes(g, h, &Eyes { at: v3(0.115, 0.035, 0.158), n: v3(0.74, 0.12, 0.68), r: (0.042, 0.042), white: v3(0., 0., 0.), iris: rgb(0x50371f), pupil: 0.66, lid: skin, open, slant: 0.22 });
+    for s in [-1.0f32, 1.] {
+        stroke(g, h, &[v3(0., -0.076, 0.262), v3(0.055 * s, -0.078, 0.224), v3(0.106 * s, -0.066, 0.162), v3(0.142 * s, -0.034, 0.11), v3(0.152 * s, -0.004, 0.085)], 0.008, v3(0.9 * s, 0., 0.45), rgb(0x4a4234));
+        if near == 0 { ell(g, &h.at(v3(0.025 * s, -0.014, 0.236)), v3(0.009, 0.007, 0.007), rgb(0x3a342a), 4, 3, 0.); crate::sculpt::tube(g, h, OPAQUE, 6, 3, near, &[v3(0.048 * s, 0.078, 0.158), v3(0.09 * s, 0.074, 0.146), v3(0.13 * s, 0.05, 0.106), v3(0.146 * s, 0.018, 0.062)], &[0.005, 0.018, 0.018, 0.004], 0.9, &|_| skin * 0.94); }
+    }
 }
 
 // ---- the test ----
