@@ -109,6 +109,15 @@ fn main() {
     }
     if a.get(1).map(|s| s == "whale").unwrap_or(false) { for s in 1..5 { let mut g = Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), s, None)); println!("whale: (puffs of 12, landed) {:?}", g.try_whale()); } return; }
     // fuzz SEED FRAMES: mash random keys, checking for crashes, bad numbers and save round trips.
+    if a.get(1).map(|s| s == "paths").unwrap_or(false) { tour::paths(|| Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 7, None)), a[2].parse().unwrap()); return; }
+    // Loads real saves, walks a little, saves again, and shows what came through.
+    if a.get(1).map(|s| s == "load").unwrap_or(false) {
+        for f in &a[2..] { let b: [u8; lumkin_core::SAVE_LEN] = std::fs::read(f).unwrap().try_into().unwrap();
+            let mut g = Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 5, Some(&b))); let mut now = None; for n in 0..80 { g.update(0.05, &Input { action: n % 8 == 7, ch: if n % 8 == 7 { b'e' } else { 0 }, ..Default::default() }); now = g.snapshot(); if now.is_some() { break; } } let Some(now) = now else { println!("{f}: never got past the title"); continue }; let same = b.iter().zip(&now).enumerate().filter(|(_, (x, y))| x != y).map(|(k, _)| k).collect::<Vec<_>>();
+            g.update(1., &Input::default()); for _ in 0..9 { g.update(0.1, &Input::default()); } g.update(0.1, &Input { jump: true, ..Default::default() }); for _ in 0..60 { g.update(0.05, &Input { y: 1., ..Default::default() }); }
+            let (mut fb, mut zb) = (vec![0u16; W * H], vec![0u16; W * H]); g.render(&mut fb, &mut zb); println!("{:<46} bytes changed by loading: {same:?}; then at {:?}, healthy {}", f.rsplit('/').next().unwrap(), g.place(), g.healthy()); }
+        return;
+    }
     // Draws the same moment again and again, on one thread and on two, and counts the pixels that change each time.
     if a.get(1).map(|s| s == "twice").unwrap_or(false) {
         std::thread::spawn(|| loop { if !QUEUE.work() { std::thread::yield_now(); } });

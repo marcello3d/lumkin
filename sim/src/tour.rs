@@ -20,9 +20,10 @@ fn frame(g: &mut Game, i: &Input, fb: &mut [u16], zb: &mut [u16], leg: &mut Leg)
     leg.rows.push([g.tris, n(count::CMDS), n(count::SAMPLES), n(count::FLASH), n(count::BAKED), n(count::GROUND), n(count::CARDS), n(count::TRIS), n(count::DISCS), (t / 1000) as u32, n(count::GROUND) + n(count::CARDS) + n(count::TRIS) + n(count::DISCS)]);
 }
 /// Rides through all the points in turn, then stands still and looks all the way round.
-pub fn leg(g: &mut Game, name: &str, day: f32, way: &[(f32, f32)], spin: bool) -> Leg {
+pub fn leg(g: &mut Game, name: &str, day: f32, way: &[(f32, f32)], spin: bool) -> Leg { leg_on(g, name, day, way, spin, true) }
+pub fn leg_on(g: &mut Game, name: &str, day: f32, way: &[(f32, f32)], spin: bool, ride: bool) -> Leg {
     let (mut fb, mut zb) = (vec![0u16; W * H], vec![0u16; W * H]); let mut l = Leg { name: name.to_string(), rows: vec![] };
-    g.setup(3, 31, 5, day, way[0].0, way[0].1); g.setup_ride(true); for _ in 0..20 { g.update(1. / 30., &Input::default()); g.render(&mut fb, &mut zb); }
+    g.setup(3, 31, 5, day, way[0].0, way[0].1); g.setup_ride(ride); for _ in 0..20 { g.update(1. / 30., &Input::default()); g.render(&mut fb, &mut zb); }
     for &(x, z) in &way[1..] { for _ in 0..900 { let p = g.place(); if (p.0 - x).hypot(p.1 - z) < 1.6 { break; } let i = g.steer(x, z); frame(g, &i, &mut fb, &mut zb, &mut l); } let p = g.place(); if (p.0 - x).hypot(p.1 - z) > 1.7 { println!("BAD: {name} never got to {x} {z}, stuck at {p:?}"); } }
     if spin { for _ in 0..90 { frame(g, &Input { cam: 1., ..Default::default() }, &mut fb, &mut zb, &mut l); } }
     l
@@ -32,4 +33,13 @@ pub const ROUND: [(f32, f32); 13] = [(2., 9.), (4.6, 10.6), (13.0, 8.0), (16.4, 
 pub fn run(mut new: impl FnMut() -> Box<Game>) {
     let mut all = vec![]; for (n, d) in [("old isle by day", 0.3), ("old isle by night", 0.7)] { let l = leg(&mut new(), n, d, &ROUND, true); print(&l); all.extend(l.rows); }
     print(&Leg { name: "both".into(), rows: all });
+}
+
+/// Follows every path in the land, one share of them per process: `paths 0` to `paths 3`.
+pub fn paths(mut new: impl FnMut() -> Box<Game>, share: usize) {
+    let mut all = vec![]; let mut n = 0;
+    for (k, p) in lumkin_core::lay::PATHS.iter().enumerate() { if k % 4 != share { continue; } for ride in [true, false] { for back in [false, true] {
+        let mut w = p.to_vec(); if back { w.reverse(); } let l = leg_on(&mut new(), &format!("path {k}{}{}", if back { " back" } else { "" }, if ride { " on Gale" } else { " on foot" }), 0.3, &w, false, ride); n += 1; all.extend(l.rows);
+    } } }
+    let l = Leg { name: String::new(), rows: all }; println!("share {share}: {n} trips done; ground samples {} / {} / {}, thousand instr. {} / {} / {} (typical, busy, worst)", l.at(2, 0.5), l.at(2, 0.95), l.at(2, 1.), l.at(9, 0.5), l.at(9, 0.95), l.at(9, 1.));
 }
