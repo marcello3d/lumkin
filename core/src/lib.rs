@@ -1,5 +1,7 @@
 //! Lumkin: an original pocket pet adventure. Portable, allocation-free game core.
 #![no_std]
+#![cfg_attr(target_arch = "xtensa", feature(asm_experimental_arch))] // for column.rs
+#[cfg(target_arch = "xtensa")] mod column;
 pub mod audio;
 pub mod font;
 pub mod game;

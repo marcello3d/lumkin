@@ -129,7 +129,7 @@ static TONE: [[u8; 16]; 3] = [[19, 20, 21, 22, 23, 24, 25, 25, 26, 27, 28, 29, 3
 pub const BOOST: f32 = 32.0 / 26.0;
 /// Tables the painter reads for every pixel live in RAM: flash is slower, and shared by both cores.
 #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".data"))]
-static GRASS: [u8; 4096] = TEXELS;
+pub static GRASS: [u8; 4096] = TEXELS;
 const TEXELS: [u8; 4096] = crate::tex::texture(0);
 #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".data"))]
 static JIT: [[u16; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
@@ -234,6 +234,8 @@ impl View {
                     unsafe {
                         let r = Run { f: fb.add((to - 1) as usize * W + x) as *mut u32, z: zb as isize - fb as isize, n: (to - from) as u32, row: (to - 1) as u32, at, step: (step.0 as u32).wrapping_shl(16).wrapping_add(step.1 as u32),
                             side: both(ou, ov), lit, jit, tone: &TONE[z], keep, add, depth: near as u32 * 0x1_0001, fall: fall as u32 * 0x1_0001 };
+                        // By hand where nearly all rows are, and only for pictures 240 wide.
+                        #[cfg(target_arch = "xtensa")] { const { assert!(W == 240) }; let p = &raw const r as *const u8; if wide { crate::column::ground_far(p); top = y; pu = u; pv = v; pw = w; if top <= 0 { break; } continue; } if keep == 32 && z < 2 { if z == 0 { crate::column::ground_near(p) } else { crate::column::ground_mid(p) } top = y; pu = u; pv = v; pw = w; if top <= 0 { break; } continue; } }
                         if wide { column::<3, false>(&r) } else { match (z, keep == 32) { (0, true) => column::<0, true>(&r), (0, _) => column::<0, false>(&r), (1, true) => column::<1, true>(&r), (1, _) => column::<1, false>(&r), _ => column::<2, false>(&r) } }
                     }
                 }
@@ -245,6 +247,7 @@ impl View {
 }
 static RECIP: [i32; 16] = { let mut t = [4096; 16]; let mut i = 1; while i < 16 { t[i] = 4096 / i as i32; i += 1; } t };
 
+#[repr(C)]
 struct Run<'a> { f: *mut u32, z: isize, n: u32, row: u32, at: u32, step: u32, side: u32, lit: *const u16, jit: &'a [(u32, u32, u32); 4], tone: &'a [u8; 16], keep: u32, add: u32, depth: u32, fall: u32 }
 /// Fills one two-pixel-wide run of ground, bottom to top. One copy per level of detail (3 is the coarse map) keeps every value in a register.
 #[inline(never)]
