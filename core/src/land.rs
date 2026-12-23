@@ -173,7 +173,7 @@ impl View {
             self.n += 1;
             // Far off, a step may miss as much of a bump as shows in the picture: rugged land needs short ones.
             let most = if z < reach { 0.45 + z * 0.028 } else { clamp(4.0 * sqrt(0.7 * z * recip(focal * wild + 0.01)), z * 0.08, z * 0.14) };
-            z += if z < seen * 0.88 { z * 0.09 } else { clamp(z * z * 2.0 * recip(focal * above), 0.06, most) / SF };
+            z += if z < seen * 0.88 { z * 0.09 } else { clamp(z * z * 3.4 * recip(focal * above), 0.06, most) / SF };
         }
         let mut rest = i16::MAX; for s in self.steps[..self.n].iter_mut().rev() { rest = rest.min(s.best); s.rest = rest; }
         // Light from the Lumkin's antennae. Only as much as the brightest ground can take without overflowing.
@@ -199,9 +199,11 @@ impl View {
             let s = x as f32 + 1.0 - W as f32 * 0.5;
             // Cells per metre along this column, less 4 bits so products stay in range.
             let (dx, dz) = (((self.fw.0 + self.rt.0 * s) * 0.0625) as i32, ((self.fw.1 + self.rt.1 * s) * 0.0625) as i32);
-            let mut top = H as i32; let mut open = false; let mut met = false; let (mut pu, mut pv) = self.eye; let mut pw = 0i32; let jit = &pats[x >> 1 & 3];
+            let mut top = H as i32; let mut open = false; let mut met = false; let (mut pu, mut pv) = self.eye; let mut pw = 0i32; let mut hop = 0u32; let jit = &pats[x >> 1 & 3];
             for (n, st) in self.steps[..self.n].iter().enumerate() {
                 if st.rest as i32 >= top { break; }
+                // Well behind a rise: the ground cannot climb back into view within a step or two.
+                if hop > 0 { hop -= 1; continue; }
                 let (u, v) = (self.eye.0 + (dx * st.z >> 6), self.eye.1 + (dz * st.z >> 6));
                 // Nothing at this distance can rise above what is in front of it.
                 if st.best as i32 >= top { pu = u; pv = v; pw = st.w as i32; continue; }
@@ -212,7 +214,7 @@ impl View {
                 };
                 if h == 0 { open = true; pu = u; pv = v; pw = st.w as i32; continue; }
                 let y = (self.cy + ((self.eye_h - h as i32) * (st.scale >> 1) >> 2)) >> 16;
-                if y >= top { open = false; pu = u; pv = v; pw = st.w as i32; continue; }
+                if y >= top { hop = ((y - top) as u32 / 4).min(2); open = false; pu = u; pv = v; pw = st.w as i32; continue; }
                 // Coming in from open sky there is nothing in front to fill.
                 if open { open = false; top = y.max(-1); pu = u; pv = v; pw = st.w as i32; if top <= 0 { break; } continue; }
                 let (from, to) = (y.max(0), top.min(HI)); let (ou, ov) = (ru * st.z >> 6, rv * st.z >> 6);
@@ -232,7 +234,7 @@ impl View {
                     unsafe {
                         let r = Run { f: fb.add((to - 1) as usize * W + x) as *mut u32, z: zb as isize - fb as isize, n: (to - from) as u32, row: (to - 1) as u32, at, step: (step.0 as u32).wrapping_shl(16).wrapping_add(step.1 as u32),
                             side: both(ou, ov), lit, jit, tone: &TONE[z], keep, add, depth: near as u32 * 0x1_0001, fall: fall as u32 * 0x1_0001 };
-                        if wide { column::<3>(&r) } else { match z { 0 => column::<0>(&r), 1 => column::<1>(&r), _ => column::<2>(&r) } }
+                        if wide { column::<3, false>(&r) } else { match (z, keep == 32) { (0, true) => column::<0, true>(&r), (0, _) => column::<0, false>(&r), (1, true) => column::<1, true>(&r), (1, _) => column::<1, false>(&r), _ => column::<2, false>(&r) } }
                     }
                 }
                 top = y; pu = u; pv = v; pw = st.w as i32;
@@ -247,23 +249,23 @@ struct Run<'a> { f: *mut u32, z: isize, n: u32, row: u32, at: u32, step: u32, si
 /// Fills one two-pixel-wide run of ground, bottom to top. One copy per level of detail (3 is the coarse map) keeps every value in a register.
 #[inline(never)]
 #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".rwtext"))]
-unsafe fn column<const DETAIL: u8>(r: &Run) {
+unsafe fn column<const DETAIL: u8, const CLEAR: bool>(r: &Run) {
     unsafe {
-        let (mut f, mut at, mut row) = (r.f, r.at, r.row); let (z, step, lit, jit, tone, add, fall) = (r.z, r.step, r.lit, r.jit.as_ptr(), r.tone.as_ptr(), r.add, r.fall); let mut depth = r.depth;
-        let flat = 26 * r.keep >> 5;
-        for _ in 0..r.n {
+        let (mut f, mut at, mut row, mut depth) = (r.f, r.at, r.row, r.depth); let (lit, jit) = (r.lit, r.jit.as_ptr()); let flat = 26 * r.keep >> 5; let end = f.wrapping_sub(r.n as usize * (W / 2));
+        while f != end {
             let q = &*jit.add(row as usize & 3);
             // Nudging each sample by a dither pattern blends neighbouring colours.
-            let c = at.wrapping_add(q.0); let i = if DETAIL == 3 { let i = (c >> 25) as usize * F + (c >> 9 & 127) as usize; if i < F * F { i } else { 0 } } else { (c >> 19 & 0xfc0 | c >> 9 & 63) as usize };
+            let c = at.wrapping_add(q.0); let i = if DETAIL == 3 { let i = (c >> 25) as usize * F + (c >> 9 & 127) as usize; if i < F * F { i } else { 0 } } else { (c >> 25 & 63) as usize * 64 + (c >> 9 & 63) as usize };
             let c = wide(*lit.add(i));
-            let (a, b) = if DETAIL >= 2 { let c = c * flat + add; (c + q.1, c + q.2) } else {
-                let texel = |k: u32| *tone.add((*GRASS.as_ptr().add((k >> 16 & 0xfc0 | k >> 6 & 63) as usize) & 15) as usize) as u32 * r.keep >> 5;
-                let ka = c * texel(at) + add; let kb = if DETAIL == 1 { ka } else { c * texel(at.wrapping_add(r.side)) + add };
+            let (a, b) = if DETAIL >= 2 { let c = c * flat + r.add; (c + q.1, c + q.2) } else {
+                // Close by there is no haze, and nothing to take off the brightness.
+                let texel = |k: u32| { let t = *r.tone.as_ptr().add((*GRASS.as_ptr().add((k >> 22 & 63) as usize * 64 + (k >> 6 & 63) as usize) & 15) as usize) as u32; if CLEAR { t } else { t * r.keep >> 5 } };
+                let ka = c * texel(at) + r.add; let kb = if DETAIL == 1 { ka } else { c * texel(at.wrapping_add(r.side)) + r.add };
                 (ka + q.1, kb + q.2)
             };
             let (a, b) = (a >> 5 & SPREAD, b >> 5 & SPREAD);
-            *f = (a | a >> 16) & 0xffff | (b | b >> 16) << 16; *((f as isize + z) as *mut u32) = depth; depth = depth.wrapping_sub(fall);
-            at = at.wrapping_add(step); row = row.wrapping_sub(1); f = f.wrapping_sub(W / 2);
+            *f = (a | a >> 16) & 0xffff | (b | b >> 16) << 16; *((f as isize + r.z) as *mut u32) = depth; depth = depth.wrapping_sub(r.fall);
+            at = at.wrapping_add(r.step); row = row.wrapping_sub(1); f = f.wrapping_sub(W / 2);
         }
     }
 }
