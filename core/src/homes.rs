@@ -179,6 +179,70 @@ pub fn room(g: &mut Gfx, room: u8, t: f32, night: f32, sky: V3, curios: u8, coin
     }
     if night > 0.5 { g.glow(v3(0., 2.4, 0.4), 1.6, rgb(0xff9040) * 0.14); }
 }
+/// Things to buy for the house: name, price, what the hint says before and after, where it is, where to stand to use it, how far it
+/// keeps a walker out, and a colour for its picture.
+pub struct Piece { pub name: &'static str, pub price: u8, pub ask: &'static str, pub play: &'static str, pub at: V3, pub near: V3, pub r: f32, pub c: V3 }
+pub const PIECES: [Piece; 6] = [
+    Piece { name: "a cloud rug", price: 15, ask: "E: buy a cloud rug, 15 bells", play: "E: bounce on the cloud", at: v3(-2.1, 0., 1.0), near: v3(-2.1, 0., 1.0), r: 0., c: rgb(0xb8d4f0) },
+    Piece { name: "a fish bowl", price: 25, ask: "E: buy a fish bowl, 25 bells", play: "E: tap the fish bowl", at: v3(1.85, 0., -2.1), near: v3(1.85, 0., -1.5), r: 0.36, c: rgb(0xff8a3c) },
+    Piece { name: "a music box", price: 35, ask: "E: buy a music box, 35 bells", play: "E: wind up the music box", at: v3(-3.95, 0., 0.45), near: v3(-3.4, 0., 0.45), r: 0.36, c: rgb(0x48b0a8) },
+    Piece { name: "a star lamp", price: 20, ask: "E: buy a star lamp, 20 bells", play: "E: change the light", at: v3(-3.95, 0., 1.75), near: v3(-3.5, 0., 1.65), r: 0.25, c: rgb(0xffd070) },
+    Piece { name: "a potted sprout", price: 18, ask: "E: buy a potted sprout, 18 bells", play: "E: water the plant", at: v3(3.95, 0., 1.75), near: v3(3.5, 0., 1.65), r: 0.32, c: rgb(0x6cc060) },
+    Piece { name: "a wall kite", price: 30, ask: "E: buy a wall kite, 30 bells", play: "E: blow on the kite", at: v3(4.1, 0., -0.45), near: v3(3.8, 0., -0.45), r: 0., c: rgb(0xe86a8a) },
+];
+/// Where to stand for the mirror between the bed and the fire.
+pub const MIRROR: V3 = v3(-1.75, 0., -1.75);
+/// What the house has: a bit for each of `PIECES`, how big the plant is (1 to 7), the lamp's colour, and which piece was touched last and for how much longer it moves.
+#[derive(Clone, Copy)] pub struct Cosy { pub own: u8, pub plant: u8, pub lamp: u8, pub at: u8, pub t: f32 }
+/// The mirror, and each piece or the little price board that stands in for it.
+#[inline(never)]
+pub fn pieces(g: &mut Gfx, c: &Cosy, t: f32) {
+    let m = M::ID; let (wood, dark) = (rgb(0x8c6844), rgb(0x553c2a)); let x = MIRROR.x;
+    if g.sees(v3(x, 1.1, -2.5), 1.) { 
+    // A frame of four strips rather than a plate behind the glass: nothing is painted twice.
+    let gold = rgb(0x8a6830); bright(g, &m, x - 0.45, 0.22, -2.55, 0.08, 1.72, gold); bright(g, &m, x + 0.37, 0.22, -2.55, 0.08, 1.72, gold); bright(g, &m, x - 0.37, 1.86, -2.55, 0.74, 0.16, gold); bright(g, &m, x - 0.37, 0.3, -2.53, 0.74, 1.56, rgb(0x8cacc0));
+    for (o, w) in [(0.0f32, 0.1f32), (0.18, 0.04)] { let p = [v3(x - 0.3 + o, 0.9, -2.5), v3(x - 0.3 + o + w, 0.9, -2.5), v3(x + 0.02 + o + w, 1.75, -2.5), v3(x + 0.02 + o, 1.75, -2.5)]; poly(g, OPAQUE, p, [rgb(0xd8ecf4); 4], [(0., 0.); 4]); } }
+    for (k, p) in PIECES.iter().enumerate() {
+        let q = m.at(p.at); if c.own >> k & 1 == 1 && !g.sees(p.at + v3(0., 0.9, 0.), 1.4) { continue; } if c.own >> k & 1 == 0 {
+            if !g.sees(p.at + v3(0., 0.5, 0.), 0.5) { continue; } { let c = g.fog(q.t, dark * 0.7); let v = [v3(-0.05, 0.36, 0.02), v3(0.05, 0.36, 0.02), v3(0., 0., 0.02)].map(|v| g.project(q.pt(v), c)); g.tri::<OPAQUE>(v[0], v[1], v[2], false); } bright(g, &q, -0.21, 0.34, 0.03, 0.42, 0.42, rgb(0xb8a478)); round(g, q.t + v3(0., 0.55, 0.07), 0.11, p.c); round(g, q.t + v3(0., 0.9 + 0.04 * sin(t * 2.5 + k as f32), 0.05), 0.075, rgb(0xf0b838)); continue;
+        }
+        let on = if c.at as usize == k { c.t } else { 0. };
+        match k {
+            0 => { let sq = 1. + 0.18 * on * sin(on * 22.); for i in 0..9 { let a = i as f32 * 0.698; ell(g, &q.at(v3(0.62 * sq * cos(a), 0.03, 0.46 * sq * sin(a))), v3(0.26, 0.05, 0.24), rgb(0xb8d4f0), 7, 3, 0.05); } ell(g, &q.at(v3(0., 0.05, 0.)), v3(0.72, 0.045, 0.52), rgb(0xe4f0fc), 11, 4, 0.08); for i in 0..5 { let a = i as f32 * 1.2566 + 0.94; ell(g, &q.at(v3(0.13 * cos(a), 0.09, 0.11 * sin(a))), v3(0.08, 0.02, 0.07), rgb(0xffd060), 5, 3, 0.2); } }
+            1 => {
+                block(g, &q, 0., 0., 0., (0.3, 0.26), 0.62, wood); block(g, &q, 0., 0.62, 0., (0.35, 0.3), 0.05, dark); let b = q.at(v3(0., 0.95, 0.));
+                // Glass writes no depth: bowl first, so that the fish stays bright.
+                glass(g, &b, v3(0.36, 0.32, 0.33), rgb(0x8cccf0), 11, 7);
+                ell(g, &b.at(v3(0., -0.22, 0.)), v3(0.17, 0.05, 0.17), rgb(0xd8c088), 7, 3, 0.1); let a = t * 1.1; let u = 1. - on * (1. / 1.6); let up = if on > 0. { 1.9 * u * (1. - u) * 1.6 } else { 0.02 * sin(t * 2.) }; let (px, pz) = (0.13 * cos(a), 0.1 * sin(a));
+                let f = b.at(v3(px, up - 0.02, pz)).ry(-a).rx(if on > 0. { (u - 0.5) * 3. } else { 0. }); ell(g, &f, v3(0.09, 0.1, 0.15), rgb(0xff7a28), 7, 4, 0.8); ell(g, &f.at(v3(0., 0., -0.17)), v3(0.025, 0.105, 0.075), rgb(0xffc060), 5, 3, 0.8); g.dot(f.pt(v3(0.085, 0.025, 0.075)), 1, rgb(0x1c1722)); g.dot(f.pt(v3(-0.085, 0.025, 0.075)), 1, rgb(0x1c1722));
+                cone(g, &b.at(v3(0.09, -0.2, -0.08)).rz(0.1 * sin(t * 1.4)), 0.03, 0.01, 0.26, 4, rgb(0x5cb060), 0.2); front(g, &b, -0.2, 0.2, 0.19, 0.4, 0.025, rgb(0xe8f8ff));
+            }
+            2 => {
+                block(g, &q, 0., 0., 0., (0.3, 0.3), 0.6, wood); block(g, &q, 0., 0.6, 0., (0.24, 0.19), 0.2, rgb(0x48b0a8)); block(g, &q, 0., 0.76, 0., (0.26, 0.21), 0.05, rgb(0xe0b850));
+                let open = clamp(on * 2., 0., 1.) * 1.5; let l = q.at(v3(0., 0.81, -0.2)).rx(-open); block(g, &l, 0., 0., 0.2, (0.25, 0.2), 0.05, rgb(0x3a9088)); let d = q.at(v3(0., 0.84, 0.)).ry(t * 4.); let s = clamp(on * 2., 0., 1.); if s > 0. { cone(g, &d, 0.1 * s, 0.03, 0.17 * s, 6, rgb(0xff9ac0), 0.2); ell(g, &d.at(v3(0., 0.2 * s, 0.)), v3(0.05, 0.055, 0.05) * s, rgb(0xfff0d8), 6, 4, 0.2); for x in [-1.0f32, 1.0] { ell(g, &d.at(v3(0.09 * x, 0.15 * s, 0.)).rz(0.6 * x), v3(0.07, 0.014, 0.03) * s, rgb(0xfff0a0), 5, 3, 0.3); } }
+            }
+            3 => {
+                let l = crate::game::shop::LAMPS[c.lamp as usize & 3]; cone(g, &q, 0.2, 0.16, 0.07, 8, dark, 0.); cone(g, &q.at(v3(0., 0.07, 0.)), 0.03, 0.025, 1.35, 5, rgb(0xb08a48), 0.); let s = q.at(v3(0., 1.6, 0.)).ry(0.5 * sin(t * 0.7)); let k = 1. + 0.25 * on; ell(g, &s, v3(0.13, 0.13, 0.1) * k, l, 8, 5, 0.85);
+                for i in 0..5 { let a = i as f32 * 1.2566; let p = |a: f32, r: f32| s.pt(v3(r * sin(a), r * cos(a), 0.)); let v = [p(a - 0.6, 0.12 * k), p(a, 0.32 * k), p(a + 0.6, 0.12 * k)].map(|q| g.project(q, l.lerp(rgb(0xffffff), 0.25))); g.tri::<OPAQUE>(v[0], v[1], v[2], false); } g.glow(s.t, 1.2, l * (0.34 + 0.3 * on));
+            }
+            4 => {
+                let n = c.plant.clamp(1, 7); let tall = 0.12 + 0.15 * n as f32; let bend = 0.05 * sin(t * 1.3) + 0.3 * on * sin(on * 14.); cone(g, &q, 0.2, 0.28, 0.4, 8, rgb(0xb8603c), 0.); cone(g, &q.at(v3(0., 0.36, 0.)), 0.3, 0.3, 0.07, 8, rgb(0xc87048), 0.); ell(g, &q.at(v3(0., 0.43, 0.)), v3(0.25, 0.03, 0.25), rgb(0x4a3226), 7, 3, 0.);
+                let s = q.at(v3(0., 0.42, 0.)).rz(bend); cone(g, &s, 0.035, 0.022, tall, 5, rgb(0x5a9a48), 0.); for i in 0..n { let y = tall * (0.3 + 0.7 * i as f32 * recip(n as f32)); let a = i as f32 * 2.4; ell(g, &s.at(v3(0.15 * cos(a), y + 0.05, 0.15 * sin(a))).ry(-a).rz(0.5), v3(0.17, 0.025, 0.08), rgb(0x6cc060), 6, 3, 0.05); }
+                if n == 7 { let f = s.at(v3(0., tall + 0.08, 0.05)).rx(0.9); for i in 0..6 { let a = i as f32 * 1.047; ell(g, &f.at(v3(0.13 * cos(a), 0., 0.13 * sin(a))), v3(0.09, 0.03, 0.09), rgb(0xc89aff), 6, 3, 0.2); } ell(g, &f.at(v3(0., 0.03, 0.)), v3(0.08, 0.05, 0.08), rgb(0xffe070), 6, 4, 0.3); } else { ell(g, &s.at(v3(0., tall + 0.03, 0.)), v3(0.045, 0.08, 0.045), rgb(0x9fe07a), 5, 3, 0.1); }
+            }
+            _ => {
+                // Flat against the side wall; it lifts off and loops when blown on.
+                let u = on * (1. / 2.4); let out = 0.1 + 1.0 * sin(u * PI); let c = v3(4.36 - out, 1.95 + 0.25 * sin(u * TAU), -0.45 + 0.5 * sin(u * TAU * 2.)); let r = 0.1 * sin(t * 1.5) + 5. * u * (1. - u) * sin(t * 6.); let (cs, sn) = (cos(r), sin(r)); let at = |a: f32, b: f32| c + v3(0.05 * sin(t * 5. + a * 3.) * u * 4., b * cs + a * sn, a * cs - b * sn);
+                let v = |g: &Gfx, p: V3, c: V3| { let s = g.shade(p, v3(-0.8, 0.3, 0.5), c).lerp(c, 0.25); g.project(p, s) }; let (red, gold) = (rgb(0xe86a8a), rgb(0xffd070)); let (o, n, e, s, w) = (at(0., 0.1), at(0., 0.62), at(0.46, 0.1), at(0., -0.7), at(-0.46, 0.1));
+                for (a, b, k) in [(n, e, red), (e, s, gold), (s, w, red), (w, n, gold)] { let (a, b, o) = (v(g, a, k), v(g, b, k), v(g, o, k)); g.tri::<OPAQUE>(o, a, b, false); } let mut a = s;
+                for i in 0..5 { let b = a + v3(-0.03, -0.16, 0.08 * sin(t * 3. + i as f32)); let (p, q, w) = (v(g, a, LAMPC[i % 3]), v(g, b + v3(0., 0., 0.09), LAMPC[i % 3]), v(g, b - v3(0., 0., 0.09), LAMPC[i % 3])); g.tri::<OPAQUE>(p, q, w, false); a = b; }
+            }
+        }
+    }
+}
+/// A plain disc that faces the camera, the cheapest round thing there is.
+fn round(g: &mut Gfx, p: V3, r: f32, c: V3) { let s = g.project(p, c); if s.w > 0. { g.speck(p, r * g.focal * s.w * (1.0 / (65000.0 * NEAR)), c); } }
+const LAMPC: [V3; 3] = [rgb(0x7fd0f0), rgb(0xffb0c8), rgb(0xa8e090)];
 /// Open shelves against the back wall, filled by `put`.
 fn case(g: &mut Gfx, m: &M, x: f32, put: impl Fn(&mut Gfx, &M, f32, f32, usize)) {
     let wood = rgb(0x64482f); for s in [-0.62f32, 0.62] { block(g, m, x + s, 0., -2.36, (0.04, 0.22), 2.1, wood); }

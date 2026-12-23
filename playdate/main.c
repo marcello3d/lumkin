@@ -37,9 +37,11 @@ static void store(int now) {
 static int fetch(const char *name) {
     SDFile *f = pd->file->open(name, kFileReadData);
     if (!f) return 0;
+    // A pet from before there was anything to buy has 64 bytes; the rest stays zero, which the game reads as nothing bought.
+    for (int i = 0; i < (int)sizeof save; i++) save[i] = 0;
     int n = pd->file->read(f, save, lk_save_len);
     pd->file->close(f);
-    return n == lk_save_len;
+    return n == lk_save_len || n == 64;
 }
 static void on_map(void *u) { extra |= 1; }
 static void on_sound(void *u) { extra |= 2; }

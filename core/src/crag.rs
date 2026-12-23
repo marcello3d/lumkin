@@ -60,7 +60,7 @@ fn update(g: &mut Game, dt: f32) {
 fn caught(g: &mut Game, k: usize, at: V3) {
     let wing = !g.grounded; let n = g.tale_got(K, k as u8, at, TAILS[k]);
     if n == 3 { g.tale_ready(K, "All three! Ride the wind up to Wick"); return; }
-    if wing { g.bells = (g.bells + 1).min(99); }
+    if wing { g.earn(1); }
     g.tell(match (wing, n) { (true, 1) => "Caught on the wing! Two to go", (true, _) => "Caught on the wing! One to go", (_, 1) => "Got it! Two more are flapping", _ => "Got it! Just one more" });
 }
 /// How far was that? Only glides from the summit wind count.

@@ -20,10 +20,15 @@ pub struct Player {
     pub g: Box<Game>, rng: Rng, pub say_all: bool, pub reload: bool, /// Switches the game off and on at any moment at all, on average once in so many steps (0: never).
     pub power: u32, busy: bool, odd: bool, cut_nap: bool, fresh: bool, /// Called a moment after a line comes up for the first time, to take a picture.
     pub eye: Option<fn(&mut Game, &str, u32)>, snap: u32, news: bool, pub trouble: Vec<String>, pub cut: Vec<String>, pub frames: u32, pub helped: u32,
-    line: String, line_t: f32, shown: f32, arrow: &'static str, seen: std::collections::BTreeSet<String>, before: u32, make: fn(u32, Option<&[u8; SAVE_LEN]>) -> Box<Game>,
+    line: String, line_t: f32, shown: f32, arrow: &'static str, seen: std::collections::BTreeSet<String>, before: u32,
+    /// Bells earned so far, noted every ten minutes of play.
+    pub earned: Vec<u16>, pub got: u16,
+    /// Spends every bell on hats, toys and signs as soon as there are any: the story must not mind.
+    pub spender: bool,
+    make: fn(u32, Option<&[u8; SAVE_LEN]>) -> Box<Game>,
 }
 impl Player {
-    pub fn new(seed: u32, make: fn(u32, Option<&[u8; SAVE_LEN]>) -> Box<Game>) -> Player { Player { g: make(seed, None), rng: Rng(seed.wrapping_mul(7919) | 1), say_all: false, reload: false, power: 0, busy: false, odd: false, cut_nap: false, fresh: true, eye: None, snap: 0, news: false, trouble: vec![], cut: vec![], frames: 0, helped: 0, line: String::new(), line_t: 0., shown: 0., arrow: "", seen: Default::default(), before: 0, make } }
+    pub fn new(seed: u32, make: fn(u32, Option<&[u8; SAVE_LEN]>) -> Box<Game>) -> Player { Player { g: make(seed, None), rng: Rng(seed.wrapping_mul(7919) | 1), say_all: false, reload: false, power: 0, busy: false, odd: false, cut_nap: false, fresh: true, eye: None, snap: 0, news: false, trouble: vec![], cut: vec![], frames: 0, helped: 0, line: String::new(), line_t: 0., shown: 0., arrow: "", seen: Default::default(), before: 0, earned: vec![], got: 0, spender: false, make } }
     pub fn lines(&self) -> impl Iterator<Item = &String> { self.seen.iter() }
     pub fn minutes(&self) -> f32 { self.frames as f32 / 1800. }
     fn note(&mut self, s: String) { if self.say_all { println!("{:6.1}  {s}", self.minutes()); } }
@@ -31,7 +36,7 @@ impl Player {
     pub fn state(&self) -> String { let g = &self.g; format!("can {:03x} open {:02x} done {:02x} stage {} songs {:02x} coins {}.{} seeds {} lit {} at {:.1},{:.1},{:.1} room {} mount {} act {:?} near {:?} arrow '{}'", g.path.can, g.path.open, (1..LANDS).fold(0u8, |a, k| a | (g.done(k) as u8) << k), g.stage, g.learned, g.quest, g.qs, g.seeds.count_ones(), g.lit, g.pos.x, g.pos.y, g.pos.z, g.room, g.mount, g.act, g.near(), g.guide().1) }
     /// One step of play, and a look at the screen.
     pub fn tick(&mut self, i: Input) {
-        self.g.update(DT, &i); self.frames += 1; let g = &self.g;
+        let had = self.g.bells; self.g.update(DT, &i); self.frames += 1; self.got += self.g.bells.saturating_sub(had) as u16; if self.frames % 18000 == 0 { self.earned.push(self.got); } let g = &self.g;
         if !g.healthy() { self.bad("bad numbers".to_string()); return; }
         // The rules that must hold at every moment, for a pet that began with this story.
         let new = self.fresh; let broken = if new && g.stage == 3 && !g.can(TRIED) { "grown up without a cocoon" } else if new && g.lit && !(g.stage == 3 && g.can(TRIED | FLY)) { "the lamp burns too early" } else if g.lamp_ready() && new && !g.can(TRIED) { "the lamp is ready without a cocoon" } else if g.can(FLY) && g.stage < 3 { "flies on little wings" } else if g.stage == 2 && new && !g.done(THISTLE) { "wings before Thistledown" } else if new && g.can(ENDED) && g.lights() < 7 { "the end came too soon" } else { "" };
@@ -51,7 +56,7 @@ impl Player {
     /// Presses E. If the words on the screen promise something, something has to happen.
     fn e(&mut self) {
         if self.g.prev.action { self.tick(Input::default()); }
-        let h = self.hint(); let see = |g: &Game| (g.act_code(), g.room, g.mount, g.msg_t > 3.2, g.path.nut, g.fun.run, g.page, g.happy > 1.2, g.evolve > 0.); let was = see(&self.g); let held = self.busy; self.busy = true; self.tick(Input { action: true, ..Default::default() }); let now = see(&self.g); self.busy = held;
+        let h = self.hint(); let see = |g: &Game| ((g.act_code(), g.bells), g.room, g.mount, g.msg_t > 3.2, g.path.nut, g.fun.run, g.page, g.happy > 1.2, g.evolve > 0.); let was = see(&self.g); let held = self.busy; self.busy = true; self.tick(Input { action: true, ..Default::default() }); let now = see(&self.g); self.busy = held;
         if h.starts_with("E: ") && !held && was == now && !now.3 && h != "E: hop in!" && !(h == "E: dig here!" && !self.g.grounded) { let s = format!("E does nothing though it says '{h}', whale {:.1} evolve {:.1} msg {}", self.g.whale_t, self.g.evolve, self.line); self.bad(s); } self.tick(Input::default());
     }
     /// Is the arrow honest? It never points into a land that is closed, nor at a place where nobody could stand.
@@ -83,7 +88,7 @@ impl Player {
     }
     fn hint(&self) -> &'static str { self.g.hint_line(self.g.near()) }
     /// Waits until the pet has its paws free again.
-    fn free(&mut self) { for f in 0..2400u32 { match self.g.act { /* Hums along, as the lamp and the Great Mope ask. */ Act::Lull if self.g.end_state().1 == 2 => self.tick(Input { notes: 2, ..Default::default() }), Act::Free if self.g.evolve <= 0. && self.g.lit_t <= 6. => return, Act::Learn(_) | Act::Shop | Act::Duel => { self.tick(Input { back: f % 4 == 0, ..Default::default() }); } _ => self.tick(Input::default()) } } self.bad("never free again".to_string()); }
+    fn free(&mut self) { for f in 0..2400u32 { match self.g.act { /* Hums along, as the lamp and the Great Mope ask. */ Act::Lull if self.g.end_state().1 == 2 => self.tick(Input { notes: 2, ..Default::default() }), Act::Free if self.g.evolve <= 0. && self.g.lit_t <= 6. => return, Act::Learn(_) | Act::Shop | Act::Duel | Act::Swing => { self.tick(Input { back: f % 4 == 0, ..Default::default() }); } _ => self.tick(Input::default()) } } self.bad("never free again".to_string()); }
     /// Holds something down for a while.
     fn held(&mut self, i: Input, secs: f32) { for _ in 0..(secs * 30.) as u32 { self.tick(i); } self.tick(Input::default()); }
 
@@ -311,13 +316,25 @@ impl Player {
     /// An impatient child: follows the arrow a little, then does something else entirely, and so on to the very end.
     pub fn impatient(&mut self, minutes: f32) -> bool {
         self.before = self.frames; let mut was = self.mark(); let mut tries = 0;
-        while !self.g.can(ENDED) { for _ in 0..self.rng.next() >> 9 & 3 { self.any(); if self.g.can(ENDED) { return true; } } for _ in 0..1 + (self.rng.next() >> 9) % 3 { if self.g.can(ENDED) { return true; } self.follow(); tries += 1; self.tick(Input::default()); self.e_free(); }
+        while !self.g.can(ENDED) { if self.spender { self.odd = true; self.spend(); self.odd = false; if self.g.can(ENDED) { return true; } } for _ in 0..self.rng.next() >> 9 & 3 { self.any(); if self.g.can(ENDED) { return true; } } for _ in 0..1 + (self.rng.next() >> 9) % 3 { if self.g.can(ENDED) { return true; } self.follow(); tries += 1; self.tick(Input::default()); self.e_free(); }
             let m = self.mark(); if m != was { was = m; tries = 0; } if tries > 80 { self.bad("STUCK: nothing new for a long time".to_string()); return false; } if (self.frames - self.before) as f32 > minutes * 1800. { self.bad("ran out of time".to_string()); return false; } } true
     }
     /// From the egg to the first step, with a name.
     pub fn hatch(&mut self) { self.rest(1.4); for k in 0..80 { self.tick(Input { jump: k & 1 == 0, ..Default::default() }); } self.rest(1.4); self.tick(Input { ch: 13, ..Default::default() }); self.tick(Input::default()); if self.g.scene != Scene::Play { self.bad("no name".to_string()); } }
 
     // ---- anything at all ----
+    /// Goes shopping: Pip's hats and wings, something for the house, a sign, a rocket, the fountain or the swing.
+    fn spend(&mut self) {
+        self.free(); if self.g.act != Act::Free { return; } let r = (self.rng.next() >> 7) as usize; let k = r / 8 % 3; self.note(format!("spends {} bells, way {}", self.g.bells, r % 6));
+        match r % 6 {
+            0 | 1 => { self.on_foot(); if !self.enter(1) { return; } self.cross(v3(1.4, 0., 0.2), 0.3); if self.g.qs == 0 || self.g.qs == 2 { self.press("E: talk or shop"); self.free(); } if !self.press("E: talk or shop") || self.g.act != Act::Shop { self.free(); return; }
+                for _ in 0..1 + k % 2 { self.tick(Input { x: 1., ..Default::default() }); self.tick(Input::default()); } for n in [4usize, 3, 2, 1, 0] { for _ in 0..2 { self.tick(Input { notes: 1 << n, ..Default::default() }); self.rest(0.2); } } self.held(Input { y: -1., ..Default::default() }, 0.2); self.free(); }
+            2 => { self.on_foot(); if !self.enter(2) { return; } let p = homes::PIECES[r / 32 % 6].near; self.cross(p, 0.35); let h = self.hint(); if h.starts_with("E: ") && h != "E: go outside" { self.e(); self.rest(0.5); self.free(); } }
+            3 => { if self.g.room > 0 { self.leave(); } self.on_foot(); let at = if self.g.built(k) { shop::SITES[k].at + v3(0., 0., 1.4) } else { shop::SITES[k].sign }; self.walk(at, 1.2); for _ in 0..12 { let h = self.hint(); if !h.starts_with("E: give") && !h.starts_with("E: splash") && !h.starts_with("E: hop on") { break; } self.e(); self.rest(0.3); self.free(); } }
+            4 => { if self.g.room > 0 { self.leave(); } self.on_foot(); self.walk(shop::ROCKETS, 1.); if self.maybe("E: sky rocket") { self.rest(3.); } }
+            _ => {}
+        }
+    }
     /// Does any one thing that a player could do right now, sensible or not.
     pub fn any(&mut self) { self.odd = true; self.one(); self.odd = false; }
     fn one(&mut self) {
@@ -350,10 +367,15 @@ pub fn try_bits(make: fn(u32, Option<&[u8; SAVE_LEN]>) -> Box<Game>) -> (u32, Ve
         let mut a = make(1, None); a.name_n = 8; a.name = *b"LUMKINXY"; let one = |k: u32, of: u32| t >= k && t < k + of; let b = |r: &mut Rng, k: u32, of: u32| if one(k, of) { 1u32 << (t - k) } else if t < 60 { 0 } else { r.next() >> 5 & ((1 << of) - 1) };
         a.path.can = b(&mut r, 0, 11) as u16 & all; a.path.open = (b(&mut r, 11, 7) << 1) as u8; let done = (b(&mut r, 18, 7) << 1) as u8; a.tales.chests = (b(&mut r, 25, 7) << 1) as u8; a.path.fluff = (b(&mut r, 32, 2) as u8).min(3);
         for k in 1..LANDS { a.tales.step[k] = if done >> k & 1 == 1 { DONE } else { NEW }; } a.stage = 1 + (r.next() >> 9) as u8 % 3; a.learned = b(&mut r, 34, 5) as u8; a.seeds = b(&mut r, 39, 7) as u8; a.lit = r.next() >> 9 & 1 == 1; a.hunting = r.next() >> 9 & 1 == 1;
-        let mut of = |m: u32| (r.next() >> 9) as u8 % m as u8; a.quest = of(7); a.qs = of(4); a.days = of(21); a.gift = of(3); a.curios = of(9); a.favour = of(FAVOURS.len() as u32 + 1); a.world.season = of(4); a.bells = of(100); a.scarf = of(7); a.scene = Scene::Play;
+        let mut of = |m: u32| (r.next() >> 9) as u8 % m as u8; a.quest = of(7); a.qs = of(4); a.days = of(21); a.gift = of(3); a.curios = of(9); a.favour = of(FAVOURS.len() as u32 + 1); a.world.season = of(4); a.bells = of(251); a.scarf = of(7); a.scene = Scene::Play;
         // What always goes together is put right by loading, and so is not a loss.
         if a.done(WOOD) { a.path.can |= CLIMB; } if a.done(CRAG) { a.path.can |= GLIDE; } if a.lit { a.path.can |= HUM; }
-        let s = a.save(); let g = make(2, Some(&s)); n += 1; if see(&a) != see(&g) && lost.len() < 5 { lost.push(format!("{:x?}\n became {:x?}", see(&a), see(&g))); } if g.save()[..60] != s[..60] && lost.len() < 5 { lost.push(format!("saved again it differs, at byte {:?}", s.iter().zip(&g.save()).position(|(a, b)| a != b))); }
+        // Everything that can be bought, too; what is worn has to be owned.
+        let o = { let (hats, wings, own) = (of(32), of(32), of(64)); let worn = |k: u8, own: u8| if k > 0 && own >> (k - 1) & 1 == 1 { k } else { 0 }; [hats, worn(of(6), hats), wings, worn(of(4), wings & 7), worn(of(3), wings >> 3), own, if own >> 4 & 1 == 1 { 1 + of(7) } else { 0 }, of(4), of(shop::SITES[0].steps as u32 + 1), of(shop::SITES[1].steps as u32 + 1), of(shop::SITES[2].steps as u32 + 1)] }; a.setup_owned(o);
+        let s = a.save(); let g = make(2, Some(&s)); n += 1; if g.owned()[..11] != o && lost.len() < 5 { lost.push(format!("bought {o:?} became {:?}", g.owned())); }
+        // The same save as it was before there was anything to buy: 64 bytes, then nothing or blank flash.
+        for rest in [0u8, 255] { let mut q = s; q[64..].fill(rest); let g = make(2, Some(&q)); if (g.owned()[..11] != [0; 11] || see(&a) != see(&g)) && lost.len() < 5 { lost.push(format!("an old save became {:?} {:x?}", g.owned(), see(&g))); } }
+        if see(&a) != see(&g) && lost.len() < 5 { lost.push(format!("{:x?}\n became {:x?}", see(&a), see(&g))); } if g.save() != s && lost.len() < 5 { lost.push(format!("saved again it differs, at byte {:?}", s.iter().zip(&g.save()).position(|(a, b)| a != b))); }
     }
     (n, lost)
 }
@@ -373,7 +395,7 @@ impl Player {
     /// Goes on from an old save: is everything it could do still there, and can the story be told to the end?
     pub fn old(b: &[u8; SAVE_LEN], make: fn(u32, Option<&[u8; SAVE_LEN]>) -> Box<Game>) -> (Player, String) {
         let mut p = Player::new(4, make); p.fresh = b[12] & 0x80 != 0; p.g = make(4, Some(b)); p.g.setup_awake(); p.rest(1.); let g = &p.g; let mut bad = String::new();
-        if g.stage != (b[12] & 3).max(1) { bad += " stage"; } if g.learned != b[13] & 31 { bad += " songs"; } if g.seeds != b[14] & 127 { bad += " seeds"; } if g.lit != (b[15] & 4 != 0) { bad += " lamp"; } if g.quest != (b[47] & 7).min(6) || g.qs != b[48] & 3 { bad += " coins"; } if g.bells < b[17].min(99) { bad += " bells"; }
+        if g.stage != (b[12] & 3).max(1) { bad += " stage"; } if g.learned != b[13] & 31 { bad += " songs"; } if g.seeds != b[14] & 127 { bad += " seeds"; } if g.lit != (b[15] & 4 != 0) { bad += " lamp"; } if g.quest != (b[47] & 7).min(6) || g.qs != b[48] & 3 { bad += " coins"; } if g.bells < b[17].min(crate::game::shop::PURSE) { bad += " bells"; }
         if b[12] & 0x80 == 0 && (!g.can(GALE) || g.stage > 1 && !g.can(GLIDE) || g.stage > 2 && !g.can(FLY) || g.wants_cocoon()) { bad += " skills"; } (p, bad)
     }
 }

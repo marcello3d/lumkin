@@ -107,7 +107,7 @@ fn act(g: &mut Game) {
     g.face(NANA);
     if hunt(g) && many(g) == 3 {
         g.tales.u[K] = HOME; let q = on(NANA, &g.world) + UP * 1.2; g.burst(q, 14, COATS[GLIM], 1.8);
-        if again(g) { g.tales.n[K] &= !AGAIN; g.bells = (g.bells + 2).min(99); g.happy = 2.; g.tell("Home again! 2 bells for a fine seeker"); } else { g.tale_end(K, "Home, my Nibs! Now they dance for you"); }
+        if again(g) { g.tales.n[K] &= !AGAIN; g.earn(2); g.happy = 2.; g.tell("Home again! 2 bells for a fine seeker"); } else { g.tale_end(K, "Home, my Nibs! Now they dance for you"); }
     } else if hunt(g) {
         // A little help, about one who is still hiding.
         let n = (g.rng.next() >> 9) as usize; let k = (0..3).map(|i| (n + i) % 3).find(|k| !found(g, *k)).unwrap_or(0);

@@ -14,6 +14,11 @@ pub const ROOM: usize = 14; pub const PAGE: usize = 17;
 pub const JUMP: usize = 21; pub const EMPTY: usize = 22; pub const TALK: usize = 23; pub const EAT: usize = 27; pub const NAP: usize = 28; pub const DIG: usize = 29;
 pub const GOT: usize = 30; pub const SPENT: usize = 31; pub const LOST: usize = 32; pub const FALL: usize = 33; pub const RACE: usize = 34; pub const CAP: usize = 36; pub const CHEER: usize = 37;
 pub const RIDE: usize = 38; pub const WHALE: usize = 39; pub const LESSON: usize = 40; pub const SONG: usize = 41; pub const DUEL: usize = 46; pub const SOUND: usize = 47; pub const FULL: usize = 48;
+/// Bells spent on: food (times), hats, wings and trails, things for the house (each bought), bells given to signs, rockets lit;
+/// then things touched at home, changes at the mirror, splashes and swings, times there were not enough bells, shop pages
+/// turned, and bells paid for everything that is kept.
+pub const FOOD: usize = 49; pub const HAT: usize = 53; pub const WING: usize = 54; pub const HOME: usize = 55; pub const BUILD: usize = 56; pub const ROCKET: usize = 57;
+pub const TOUCH: usize = 58; pub const MIRROR: usize = 59; pub const PLAY: usize = 60; pub const SHORT: usize = 61; pub const PAGES: usize = 62; pub const WORTH: usize = 63;
 /// Longest stretch without getting anywhere new, in seconds, and the map square it ended in.
 pub const STUCK: usize = 50; pub const STUCK_AT: usize = 51;
 /// Seconds in each 18 m square of the land, 8 by 8, south-west corner first. (Version 1 had 6 m squares of the old isle alone: see `widen`.)
@@ -60,7 +65,7 @@ impl Game {
         if now.bells > was.bells { l.add(GOT, (now.bells - was.bells) as u16); l.dry = l.dry.saturating_sub(20); }
         if now.bells < was.bells { l.add(if used || was.act == 1 { SPENT } else { LOST }, (was.bells - now.bells) as u16); }
         if jump { l.add(JUMP, 1); }
-        if now.act != was.act { match now.act { 3 => l.add(EAT, 1), 4 => l.add(NAP, 1), 2 => l.add(DIG, 1), 6 => l.add(LESSON, 1), 7 => l.add(WHALE, 1), 8 => l.add(DUEL, 1), _ => {} } }
+        if now.act != was.act { match now.act { 3 => l.add(EAT, 1), 4 => l.add(NAP, 1), 2 => l.add(DIG, 1), 6 => l.add(LESSON, 1), 7 => l.add(WHALE, 1), 8 => l.add(DUEL, 1), 11 => l.add(PLAY, 1), _ => {} } }
         if now.mount && !was.mount { l.add(RIDE, 1); }
         if now.cheered > was.cheered { l.add(CHEER, 1); }
         if now.run != was.run && (now.run == 1 || now.run == 2) { l.add(RACE + now.run as usize - 1, 1); }
@@ -69,7 +74,7 @@ impl Game {
         l.tick -= 1.; if !l.on { return; }
         l.w[0] = l.w[0].saturating_add(1); l.dry = l.dry.saturating_add(1);
         let (x, z) = (self.pos.x, self.pos.z); let sq = |v: f32| (math::clamp(v + 72., 0., 143.9) * (1. / 18.)) as usize; let at = sq(z) * 8 + sq(x);
-        let (page, room, away, slow, full) = (self.page as usize, self.room as usize, self.fun.away, self.fps < 27., self.bells >= 99);
+        let (page, room, away, slow, full) = (self.page as usize, self.room as usize, self.fun.away, self.fps < 27., self.bells >= super::PURSE);
         let how = if self.act == Act::Ride { 6 } else if self.act == Act::Sleep { 4 } else if self.act == Act::Dance { 5 } else if self.mount { 1 } else if self.fun.swim > 0.5 { 2 } else if !self.grounded { 3 } else { 0 };
         let l = &mut self.log;
         if page > 0 { l.add(PAGE + [0, 0, 1, 2, 3, 0][page.min(5)], 1); } else if room > 0 { l.add(ROOM + (room - 1).min(2), 1); } else { l.add(T + how, 1); l.add(HEAT + at, 1); }

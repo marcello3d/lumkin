@@ -6,6 +6,8 @@ pub use crate::spirits::{mope, pal, whale};
 
 /// Ellipsoid. `glow` mixes from lit (0) to fully self-lit (1).
 pub fn ell(g: &mut Gfx, m: &M, r: V3, c: V3, seg: usize, rings: usize, glow: f32) { ball(OPAQUE, g, m, r, c, seg, rings, glow, 0.0, 0) }
+/// See-through ellipsoid.
+pub fn glass(g: &mut Gfx, m: &M, r: V3, c: V3, seg: usize, rings: usize) { ball(HALF, g, m, r, c, seg, rings, 0.0, 0.0, 0) }
 /// Furry ellipsoid with a soft rim of light.
 pub fn fur(g: &mut Gfx, m: &M, r: V3, c: V3, seg: usize, rings: usize, glow: f32) { ball(TEXTURED + crate::tex::FUR, g, m, r, c, seg, rings, glow, 0.0, 0) }
 /// Leafy lump with an uneven outline.
@@ -106,7 +108,7 @@ pub fn shadow(g: &mut Gfx, c: V3, r: f32, k: f32) {
 }
 pub const SCARF: [V3; 6] = [rgb(0xe8484f), rgb(0x35b8a6), rgb(0xffb62e), rgb(0x4f86f0), rgb(0xf472b6), rgb(0x7ccf4a)];
 #[derive(Clone, Copy)]
-pub struct Pose { pub stage: u8, pub walk: f32, pub speed: f32, pub flap: f32, pub squash: f32, pub blink: f32, pub sleep: f32, pub happy: f32, pub chew: f32, pub look: f32, pub night: f32, pub t: f32, pub wing: V3, pub crown: bool, pub scarf: u8, pub ride: f32, pub air: f32, pub swim: f32 }
+pub struct Pose { pub stage: u8, pub walk: f32, pub speed: f32, pub flap: f32, pub squash: f32, pub blink: f32, pub sleep: f32, pub happy: f32, pub chew: f32, pub look: f32, pub night: f32, pub t: f32, pub wing: V3, pub crown: bool, pub scarf: u8, pub hat: u8, pub ride: f32, pub air: f32, pub swim: f32 }
 
 /// How far below the surface the feet hang while swimming: the back stays just clear of the water.
 pub fn swim_depth(stage: u8) -> f32 { stage_scale(stage) * 1.14 * (BUILD[(stage.max(1) as usize - 1).min(2)].high + 0.06) }
@@ -301,7 +303,7 @@ pub fn lumkin(g: &mut Gfx, base: M, p: &Pose) {
     });
     let h = m.at(top + dir * 0.085).ry(p.look - 0.6 * nap).rx(0.12 + pitch * -0.5 + nod * 2.2 + 0.2 * nap - 0.1 * p.ride).scale(v3(b.head, b.head, b.head));
     skull(g, &h, near, seg, b.eye); face(g, &h, p, near, b.eye);
-    for s in [-1.0f32, 1.0] { ear(g, &h, s, p, near, b.ear); if near < 2 && seg > 6 { plume(g, &h, s, p, near == 0); } }
+    for s in [-1.0f32, 1.0] { ear(g, &h, s, p, near, b.ear); if near < 2 && seg > 6 && !matches!(p.hat, 1 | 3) { plume(g, &h, s, p, near == 0); } }
     if p.stage >= 2 {
         let sz = if p.stage == 2 { 0.66 } else { 1.0 }; let tint = p.wing * 0.92; let gl = 0.05 + 0.35 * p.night;
         // Folded like a resting moth's, a low roof over the back; they swing out to beat.
@@ -319,8 +321,9 @@ pub fn lumkin(g: &mut Gfx, base: M, p: &Pose) {
             }
         }
     }
+    if p.hat > 0 { hat(g, &h, p, near); }
     g.env.lamp = lamp;
-    if p.crown { for i in 0..5 { let a = i as f32 * 1.2566 + p.t; let q = h.pt(v3(0.3 * cos(a), 0.36, 0.3 * sin(a) - 0.05)); g.glow(q, 0.12, rgb(0xffd860) * 0.7); g.dot(q, 2, rgb(0xfff3b0)); } }
+    if p.crown && p.hat < 4 { for i in 0..5 { let a = i as f32 * 1.2566 + p.t; let q = h.pt(v3(0.3 * cos(a), 0.36, 0.3 * sin(a) - 0.05)); g.glow(q, 0.12, rgb(0xffd860) * 0.7); g.dot(q, 2, rgb(0xfff3b0)); } }
 }
 /// The ruff: pale locks hanging from the front of the neck over the chest.
 #[inline(never)]
@@ -331,6 +334,59 @@ fn ruff(g: &mut Gfx, m: &M, chest: V3, dir: V3, fat: f32, near: usize) {
         let f = i as f32 * recip(n as f32); let a = (f - 0.5) * 2.9; let long = if i & 1 == 1 { 0.17 } else { 0.1 } * sin(PI * (0.08 + 0.84 * f));
         (m.pt(at(a, r * 0.97, 0.06)), m.pt(at(a, r * (1.03 + 0.5 * long), 0.03 - long)), m.dir(at(a, 1.0, 0.1) - chest), PALE.lerp(DUSK.lerp(COAT, 0.75), clamp(0.72 - 0.75 * cos(a), 0., 1.)))
     });
+}
+/// Pip's hats, worn between the ears: an acorn cap, petal spectacles, a sleepy snail, a little rain cloud, and twigs with fireflies.
+#[inline(never)]
+fn hat(g: &mut Gfx, h: &M, p: &Pose, near: usize) {
+    let t = p.t; let (hi, mid) = ([9, 7, 5][near.min(2)], [5, 4, 3][near.min(2)]); let fine = near < 2;
+    match p.hat {
+        1 => {
+            // A knobbly cap with a rolled rim, a crooked stalk and one leaf; the plumes are tucked in under it.
+            let m = h.at(v3(0., 0.155, 0.0)).rx(-0.12); rough(g, &m.at(v3(0., 0.05, 0.)), v3(0.17, 0.165, 0.17), rgb(0xb87434), hi + 1, mid, 0.13, 7, 0); ell(g, &m.at(v3(0., 0.02, 0.)), v3(0.2, 0.05, 0.2), rgb(0xe8b468), hi + 1, mid.min(4), 0.08);
+            let s = m.at(v3(0., 0.2, 0.)).rz(0.2); cone(g, &s, 0.032, 0.022, 0.11, mid, rgb(0x6e4422), 0.0); if fine { ell(g, &s.at(v3(0.1, 0.07, 0.)).rz(0.3), v3(0.11, 0.022, 0.06), rgb(0x86c850), 6, 3, 0.15); }
+        }
+        2 => petals(g, h, p.stage, near),
+        3 => {
+            // It holds on tight, and peeps out only when nobody is running.
+            let m = h.at(v3(0., 0.2, 0.01)).scale(v3(1.25, 1.25, 1.25)); let peep = 1. - 0.55 * p.speed; ell(g, &m, v3(0.075, 0.04, 0.16), rgb(0xe8d0a0), hi - 1, 3, 0.05); let s = m.at(v3(0., 0.12, -0.05)); ell(g, &s, v3(0.085, 0.13, 0.13), rgb(0xc07848), hi, mid, 0.05);
+            // The coil on its shell, on the side one sees: a pale round, a brown one in it, and a pale heart.
+            let x = if h.x.dot(g.eye - h.t) > 0. { 1f32 } else { -1. }; for (o, r, c) in [(0.05f32, 0.095f32, rgb(0xf4d498)), (0.066, 0.064, rgb(0x9a5830)), (0.08, 0.034, rgb(0xf4d498))].iter().take([3, 2, 1][near.min(2)]) { ell(g, &s.at(v3(o * x, 0.1 * (0.095 - r), 0.2 * (0.095 - r))), v3(0.034, *r, *r), *c, hi - 1, 3, 0.1); }
+            let n = m.at(v3(0., 0.04, 0.15)); ell(g, &n, v3(0.05, 0.06, 0.05), rgb(0xe8d0a0), hi - 2, 3, 0.05); for x in [-1.0f32, 1.0] { let e = n.at(v3(0.025 * x, 0.04, 0.02)).rz(-0.3 * x + 0.08 * sin(t * 1.9 + x)); cone(g, &e, 0.012, 0.009, 0.08 * peep, 3, rgb(0xe8d0a0), 0.1); ell(g, &e.at(v3(0., 0.09 * peep, 0.)), v3(0.02, 0.02, 0.02), INK, 4, 3, 0.0); }
+        }
+        4 => {
+            // Always straight above, however the head is held, so that it still rains downwards on someone asleep.
+            let k = h.y.len(); let m = M::trans(h.t + v3(0., (0.6 + 0.02 * sin(t * 1.8)) * k, 0.)).ry(atan2(h.z.x, h.z.z)).scale(v3(k, k, k)); let c = rgb(0xdce6f8);
+            for (x, y, r) in [(-0.17f32, 0.0f32, 0.11f32), (0., 0.05, 0.155), (0.17, 0.005, 0.12), (0.07, -0.03, 0.11), (-0.08, -0.03, 0.105)].iter().take([5, 4, 3][near.min(2)]) { ell(g, &m.at(v3(*x, *y, 0.)), v3(*r, *r * 0.8, *r), c, hi - 1, mid, 0.5); }
+            for k in 0..5 { let f = (t * 1.1 + k as f32 * 0.37) % 1.; g.dot(m.pt(v3(-0.16 + 0.08 * k as f32, -0.1 - 0.3 * f, 0.05 * sin(k as f32 * 2.))), if k & 1 == 0 { 2 } else { 1 }, rgb(0x78c8ff)); }
+        }
+        _ => {
+            let w = rgb(0x7a5634); for s in [-1.0f32, 1.0] { let b = h.at(v3(0.04 * s, 0.16, 0.0)).rz(-0.2 * s).rx(0.05); cone(g, &b, 0.022, 0.014, 0.32, 4, w, 0.0); if fine { cone(g, &b.at(v3(0., 0.12, 0.)).rz(-0.9 * s), 0.015, 0.009, 0.17, 3, w, 0.0); cone(g, &b.at(v3(0., 0.2, 0.)).rz(0.8 * s), 0.013, 0.009, 0.12, 3, w, 0.0); }
+                for (k, q) in [v3(0., 0.35, 0.), v3(0.15 * s, 0.23, 0.), v3(-0.1 * s, 0.31, 0.02)].iter().enumerate() { let a = t * 1.3 + k as f32 * 2.1 + s; let q = b.pt(*q + v3(0.02 * sin(a), 0.02 * cos(a * 1.3), 0.)); let on = 0.65 + 0.35 * sin(a * 1.7); g.glow(q, 0.13, rgb(0xd8ff60) * (0.38 * on)); g.dot(q, 2, rgb(0xf4ffb0)); } }
+        }
+    }
+}
+/// Two flowers with a window each to look through: the petals stand around the eye and never on it.
+#[inline(never)]
+fn petals(g: &mut Gfx, h: &M, stage: u8, near: usize) {
+    let e = BUILD[(stage.max(1) as usize - 1).min(2)].eye; let gold = rgb(0xf0c048);
+    for s in [-1.0f32, 1.0] {
+        let m = h.at(v3(0.104 * s, 0.036, 0.15)).ry(0.72 * s); let n = 6;
+        let ring = |g: &Gfx, a: f32, r: f32, z: f32, c: V3| { let p = m.pt(v3(r * e * cos(a), r * e * sin(a), z)); g.project(p, g.shade(p, m.z, c).lerp(c, 0.45)) };
+        for k in 0..n {
+            let a = k as f32 * TAU / n as f32 + 0.52; let w = TAU / n as f32 * 0.5; let c = if k & 1 == 0 { rgb(0xff6fa4) } else { rgb(0xffb8d4) };
+            // A rounded petal out of three triangles around the window, and a thin golden rim inside it.
+            let (i, j) = (ring(g, a - w, 0.068, 0., c * 0.8), ring(g, a + w, 0.068, 0., c * 0.8)); let (x, y) = (ring(g, a - w * 0.8, 0.118, 0.012, c), ring(g, a + w * 0.8, 0.118, 0.012, c)); let top = ring(g, a, 0.136, 0.012, c);
+            g.tri::<OPAQUE>(i, j, y, false); g.tri::<OPAQUE>(i, y, x, false); g.tri::<OPAQUE>(x, y, top, false);
+            if near == 0 { let (o, q) = (ring(g, a - w, 0.056, 0.006, gold), ring(g, a + w, 0.056, 0.006, gold)); let (i, j) = (ring(g, a - w, 0.07, 0.006, gold), ring(g, a + w, 0.07, 0.006, gold)); g.tri::<OPAQUE>(o, q, j, false); g.tri::<OPAQUE>(o, j, i, false); }
+        }
+        if near < 2 { cone(g, &h.at(v3(0.185 * s, 0.05, 0.1)).rx(-PI * 0.5), 0.012, 0.012, 0.14, 3, gold, 0.1); }
+    }
+    ell(g, &h.at(v3(0., 0.05, 0.186)), v3(0.045, 0.013, 0.013), gold, 5, 3, 0.2);
+    // One more flower ties them at the back of the head, for whoever walks behind: that is how the pet is mostly seen.
+    let m = h.at(v3(0., 0.085, -0.175)).rx(0.3); if m.z.dot(g.eye - m.t) > 0. { return; }
+    let put = |g: &Gfx, a: f32, r: f32, z: f32, c: V3| { let p = m.pt(v3(r * cos(a), r * sin(a), z)); g.project(p, g.shade(p, m.z * -1., c).lerp(c, 0.5)) };
+    for k in 0..5 { let a = k as f32 * (TAU / 5.) + PI * 0.5; let c = if k & 1 == 0 { rgb(0xff6fa4) } else { rgb(0xffa0c4) }; let (o, l, t, r) = (put(g, a, 0., -0.02, c * 0.8), put(g, a - 0.5, 0.085, 0., c), put(g, a, 0.125, 0.01, c), put(g, a + 0.5, 0.085, 0., c)); g.tri::<OPAQUE>(o, l, t, false); g.tri::<OPAQUE>(o, t, r, false); }
+    ell(g, &m.at(v3(0., 0., -0.02)), v3(0.034, 0.034, 0.02), gold, 5, 3, 0.4);
 }
 /// Scarf: a soft roll around the neck with one end blowing back.
 #[inline(never)]

@@ -317,7 +317,7 @@ impl Game {
                 if t >= LOOK && t < CURL { self.draw_keeper(g, self.end_spot() + v3(0.62, 0., 0.), smooth(LOOK + 0.2, LOOK + 1., t), night); g.glow(self.pos + v3(0., 0.75, 0.), 1.7, self.wing() * (0.5 * smooth(5.4, 6.4, t))); } } else { self.great(g, 1., 0., 1., 0.5, night); }
             _ => self.draw_show_scene(g, night),
         }
-        for q in self.parts.iter().filter(|q| q.life > 0.) { let n = if (q.p - g.eye).dot(g.fw) < 6. { 2 } else { 1 }; g.dot(q.p, n + (q.life > 0.9) as i32, q.c); }
+        for q in self.parts.iter().filter(|q| q.life > 0.) { let n = if (q.p - g.eye).dot(g.fw) < 6. { 2 } else { 1 }; Self::mote(g, q, n + (q.life > 0.9) as i32); }
         self.scene_hud(g); g.fade(self.fade, rgb(0x0c0a20));
     }
     fn draw_pet(&self, g: &mut Gfx, night: f32) { if let (Some(y), true) = (self.world.ground(self.pos.x, self.pos.z), self.pos.y < self.world.floor(self.pos.x, self.pos.z) + 1.) { shadow(g, v3(self.pos.x, y + 0.05, self.pos.z), 0.55, 0.9); } let mut q = self.pose(night); let t = self.end.t; if self.end.part == LAMP && t >= CURL && t < TURN { let k = self.fly_in(); q.air = if k < 1. { 1. } else { 0. }; q.sleep = smooth(12.7, 13.7, t); } if self.end.part == LESSON { q.ride = 1.; } lumkin(g, M::trans(self.pos).ry(self.yaw), &q); }

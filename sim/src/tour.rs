@@ -47,6 +47,17 @@ pub fn paths(mut new: impl FnMut() -> Box<Game>, share: usize) {
     let l = Leg { name: String::new(), rows: all }; println!("share {share}: {n} trips done; ground samples {} / {} / {}, thousand instr. {} / {} / {} (typical, busy, worst)", l.at(2, 0.5), l.at(2, 0.95), l.at(2, 1.), l.at(9, 0.5), l.at(9, 0.95), l.at(9, 1.));
 }
 
+/// What a frame costs at home and round the old isle, by day and by night, with nothing bought or with everything. The numbers to compare after a change.
+pub fn home(mut new: impl FnMut() -> Box<Game>, ready: impl Fn(&mut Game)) {
+    let say = |l: &Leg| println!("{:<26}{:>5} frames   thousand instr. typical {:>5} busy {:>5} worst {:>5}   triangles typical {:>4} worst {:>4}", l.name, l.rows.len(), l.at(INSTR, 0.5), l.at(INSTR, 0.95), l.at(INSTR, 1.), l.at(0, 0.5), l.at(0, 1.));
+    for (what, d) in [("day", 0.3f32), ("night", 0.72)] {
+        let (mut fb, mut zb) = (vec![0u16; W * H], vec![0u16; W * H]); let mut g = new(); g.setup(3, 31, 5, d, 3., 3.); ready(&mut g); g.setup_room(2); for _ in 0..20 { g.update(1. / 30., &Input::default()); }
+        let mut l = Leg { name: format!("inside home, {what}"), rows: vec![] }; for n in 0..300 { let t = n as f32 * 0.05; frame(&mut g, &Input { x: t.sin(), y: if n < 60 { 1. } else { (t * 1.3).cos() }, ..Default::default() }, &mut fb, &mut zb, &mut l); } say(&l);
+        let mut g = new(); ready(&mut g); say(&leg_on(&mut g, &format!("by the house, {what}"), d, &[(3., 3.), (3.2, 2.2), (2., 3.4)], true, false));
+        for (n, ride) in [("on foot", false), ("on Gale", true)] { let mut g = new(); ready(&mut g); say(&leg_on(&mut g, &format!("round the isle {n}, {what}"), d, &ROUND, true, ride)); }
+    }
+}
+
 /// `stages`: which part of the picture takes the work, on the same ride round the old isle. Thousand instructions, average of all frames.
 pub fn stages(mut new: impl FnMut() -> Box<Game>) {
     const PART: [&str; 8] = ["sky", "sun, stars, clouds", "ground, water", "trees, plants", "creatures, houses", "sparkles", "words, icons", "last fade"];

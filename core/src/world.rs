@@ -33,6 +33,8 @@ fn block(k: usize) -> core::ops::Range<usize> { let b = &START[k * 2..][..4]; u1
 const MOST: usize = 64; const SIDES: usize = 64;
 
 pub struct World { grid: &'static mut Grid, view: View, row: usize, far: usize, fresh: bool, baked: f32, pub season: u8, pub prev: u8, pub wave: f32, pub origin: V3,
+    /// How far the fountain keeps walkers out: 0 until it is begun.
+    pub basin: f32,
     /// The drawbridge of Glassmere lies over the gap and carries whoever steps on it.
     pub bridge: bool,
     /// How far away things still grow, so that there are never too many at once; what is in view; and which tree each side is about.
@@ -74,7 +76,7 @@ fn pack24(c: V3) -> u32 { let f = |v: f32| clamp(v, 0., 255.) as u32; f(c.x) << 
 impl World {
     pub fn new(grid: &'static mut Grid) -> Self {
         land::load(grid);
-        World { grid, view: View::new(), row: 0, far: 0, fresh: true, baked: -1.0, season: 0, prev: 0, wave: WAVE_MAX, origin: V3::default(), bridge: false, reach: 60., grown: -1., crowd: 0, list: [0; MOST], sides: [const { Side { who: 0, now: 0, was: 0, level: 0, since: -9., seen: -9. } }; SIDES] }
+        World { grid, view: View::new(), row: 0, far: 0, fresh: true, baked: -1.0, season: 0, prev: 0, wave: WAVE_MAX, origin: V3::default(), basin: 0., bridge: false, reach: 60., grown: -1., crowd: 0, list: [0; MOST], sides: [const { Side { who: 0, now: 0, was: 0, level: 0, since: -9., seen: -9. } }; SIDES] }
     }
     /// Height of the walkable surface, or None over open sky. Works anywhere on the land.
     pub fn ground(&self, x: f32, z: f32) -> Option<f32> {
@@ -159,6 +161,7 @@ impl World {
         for k in 0..PILLARS { push(pillar(k), 0.55); }
         push(HILL, 0.3);
         push(crate::finds::FOLK[1], 0.5);
+        if self.basin > 0. { push(crate::game::shop::SITES[0].at, self.basin); }
         for h in &crate::homes::HOUSES { h.collide(p, self.floor(h.at.x, h.at.z)); }
     }
     pub fn set_season(&mut self, s: u8, from: V3) { self.prev = self.season; self.season = s & 3; self.wave = 0.0; self.origin = from; }

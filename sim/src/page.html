@@ -19,8 +19,8 @@ const get=async n=>(await WebAssembly.instantiate(await(await fetch('/game'+n+'.
 async function smaller(){swap=1;try{const N=await get(2);keep(0);const v=W.snapshot(),L=W.save_len();if(v)new Uint8Array(N.memory.buffer,N.save_in(),L).set(new Uint8Array(W.memory.buffer,v,L));N.start(Math.random()*4294967295>>>0,v?1:0);W=N;im=null;size=2;try{sessionStorage.size=2}catch(e){}}catch(e){}}
 async function load(){W=await get(size);
 // This device's own pet first, then the spare copy on the Mac.
-const L=W.save_len();let s=null,v=store();if(v&&v.length==2*L)s=Uint8Array.from(v.match(/../g),a=>parseInt(a,16));else try{const b=new Uint8Array(await(await fetch('/save')).arrayBuffer());if(b.length==L)s=b}catch(e){}
-if(s)new Uint8Array(W.memory.buffer,W.save_in(),L).set(s);W.start(Math.random()*4294967295>>>0,s?1:0);requestAnimationFrame(t=>{last=ft=t;requestAnimationFrame(go)})}
+const L=W.save_len();let s=null,v=store();if(v&&(v.length==2*L||v.length==128))s=Uint8Array.from(v.match(/../g),a=>parseInt(a,16));else try{const b=new Uint8Array(await(await fetch('/save')).arrayBuffer());if(b.length==L||b.length==64)s=b}catch(e){}
+if(s){const m=new Uint8Array(W.memory.buffer,W.save_in(),L);m.fill(0);m.set(s)}W.start(Math.random()*4294967295>>>0,s?1:0);requestAnimationFrame(t=>{last=ft=t;requestAnimationFrame(go)})}
 function go(t){requestAnimationFrame(go);const dt=Math.min(.1,Math.max(.001,(t-last)/1e3));last=t;const k=a=>K[a]||T[a]?1:0;
 let b=(k(' ')|k('z')|k('x')|k('c')|k('v'))|(k('enter')|k('q')|k('w')|k('e')|k('r'))<<1|k('tab')<<2|k('escape')<<3|k('\\')<<4,s=0;[...'asdfg'].forEach((a,i)=>s|=k(a)<<i);
 const began=performance.now(),p=W.frame(dt,k('arrowright')-k('arrowleft')+J[0],k('arrowup')-k('arrowdown')+J[1],b,k(']')-k('['),s,q.shift()||0);for(const a in T)delete T[a];

@@ -1,5 +1,5 @@
 //! Mac simulator: plays in a browser at http://localhost:7878, or renders scripted scenes to PNG with `shots`.
-mod tour; mod ground; mod tune;
+mod tour; mod ground; mod tune; mod shop;
 use lumkin_core::{Game, Input, H, SAVE_LEN, W};
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -66,6 +66,9 @@ fn script(g: &mut Game, dir: &str, s: &str) {
         if k == "fluff" { g.setup_fluff(v.parse().unwrap()); continue; } if k == "told" { for x in g.tales.t.iter_mut() { *x = 100.; } continue; }
         if k == "grow" { g.setup_growing(v.parse().unwrap()); continue; }
         if k == "cocoon" { let to: f32 = v.parse().unwrap(); while (0. ..to).contains(&g.cocoon_time()) { g.update(1. / 30., &Input::default()); g.render(&mut fb, &mut zb); worst = worst.max(g.tris); } continue; }
+        // own: hats, hat worn, wings and trails, colour worn, trail worn, for the house, plant, lamp, then tens of bells paid for fountain, lanterns, swing. stand:x,z in a room.
+        if k == "own" { let q: Vec<u8> = v.split(',').map(|x| x.parse().unwrap()).collect(); g.setup_owned(q.try_into().unwrap()); continue; }
+        if k == "stand" { let q: Vec<f32> = v.split(',').map(|x| x.parse().unwrap()).collect(); g.stand(q[0], q[1]); g.update(0.033, &Input::default()); continue; }
         if k == "in" { g.setup_room(v.parse().unwrap()); continue; }
         if k == "is" { println!("{v}: coins, step, surprise, bells = {:?}", g.progress()); continue; }
         let mut i = Input::default();
@@ -92,6 +95,9 @@ fn main() {
         use lumkin_core::game::fun::{CAPS, RIDE};
         for (k, c) in CAPS.iter().enumerate() { see(format!("springcap {k}"), c.x, c.z); }
         for (k, c) in RIDE.iter().enumerate() { see(format!("gate {k}"), c.x, c.z); for a in 0..8 { let t = a as f32 * 0.785; see(format!("gate {k} side {a}"), c.x + 1.2 * t.cos(), c.z + 1.2 * t.sin()); } }
+        use lumkin_core::game::shop::{LANTERNS, ROCKETS, SITES};
+        for (k, s) in SITES.iter().enumerate() { see(format!("{} sign", s.name), s.sign.x, s.sign.z); if k == 1 { continue; } /* The lanterns are looked at one by one. */ for a in 0..8 { let t = a as f32 * 0.785; see(format!("{} side {a}", s.name), s.at.x + 1.5 * t.cos(), s.at.z + 1.5 * t.sin()); } }
+        for (k, l) in LANTERNS.iter().enumerate() { see(format!("lantern {k}"), l.0, l.1); } see("rocket box".into(), ROCKETS.x, ROCKETS.z);
         println!("{bad} unreachable places");
         if a.get(2).is_some() { let mut v = vec![]; for i in -32..=32 { for j in -32..=32 { let (x, z) = (i as f32 * 0.5, j as f32 * 0.5); let (mut lo, mut hi, mut free) = (9f32, -9f32, true);
             for r in [0.6f32, 1.4, 2.2, 2.9] { for k in 0..12 { let t = k as f32 * 0.5236; let (px, pz) = (x + r * t.cos(), z + r * t.sin()); let mut p = v3(px, 0., pz); w.collide(&mut p); if (p.x - px).hypot(p.z - pz) > 0.01 || wet(px, pz, 0.3) || w.ground(px, pz).is_none() { free = false; } let y = w.floor(px, pz); if r < 2.3 { lo = lo.min(y); hi = hi.max(y); } } }
@@ -101,6 +107,8 @@ fn main() {
         return;
     }
     if a.get(1).map(|s| s == "tune").unwrap_or(false) { tune::run(a.get(2).map(|s| s.as_str())); return; }
+    // home [all]: what a frame costs at home and on the old isle, with nothing bought or with everything.
+    if a.get(1).map(|s| s == "home").unwrap_or(false) { tour::home(|| new_game(7), |g| if a.get(2).is_some_and(|s| s == "all") { g.setup_owned([31, 5, 31, 3, 1, 63, 7, 1, 15, 10, 8]); }); return; }
     if a.get(1).map(|s| s == "tour").unwrap_or(false) { tour::run(|| Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 7, None))); return; }
     if a.get(1).map(|s| s == "stages").unwrap_or(false) { tour::stages(|| Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 7, None))); return; }
     if a.get(1).map(|s| s == "shots").unwrap_or(false) {
@@ -131,23 +139,25 @@ fn main() {
     // `any` does odd things first, a few or many, and then follows the arrow; `save` does so too, and saves and loads at every step;
     // `child` mixes odd things in to the very end; `off` does so too, and switches the game off and on at any moment, every half a minute or so.
     if a.get(1).map(|s| s == "story" || s == "robot").unwrap_or(false) {
-        use lumkin_core::game::player::Player; let seed: u32 = a.get(2).map_or(1, |s| s.parse().unwrap()); let mode = a.get(3).map_or("arrow", |s| s.as_str()); let many: u32 = a.get(4).map_or(1, |s| s.parse().unwrap()); let mut lost = 0; let t = std::time::Instant::now(); let (mut mins, mut helped) = (0., 0); let mut all = std::collections::BTreeMap::new(); let mut odd = std::collections::BTreeMap::new();
+        use lumkin_core::game::player::Player; let seed: u32 = a.get(2).map_or(1, |s| s.parse().unwrap()); let mode = a.get(3).map_or("arrow", |s| s.as_str()); let many: u32 = a.get(4).map_or(1, |s| s.parse().unwrap()); let mut lost = 0; let mut bells: Vec<u32> = vec![]; let mut left: Vec<(u16, u8, u32, u32)> = vec![]; let t = std::time::Instant::now(); let (mut mins, mut helped) = (0., 0); let mut all = std::collections::BTreeMap::new(); let mut odd = std::collections::BTreeMap::new();
         for s in seed..seed + many {
-            let mut p = Player::new(s, wake); p.say_all = many == 1; p.reload = mode == "save"; if mode == "off" { p.power = 900; } if a.get(5).map_or(false, |s| s == "pics") { std::fs::create_dir_all("shots/story").unwrap(); p.eye = Some(look); } p.hatch(); if !matches!(mode, "arrow" | "child") { for _ in 0..[0, 5, 15, 40, 100, 200][s as usize % 6] { p.any(); } } let from = p.minutes();
-            let ok = if mode == "child" || mode == "off" { p.impatient(400.) } else { p.to_the_end(400.) }; lost += !ok as u32; mins += p.minutes() - from; helped += p.helped; for l in p.lines() { *all.entry(l.clone()).or_insert(0) += 1; } for c in &p.cut { *odd.entry(c.clone()).or_insert(0) += 1; }
+            let mut p = Player::new(s, wake); p.say_all = many == 1; p.reload = mode == "save"; if mode == "off" { p.power = 900; } if a.get(5).map_or(false, |s| s == "pics") { std::fs::create_dir_all("shots/story").unwrap(); p.eye = Some(look); } p.hatch(); if !matches!(mode, "arrow" | "child" | "spend") { for _ in 0..[0, 5, 15, 40, 100, 200][s as usize % 6] { p.any(); } } let from = p.minutes();
+            p.spender = mode == "spend"; let ok = if mode == "child" || mode == "off" || mode == "spend" { p.impatient(400.) } else { p.to_the_end(400.) }; lost += !ok as u32; let o = p.g.owned(); if mode == "spend" { left.push((p.got, p.g.progress().3, o[0].count_ones() + o[2].count_ones() + o[5].count_ones(), o[8] as u32 + o[9] as u32 + o[10] as u32)); } mins += p.minutes() - from; for (k, n) in p.earned.iter().chain([&p.got]).enumerate() { if k == bells.len() { bells.push(0); } bells[k] += *n as u32; } helped += p.helped; for l in p.lines() { *all.entry(l.clone()).or_insert(0) += 1; } for c in &p.cut { *odd.entry(c.clone()).or_insert(0) += 1; }
             if many == 1 || !ok || !p.trouble.is_empty() { println!("seed {s}: {} after {:.0} minutes of play ({from:.0} of them odd ones), lifted {} times", if ok { "THE END" } else { "NOT FINISHED" }, p.minutes(), p.helped); for t in p.trouble.iter().take(4) { println!("    {t}"); } }
         }
         println!("{} of {many} stories played to the end, {:.0} minutes each by the arrow, lifted {helped} times in all, in {:.0} s", many - lost, mins / many as f32, t.elapsed().as_secs_f32());
+        if !left.is_empty() { println!("(bells earned, left, things bought of 16, tens of bells given of 33): {left:?}"); }
+        if many == 1 { println!("bells earned after each 10 minutes: {bells:?}"); }
         if a.get(5).map_or(false, |s| s == "all") { for (l, n) in &all { println!("{n:5} {l}"); } } let mut v: Vec<_> = odd.iter().filter(|q| many == 1 || *q.1 > many as i32 / 4).collect(); v.sort_by_key(|q| -*q.1); for (l, n) in v.iter().take(40) { println!("{n:5} {l}"); }
         return;
     }
     // keep [FILES]: every bit of the story survives a save, a finished land comes back finished, and saves from before the story go on to the end.
-    // Files are single saves of 64 bytes or save areas of 8 KB with two slots.
+    // Files are single saves of 96 bytes, or of 64 as they once were, or save areas of 8 KB with two slots.
     if a.get(1).map(|s| s == "keep").unwrap_or(false) {
         use lumkin_core::game::player::{self, Player}; let (n, lost) = player::try_bits(wake); println!("{n} saves with every bit set: {}", if lost.is_empty() { "all came back" } else { "SOME LOST" }); for l in &lost { println!("  {l}"); } let mut wrong = lost.len();
         let mut p = Player::new(5, wake); p.hatch(); if !p.to_the_end(400.) { println!("the story did not end"); wrong += 1; } let bad = p.try_after(); println!("after the end, switched off and on: {}", if bad.is_empty() { "all seven lands as they were" } else { "DIFFERENT" }); for b in &bad { println!("  {b}"); } wrong += bad.len();
         for f in &a[2..] {
-            let all = std::fs::read(f).unwrap(); let name = f.rsplit('/').next().unwrap(); let saves: Vec<[u8; SAVE_LEN]> = if all.len() == SAVE_LEN { vec![all.try_into().unwrap()] } else { (0..2).map(|k| all[k * 4096 + 8..k * 4096 + 8 + SAVE_LEN].try_into().unwrap()).collect() };
+            let all = std::fs::read(f).unwrap(); let name = f.rsplit('/').next().unwrap(); let saves: Vec<[u8; SAVE_LEN]> = saves_in(&all).into_iter().map(|s| s.1).collect(); assert!(!saves.is_empty(), "{name}: not a Lumkin save");
             for (k, b) in saves.iter().enumerate() { let (mut p, bad) = Player::old(b, wake); let first = p.state(); let ok = p.to_the_end(400.); wrong += (!ok || !bad.is_empty()) as usize; println!("{name} {k}: {}{}, {} after {:.0} minutes", if bad.is_empty() { "kept everything" } else { "LOST" }, bad, if ok { "went on to THE END" } else { "STUCK" }, p.minutes()); println!("    began with {}", first.split(" room").next().unwrap()); for t in p.trouble.iter().take(4) { println!("    {t}"); } }
         }
         let (t, what) = Player::try_parked(wake); println!("Gale steps aside from doors, stones and people within {t:.0} s (slowest: {what})"); wrong += (t > 20.) as usize;
@@ -198,6 +208,8 @@ fn main() {
             for _ in 0..4 { g.update(dt, &none); } g.press_e(); let l = g.said().to_string(); let new = !heard.contains(&l) && l.len() > 8; heard.push(l.clone()); for _ in 0..4 { g.update(dt, &none); } g.press_e(); say(at && new, format!("{who}: {l:42} then: {}", g.said())); }
         println!("{bad} wrong"); return;
     }
+    // shop [OLD SAVES]: everything golden bells can do.
+    if a.get(1).map(|s| s == "shop").unwrap_or(false) { let old: Vec<_> = a[2..].iter().flat_map(|f| saves_in(&std::fs::read(f).unwrap())).collect(); shop::shop(&old); return; }
     // naps: fall asleep every way there is with each direction held, and measure any sliding.
     if a.get(1).map(|s| s == "naps").unwrap_or(false) {
         let mut bad = 0;
@@ -260,7 +272,7 @@ fn main() {
         let mut steps = vec![]; press(&mut g, b'='); steps.push(peak(&mut g)); for _ in 0..7 { press(&mut g, b'='); steps.push(peak(&mut g)); } tell(g.loud == 8 && steps.iter().all(|v| { let ok = *v > last; last = *v; ok }), format!("eight steps, each louder: {steps:?}"));
         press(&mut g, b'='); tell(g.loud == 8, "no further than 8".into()); press(&mut g, b'-'); press(&mut g, b'-'); press(&mut g, b'-'); press(&mut g, b'm'); let mut kept = None; for _ in 0..300 { g.update(dt, &Input::default()); if let Some(s) = g.take_save() { kept = Some(s); } }
         let mut q = Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 1, kept.as_ref()); tell(kept.is_some() && q.mute && q.loud == 5, format!("kept: off, at {}", q.loud)); press(&mut q, b'm'); tell(!q.mute && q.loud == 5, "M brings the same loudness back".into());
-        for (old, mute) in [(0u8, true), (1, false)] { let mut s = kept.unwrap(); s[19] = old; let n = s[..60].iter().fold(0x811c_9dc5u32, |h, x| (h ^ *x as u32).wrapping_mul(0x0100_0193)); s[60..].copy_from_slice(&n.to_le_bytes()); let q = Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 1, Some(&s)); tell(q.mute == mute && q.loud == 6, format!("a save from before, {old}: sound {} at {}", !q.mute, q.loud)); }
+        for (old, mute) in [(0u8, true), (1, false)] { let mut s = kept.unwrap(); s[19] = old; let n = s[..60].iter().fold(0x811c_9dc5u32, |h, x| (h ^ *x as u32).wrapping_mul(0x0100_0193)); s[60..64].copy_from_slice(&n.to_le_bytes()); let q = Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 1, Some(&s)); tell(q.mute == mute && q.loud == 6, format!("a save from before, {old}: sound {} at {}", !q.mute, q.loud)); }
         println!("{bad} wrong"); return;
     }
     // The lamp and the ending: played through patiently, with keys mashed, left and begun again, saved, and drawn on one core and on two.
@@ -334,11 +346,9 @@ fn main() {
     if a.get(1).map(|s| s == "paths").unwrap_or(false) { tour::paths(|| Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 7, None)), a[2].parse().unwrap()); return; }
     // Loads real saves, walks a little, saves again, and shows what came through.
     if a.get(1).map(|s| s == "load").unwrap_or(false) {
-        for f in &a[2..] { let raw = std::fs::read(f).unwrap(); let n = lumkin_core::SAVE_LEN;
+        for f in &a[2..] { let raw = std::fs::read(f).unwrap();
             // A copy of the Cardputer's save area holds two numbered slots: take the newer one.
-            let slot = |o: usize| raw.get(o..o + 8 + n).filter(|s| s[..4] == [0x31, 0x4b, 0x4d, 0x4c]).map(|s| (u32::from_le_bytes(s[4..8].try_into().unwrap()), s[8..].to_vec()));
-            let b = if raw.len() == n { Some(raw.clone()) } else { [slot(0), slot(0x1000)].into_iter().flatten().max_by_key(|s| s.0).map(|s| s.1) };
-            let Some(b) = b else { println!("{f}: not a Lumkin save"); continue }; let b: [u8; lumkin_core::SAVE_LEN] = b.try_into().unwrap();
+            let Some((_, b)) = saves_in(&raw).into_iter().max_by_key(|s| s.0) else { println!("{f}: not a Lumkin save"); continue };
             let mut g = Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 5, Some(&b))); let mut now = None; for n in 0..80 { g.update(0.05, &Input { action: n % 8 == 7, ch: if n % 8 == 7 { b'e' } else { 0 }, ..Default::default() }); now = g.snapshot(); if now.is_some() { break; } } let Some(now) = now else { println!("{f}: never got past the title"); continue }; let same = b.iter().zip(&now).enumerate().filter(|(_, (x, y))| x != y).map(|(k, _)| k).collect::<Vec<_>>();
             g.update(1., &Input::default()); for _ in 0..9 { g.update(0.1, &Input::default()); } g.update(0.1, &Input { jump: true, ..Default::default() }); for _ in 0..60 { g.update(0.05, &Input { y: 1., ..Default::default() }); }
             let (mut fb, mut zb) = (vec![0u16; W * H], vec![0u16; W * H]); g.render(&mut fb, &mut zb); println!("{:<46} bytes changed by loading: {same:?}; then at {:?}, healthy {}, skills and ways {:?}, stage {}, ready for the good night {}", f.rsplit('/').next().unwrap(), g.place(), g.healthy(), g.path_state(), g.stats().0, g.may_end()); }
@@ -359,6 +369,8 @@ fn main() {
         let mut r = lumkin_core::math::Rng(a[2].parse::<u32>().unwrap() * 7919 + 1); let mut g = Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), r.next(), None));
         let (mut fb, mut zb) = (vec![0u16; W * H], vec![0u16; W * H]); let mut au = vec![0i16; 533]; let mut i = Input::default(); let mut saves = 0;
         if r.0 & 1 == 1 { g.setup(3, 31, 0, r.f(), r.range(-9., 9.), r.range(-9., 9.)); }
+        // Seeds that divide by three begin with a full purse, so that the shop is played with too.
+        if a[2].parse::<u32>().unwrap() % 3 == 0 { g.setup_quest(0, 0, 0, 0, 250); }
         // `fuzz SEED FRAMES REGION` plays inside one region of the wide land, and brings the pet back when it strays.
         let land = a.get(4).map(|q| &lumkin_core::lay::REGIONS[q.parse::<usize>().unwrap()]); let (mut inside, mut most) = (0u32, 0u8);
         // The painter runs on its own thread here, as it does on the Cardputer's second core.
@@ -400,13 +412,19 @@ fn client(mut s: std::net::TcpStream, dir: &std::path::Path) {
         let (ty, body) = if url == "/game1.wasm" || url == "/game2.wasm" || url == "/game3.wasm" { extra = "Content-Encoding: gzip\r\n"; ("application/wasm", std::fs::read(dir.join(format!("target/lumkin{}.wasm.gz", &url[5..6]))).unwrap_or_default()) }
         else if url == "/save" { ("application/octet-stream", std::fs::read(&save).unwrap_or_default()) }
         else if let Some(h) = url.strip_prefix("/keep?") {
-            let b: Option<Vec<u8>> = (h.len() == SAVE_LEN * 2 && h.is_ascii()).then(|| (0..SAVE_LEN).filter_map(|i| u8::from_str_radix(&h[i * 2..i * 2 + 2], 16).ok()).collect());
-            if let Some(b) = b.filter(|b| b.len() == SAVE_LEN) { let _ = std::fs::write(&save, b); } ("text/plain", vec![]) }
+            let b: Option<Vec<u8>> = ((h.len() == SAVE_LEN * 2 || h.len() == 128) && h.is_ascii()).then(|| (0..h.len() / 2).filter_map(|i| u8::from_str_radix(&h[i * 2..i * 2 + 2], 16).ok()).collect());
+            if let Some(b) = b.filter(|b| b.len() * 2 == h.len()) { let _ = std::fs::write(&save, b); } ("text/plain", vec![]) }
         else if url == "/" || url.starts_with("/?") { ("text/html", include_str!("page.html").as_bytes().to_vec()) } else { ("text/plain", vec![]) };
         if s.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: {ty}\r\nContent-Length: {}\r\nCache-Control: no-store\r\n{extra}\r\n", body.len()).as_bytes()).is_err() || s.write_all(&body).is_err() { return; }
     }
 }
 
+/// Every save in a file: one save of 96 bytes, one of 64 from before there was anything to buy, or a copy of the Cardputer's save area with two numbered slots,
+/// where the first 64 bytes, their checksum and the 32 bytes added later follow each other (see device/src/store.rs).
+fn saves_in(raw: &[u8]) -> Vec<(u32, [u8; SAVE_LEN])> {
+    let mut b = [0u8; SAVE_LEN]; if raw.len() == 64 || raw.len() == SAVE_LEN { b[..raw.len()].copy_from_slice(raw); return vec![(0, b)]; }
+    [0usize, 4096].iter().filter_map(|o| raw.get(*o..*o + 108)).filter(|s| s[..4] == [0x31, 0x4b, 0x4d, 0x4c]).map(|s| { let mut b = [0u8; SAVE_LEN]; b[..64].copy_from_slice(&s[8..72]); b[64..].copy_from_slice(&s[76..108]); (u32::from_le_bytes(s[4..8].try_into().unwrap()), b) }).collect()
+}
 fn new_game(seed: u32) -> Box<Game> { Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), seed, None)) }
 fn wake(seed: u32, save: Option<&[u8; SAVE_LEN]>) -> Box<Game> { Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), seed, save)) }
 /// One picture for each new line of the story, in shots/story.

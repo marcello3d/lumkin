@@ -39,7 +39,7 @@ impl Game {
     /// The end of a story: ten bells, and a feast in the sky when it was the last.
     pub(super) fn tale_end(&mut self, k: usize, line: &'static str) {
         if self.tales.step[k] == DONE { return; }
-        self.tales.step[k] = DONE; self.bells = (self.bells + 10).min(99); self.love(0.35, 6.); self.tell(line); self.then(CLUES[k]); self.far_light(); self.dirty = true;
+        self.tales.step[k] = DONE; self.earn(10); self.love(0.35, 6.); self.tell(line); self.then(CLUES[k]); self.far_light(); self.dirty = true;
         if k == THISTLE { self.then(if self.can(GALE) { "One bun is left. Who else is hungry?" } else { "Two buns to go! For Gale and the Keeper" }); } if k == WOOD && !self.can(CLIMB) { self.learn(CLIMB); self.tell(line); self.then("Nibs: Now YOU can walk up steep cliffs!"); }
         for (i, n) in [0usize, 2, 4].into_iter().enumerate() { self.synth.play(Tone::Chime, SCALE[n], 0., 1. + 0.3 * i as f32, 0.2); }
         let q = self.pos + v3(0., 1.1, 0.); self.burst(q, 30, rgb(REGIONS[k].ink), 2.4);
@@ -47,7 +47,7 @@ impl Game {
     }
     pub(super) fn keep_near(&self) -> Option<u8> { let k = self.wide.here as usize; if (1..LANDS).contains(&k) && !self.mount && self.tales.chests >> k & 1 == 0 && self.by(KEEPS[k].0, 1.6) { Some(k as u8) } else { None } }
     pub(super) fn keep_open(&mut self, k: usize) {
-        self.tales.chests |= 1 << k; let c = KEEPS[k].0; self.face(c); self.bells = (self.bells + 8).min(99); self.love(0.2, 3.); self.say(KEEPS[k].1, "! And 8 bells"); self.msg_t = 5.5;
+        self.tales.chests |= 1 << k; let c = KEEPS[k].0; self.face(c); self.earn(8); self.love(0.2, 3.); self.say(KEEPS[k].1, "! And 8 bells"); self.msg_t = 5.5;
         let q = v3(c.x, self.world.floor(c.x, c.z) + 0.8, c.z); self.burst(q, 24, KEEPS[k].2, 2.); for n in [1usize, 3, 4] { self.synth.play(Tone::Chime, SCALE[n], 0., 1.1, 0.2); }
     }
     pub(super) fn tales(&mut self, dt: f32) {

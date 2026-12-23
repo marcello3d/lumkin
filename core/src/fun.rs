@@ -40,8 +40,8 @@ impl Fun { /// Everyone home: no mopes about for now.
 pub(super) fn whale_path(a: f32) -> (f32, f32) { let d = wrap_angle(a - 1.405); (40., 9. + 5.6 * expn(d * d * 9.)) }
 impl Game {
     pub(super) fn holding(&self) -> bool { self.fun.run > 0 && self.fun.clock < 0. }
-    fn chord(&mut self, ns: &[usize], up: f32) { for (z, n) in ns.iter().enumerate() { self.synth.play(Tone::Chime, SCALE[*n] * up, 0., 0.7 + z as f32 * 0.3, 0.2); } }
-    fn say_n(&mut self, a: &str, n: u32, b: &str) {
+    pub(super) fn chord(&mut self, ns: &[usize], up: f32) { for (z, n) in ns.iter().enumerate() { self.synth.play(Tone::Chime, SCALE[*n] * up, 0., 0.7 + z as f32 * 0.3, 0.2); } }
+    pub(super) fn say_n(&mut self, a: &str, n: u32, b: &str) {
         let mut d = [0u8; 4]; let mut k = 4; let mut n = n; loop { k -= 1; d[k] = b'0' + (n % 10) as u8; n /= 10; if n == 0 || k == 0 { break; } }
         self.say(a, core::str::from_utf8(&d[k..]).unwrap_or("")); let mut m = self.msg_n; for c in b.bytes() { if m < 40 { self.msg[m] = c; m += 1; } } self.msg_n = m;
     }
@@ -63,7 +63,7 @@ impl Game {
                 self.fun.chain = (self.fun.chain + 1).min(9); self.fun.cap = k; self.fun.cap_t = 1.;
                 self.vel.y = 8.6 + 0.6 * self.fun.chain.min(3) as f32; self.pos.y = self.pos.y.max(y + 0.55); self.grounded = false; self.flaps = 0; self.wing_air = 1.; self.squash = -0.35; self.flap = 1.; self.joy = (self.joy + 0.015).min(1.); self.happy = 1.;
                 let q = v3(c.x, y + 0.6, c.z); self.burst(q, 10, rgb(0xffc0a0), 1.4); let up = 1. + 0.12 * self.fun.chain.min(5) as f32; self.synth.play(Tone::Blip, 260. * up, 1500., 0.25, 0.25);
-                if self.fun.chain == 3 { self.bells = (self.bells + 3).min(99); self.dirty = true; self.say("Triple bounce! 3 bells", ""); self.wish(1); self.chord(&[2, 3, 4], 1.); }
+                if self.fun.chain == 3 { self.earn(3); self.dirty = true; self.say("Triple bounce! 3 bells", ""); self.wish(1); self.chord(&[2, 3, 4], 1.); }
                 return;
             }
         }
@@ -94,7 +94,7 @@ impl Game {
         if n < [2 * RIDE.len(), SKY.len() - 1][k] { if k == 0 && n == RIDE.len() { self.say("One more lap!", ""); } return; }
         let half = clamp(t * 2. + 0.99, 1., if k == 0 { 255. } else { 127. }) as u8; let old = self.fun.best[k]; let first = old == 0; let new = first || half < old;
         if new { self.fun.best[k] = half; }
-        let secs = (t + 0.5) as u32; self.bells = (self.bells + if first { 12 } else if new { 6 } else { 2 }).min(99); self.fun.run = 0; self.love(0.25, if first { 6. } else { 1.5 });
+        let secs = (t + 0.5) as u32; self.earn(if first { 12 } else if new { 6 } else { 2 }); self.fun.run = 0; self.love(0.25, if first { 6. } else { 1.5 });
         self.say_n(if t <= STAR[k][0] { "GOLD STAR! " } else if t <= STAR[k][1] { "Silver star! " } else { "Finished! " }, secs, if new && !first { " seconds, best!" } else { " seconds" }); self.msg_t = 7.;
         self.wish(2); self.chord(&[0, 2, 3, 4], 1.); let q = self.pos + v3(0., 1.2, 0.); self.burst(q, 30, rgb(0xffd860), 2.6);
     }
@@ -166,12 +166,15 @@ impl Game {
         if m.tune[m.at as usize] as usize == n { m.at += 1; } else { m.at = if m.at == 2 && m.tune[0] == m.tune[1] && m.tune[1] as usize == n { 2 } else { (m.tune[0] as usize == n) as u8 }; }
         let c = m.p + v3(0., 0.7, 0.);
         if m.at >= m.n {
-            m.at = 0; m.glad = 1.3; self.fun.cheered = (self.fun.cheered + 1).min(63); let won = if self.can(ENDED) { 2 } else { 1 + m.n }; self.bells = (self.bells + won).min(99);
+            m.at = 0; m.glad = 1.3; self.fun.cheered = (self.fun.cheered + 1).min(63); let won = if self.can(ENDED) { 2 } else { 1 + m.n }; self.earn(won);
             self.love(0.06, 1.); self.burst(c, 22, rgb(0xffe08a), 2.); self.chord(&[1, 2, 4], 2.);
-            let k = self.fun.cheered; if self.can(ENDED) { self.say_n("Good night to you too! ", won as u32, " bells"); } else if k == 5 || k == 15 || k == 30 { self.bells = (self.bells + 10).min(99); self.say_n("", k as u32, " Mopes cheered! 10 extra bells"); } else { self.say_n("Cheered up! It gave you ", won as u32, if won == 1 { " bell" } else { " bells" }); } self.wish(0);
+            let k = self.fun.cheered; if self.can(ENDED) { self.say_n("Good night to you too! ", won as u32, " bells"); } else if k == 5 || k == 15 || k == 30 { self.earn(10); self.say_n("", k as u32, " Mopes cheered! 10 extra bells"); } else { self.say_n("Cheered up! It gave you ", won as u32, if won == 1 { " bell" } else { " bells" }); } self.wish(0);
         } else if m.at > 0 { self.burst(c, 5, NOTE_COL[n], 1.); }
         self.fun.mopes[near.1] = m;
     }
+    /// A sky rocket cheers up every Mope that can see it; that is a kindness, not a way to earn bells, and so it does not count
+    /// towards the 5, 15 and 30 that bring extra bells either: a milestone must not go by unpaid.
+    pub(super) fn mope_smiles(&mut self, i: usize) { let m = &mut self.fun.mopes[i]; if m.on && m.glad <= 0. { m.at = 0; m.glad = 1.3; let c = m.p + v3(0., 0.7, 0.); self.burst(c, 8, rgb(0xffe08a), 1.6); } }
     // ---- the Great Mope ----
     pub(super) fn duel_start(&mut self) {
         self.set(Act::Duel); self.fun.round = 0; self.duel_tune(); self.day = 0.62; self.fade = 0.8; self.say("The Great Mope wakes! Copy its tune", ""); self.msg_t = 4.; self.synth.play(Tone::Whale, 110., -40., 2.4, 0.4);
@@ -229,6 +232,7 @@ impl Game {
         if self.can(GALE) && self.fun.best[0] == 0 { return if self.mount { (Some(RIDE[0]), "Ride Gale: win a star!") } else { (Some(self.steed), "Fetch Gale: she loves a race!") }; }
         if self.fun.best[1] == 0 { return (Some(TOWER), "Sky rings: start on the tower top"); }
         if !self.hunting || (self.favour as usize) < finds::FAVOURS.len() && !self.fun.asked { return (Some(KEEPER), "Say hello to the Keeper"); }
+        if let (Some(k), true) = (self.site_open(), self.bells >= 30) { return (Some(shop::SITES[k].sign), shop::SITES[k].help); }
         if self.curios < 8 { let (x, z) = finds::ring(self.curios as usize); return (Some(v3(x, 0., z)), "Dig for treasure: warm, hot!"); }
         if let Some(at) = self.tale_next() { return (Some(at), "Someone far away needs a friend"); }
         if self.sparks != 0xf_ffff { return (None, "Lost sparks are hiding. See TAB"); }
@@ -238,12 +242,13 @@ impl Game {
     /// The nearest golden bell that will ring.
     pub(super) fn next_bell(&self) -> V3 { let mut best = (1e9f32, BELLS[0]); for (k, b) in BELLS.iter().enumerate() { let (x, z) = (b.0 - self.pos.x, b.1 - self.pos.z); let d = x * x + z * z + if self.bell[k] >= 1. { 0. } else { 1e6 }; if d < best.0 { best = (d, *b); } } v3(best.1.0, 0., best.1.1) }
     // ---- wishes ----
-    fn wish_kind(&self) -> usize { let k = (self.days as usize * 5 + self.name[0] as usize) % 6; if k == 5 && self.learned == 0 { 4 } else { k } }
+    /// The old wishes keep their order. Every fourth day is for a rocket or a sign instead, but only once either has been tried on an earlier day.
+    fn wish_kind(&self) -> usize { if self.goods.wishes && self.days % 4 == 2 { return if self.days & 4 == 0 && self.site_open().is_some() { 7 } else { 6 }; } let k = (self.days as usize * 5 + self.name[0] as usize) % 6; if k == 5 && self.learned == 0 { 4 } else { k } }
     /// Something a wish might ask for has just happened.
     pub(super) fn wish(&mut self, kind: usize) {
         if self.fun.wish_n >= 99 || self.wish_kind() != kind { return; }
         self.fun.wish_n += 1; if self.fun.wish_n < WISHES[kind].1 { return; }
-        self.fun.wish_n = 99; self.fun.wish_t = 0.05; self.bells = (self.bells + 8).min(99); self.love(0.2, 4.); self.chord(&[0, 2, 4], 2.); let q = self.pos + v3(0., 1., 0.); self.burst(q, 26, rgb(0xff9fc4), 2.2);
+        self.fun.wish_n = 99; self.fun.wish_t = 0.05; self.earn(8); self.love(0.2, 4.); self.chord(&[0, 2, 4], 2.); let q = self.pos + v3(0., 1., 0.); self.burst(q, 26, rgb(0xff9fc4), 2.2);
     }
     pub(super) fn wish_line(&self, g: &mut Gfx, x: i32, y: i32) {
         let (s, of) = WISHES[self.wish_kind()]; g.text("Today:", x, y, 1, rgb(0xff9fc4)); let x = g.text(s, x + 42, y, 1, rgb(0xfffaf0)) + 6; if self.fun.wish_n >= 99 { g.text("done!", 200, y, 1, rgb(0x9fe07a)); } else if of > 1 { let b = [b'0' + self.fun.wish_n.min(9), b'/', b'0' + of]; let _ = x; g.text(core::str::from_utf8(&b).unwrap_or(""), 212, y, 1, rgb(0xb8b4d8)); }
@@ -269,8 +274,8 @@ impl Game {
     pub(super) fn puffs(&mut self, dt: f32, i: &Input) {
         self.fun.lift = clamp(self.fun.lift + i.y * dt * 3.6, -3., 3.4); self.fun.swing = clamp(self.fun.swing + i.x * dt * 4.4, -4., 4.);
         for k in 0..12 { if self.fun.puffs >> k & 1 == 1 { continue; } let q = self.puff_at(k); let d = q - self.pos; if d.dot(d) > 6.8 { continue; }
-            self.fun.puffs |= 1 << k; let n = self.fun.puffs.count_ones(); self.bells = (self.bells + 1).min(99); self.burst(q, 20, rgb(0xe8f6ff), 2.4); self.synth.play(Tone::Chime, SCALE[n as usize % 5] * if n > 4 { 2. } else { 1. }, 0., 1., 0.22);
-            if n == 12 { self.bells = (self.bells + 15).min(99); self.love(0.4, 6.); self.say("Every cloud puff! 15 extra bells", ""); self.msg_t = 6.; self.chord(&[0, 2, 3, 4], 2.); } else { self.say_n("Cloud puffs: ", n, " of 12"); } }
+            self.fun.puffs |= 1 << k; let n = self.fun.puffs.count_ones(); self.earn(1); self.burst(q, 20, rgb(0xe8f6ff), 2.4); self.synth.play(Tone::Chime, SCALE[n as usize % 5] * if n > 4 { 2. } else { 1. }, 0., 1., 0.22);
+            if n == 12 { self.earn(15); self.love(0.4, 6.); self.say("Every cloud puff! 15 extra bells", ""); self.msg_t = 6.; self.chord(&[0, 2, 3, 4], 2.); } else { self.say_n("Cloud puffs: ", n, " of 12"); } }
     }
     // ---- drawing ----
     #[inline(never)]
@@ -378,6 +383,6 @@ impl Game {
     pub fn fun_state(&self) -> (u8, u8, [u8; 2], bool) { (self.fun.cheered, self.bells, self.fun.best, self.lit) }
 }
 /// Morning wishes, and how many times to do each. Their order matches the calls to `wish`.
-const WISHES: [(&str, u8); 6] = [("cheer up 2 Mopes", 2), ("a triple bounce", 1), ("finish a race", 1), ("ring 5 golden bells", 5), ("eat berries twice", 2), ("play a stone's song", 1)];
+const WISHES: [(&str, u8); 8] = [("cheer up 2 Mopes", 2), ("a triple bounce", 1), ("finish a race", 1), ("ring 5 golden bells", 5), ("eat berries twice", 2), ("play a stone's song", 1), ("send up a sky rocket", 1), ("give 10 bells at a sign", 1)];
 /// Which of the eight note colours each of the five notes wears.
 pub const TONE: [usize; 5] = [0, 2, 3, 5, 7];

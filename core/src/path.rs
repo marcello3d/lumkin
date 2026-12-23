@@ -171,7 +171,7 @@ impl Game {
     /// Whoever taught something says once more how it goes, after their other line, for as long as it is still needed. `who`: 0 to 2 as in `FOLK`, 3 the Keeper, 10 and up a land.
     pub(super) fn remind(&mut self, who: usize) {
         let line = match who { 0 if self.can(SOFT) && !self.done(THISTLE) => "Soft Feet: hold E while you walk", 1 if self.can(BOOM) && self.closed(DUNES) => "Boom-nuts: E picks up, E rolls. Run!", 3 if self.can(SUN) && self.closed(WOOD) => "By the ferns, stand still and hold E",
-            13 if self.done(WOOD) && self.closed(CRAG) => "To climb, just walk up the cliff!", 11 if self.done(CRAG) => "Hold Z in the air, and glide!", _ => return };
+            13 if self.done(WOOD) && self.closed(CRAG) => "To climb, just walk up the cliff!", 11 if self.done(CRAG) => "Hold Z in the air, and glide!", _ => { self.see_hat(who); return } };
         self.then(line);
     }
     /// Mr Moss hands out boom-nuts to grown paws. True when he has said something.
@@ -201,7 +201,8 @@ impl Game {
         else { self.tell("Gale sniffs. She would love a treat"); }
     }
     /// Gale does not stand about where E already does something else.
-    pub(super) fn roomy(&self, q: V3) -> bool { !HOUSES.iter().map(|h| h.door()).chain(STONES).chain([KEEPER, FOLK[1], NEST, NUTS]).chain(HOSTS).chain(tales::KEEPS.iter().skip(1).map(|k| k.0)).any(|p| { let (x, z) = (p.x - q.x, p.z - q.z); x * x + z * z < 9. }) }
+    pub(super) fn roomy(&self, q: V3) -> bool { !HOUSES.iter().map(|h| h.door()).chain(STONES).chain([KEEPER, FOLK[1], NEST, NUTS]).chain(HOSTS).chain(tales::KEEPS.iter().skip(1).map(|k| k.0)).any(|p| { let (x, z) = (p.x - q.x, p.z - q.z); x * x + z * z < 9. })
+        && ![shop::SITES[0].at, shop::SITES[0].sign, shop::SITES[1].sign, shop::SITES[2].at, shop::SITES[2].sign, shop::ROCKETS].iter().any(|p| { let (x, z) = (p.x - q.x, p.z - q.z); x * x + z * z < 5. }) }
     /// Is nothing solid of the seven ways in between these two places?
     pub(super) fn same_side(&self, a: V3, b: V3) -> bool { (1..LANDS).all(|k| Self::within(k, a) == Self::within(k, b)) }
     /// Until she knows you, she trots off from running feet. Soft feet may come close.
