@@ -43,7 +43,7 @@ pub const QUESTS: [(u8, Want, &str, &str); 6] = [
     (1, Want::Food(3), "Honey for my bee lesson, please!", "Thanks! A chest is on the north side"),
     (2, Want::Meet(0), "Miss Fern knows about the last chest", "The last one? Behind the windy hill"),
 ];
-pub const FIND_THEM: [&str; 3] = ["Miss Fern needs help at the school", "Mr Moss needs help, near the ring", "Pip needs help at the grocery shop"];
+pub const FIND_THEM: [&str; 3] = ["Miss Fern needs help at school", "Mr Moss needs help near the ring", "Pip needs help at the shop"];
 
 /// A new surprise every seven game days: where it lies, and what it is.
 pub const GIFTS: [V3; 3] = [v3(3.4, 0., -3.6), v3(-4.6, 0., 11.6), v3(9.6, 0., -5.8)];

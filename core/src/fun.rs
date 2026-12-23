@@ -31,6 +31,7 @@ pub struct Fun {
     /// 1 when afloat. Then rings on the water: where, and how old.
     pub swim: f32, pub rings: [(V3, f32); 6], pub ring_i: usize, pub ring_t: f32,
 }
+#[cfg(feature = "count")] impl Fun { pub fn dash_t(&self) -> f32 { self.dash_t } }
 impl Fun { /// Everyone home: no mopes about for now.
     pub(super) fn mopes_home(&mut self) { self.mopes = [NO; 3]; }
     pub const fn new() -> Fun { Fun { mopes: [NO; 3], wait: 16., cheered: 0, run: 0, gate: 0, clock: 0., best: [0; 2], cap: 9, cap_t: 0., chain: 0, duel: [0; 5], round: 0, told: "", told_t: 0., asked: false, away: 0., show: 0, show_t: 0., chat: 0, swing: 0., lift: 0., puffs: 0, dash: v3(0., 0., 0.), dash_t: 0., dashes: 0, dash_k: 9, wish_n: 0, wish_t: 45., swim: 0., rings: [(v3(0., 0., 0.), 9.); 6], ring_i: 0, ring_t: 0. } } }
@@ -131,7 +132,7 @@ impl Game {
                 let know = self.learned.count_ones(); let n = if know < 2 || self.can(ENDED) { 1 } else if know < 4 { 2 } else { 3 }; let r = self.rng.next();
                 self.fun.mopes[i] = Mope { p: v3(q.x, y, q.z), tune: [(r >> 4) as u8 % 5, (r >> 12) as u8 % 5, (r >> 20) as u8 % 5], n, on: true, ..NO };
                 let c = v3(q.x, y + 0.5, q.z); self.burst(c, 10, rgb(0x6a5a88), 1.); self.synth.play(Tone::Blip, 240., -140., 0.4, 0.2);
-                if self.fun.cheered == 0 { self.say("A Mope! Play its note to cheer it up", ""); self.msg_t = 6.; }
+                if self.fun.cheered == 0 { self.then("A Mope! Play its note to cheer it up"); }
             } } else { self.fun.wait = 1.; }
         }
         for i in 0..3 {
@@ -144,7 +145,8 @@ impl Game {
             if m.on && !m.met && !calm && !self.mount && self.fun.away < 20. && r < 1.4 && abs(d.y) < 1.1 {
                 // It only wants company: it stops beside the pet and sighs, once. It never takes anything.
                 m.met = true; self.synth.play(Tone::Blip, 300., -110., 0.5, 0.14); let q = m.p + v3(0., 0.9, 0.); self.part(q, v3(0., 0.5, 0.), NOTE_COL[m.tune[0] as usize], 1.2, 0.);
-                self.say(if self.can(ENDED) { "Good night? Play the note it shows!" } else { "It looks sad. Play the note it shows!" }, ""); self.msg_t = 5.;
+                // Said until a few have been cheered up, and never over someone who is talking. After that the note over its head is enough.
+                if self.fun.cheered < 3 { self.then(if self.can(ENDED) { "Good night? Play the note it shows!" } else { "It looks sad. Play the note it shows!" }); }
             }
             self.fun.mopes[i] = m;
         }
@@ -197,30 +199,34 @@ impl Game {
     /// Where to go next and why. Songs and missions take turns, so there is always something new.
     pub(super) fn guide(&self) -> (Option<V3>, &'static str) {
         if self.fun.run > 0 { return (Some(self.gate_at(self.fun.gate as usize)), "Race through the rings!"); }
-        if let Some(g) = self.tale_goal() { return g; }
-        if let Some(g) = self.path_goal() { return g; }
+        let (to, s) = self.aim(); (to.map(|c| self.by_gate(c)), s)
+    }
+    /// Where one is bound for in the end, whatever gate or bridge lies on the way.
+    pub(super) fn aim(&self) -> (Option<V3>, &'static str) { self.here_goal().or_else(|| self.path_goal()).unwrap_or_else(|| self.pastime()) }
+    /// What the old isle has to offer, whenever the story has nothing more pressing.
+    fn pastime(&self) -> (Option<V3>, &'static str) {
         let songs = self.learned.count_ones() as u8;
         if self.quest < 6 && (self.qs > 0 || songs > self.quest) {
             let (from, want, ..) = QUESTS[self.quest as usize]; let who = |k: u8| if k == 3 { KEEPER } else { FOLK[k as usize % 3] };
             return match (self.qs, want) {
                 (0, _) => (Some(who(from)), finds::FIND_THEM[from as usize]),
-                (1, Want::Food(_)) => (Some(FOLK[2]), "Buy it at Pip's grocery shop"),
+                (1, Want::Food(n)) => if self.bells < finds::FOODS[n as usize % 5].1 { (Some(self.next_bell()), "Gather golden bells for the shop") } else { (Some(FOLK[2]), "Buy it at Pip's grocery shop") },
                 (1, Want::Meet(k)) => (Some(who(k)), if k == 3 { "Go and ask the Keeper" } else { "Go and ask Miss Fern" }),
                 (1, _) => (Some(who(from)), "Play Miss Fern's class a song"),
-                (2, _) => (Some(who(from)), "Go back, they are waiting for you"),
+                (2, _) => (Some(who(from)), "Go back, someone waits for you"),
                 _ => (Some(self.chest_at(self.quest as usize)), "Find the treasure chest!"),
             };
         }
         if self.learned != 31 {
             // The stone on the floating islet comes last.
             let (mut at, mut best) = (STONES[4], 1e9f32); if self.learned & 15 != 15 { for i in 0..4 { if self.learned >> i & 1 == 0 { let d = STONES[i] - self.pos; let d = d.x * d.x + d.z * d.z; if d < best { best = d; at = STONES[i]; } } } }
-            return (Some(at), if songs == 0 { "Find a humming stone, press E" } else if songs == 4 { "One stone is on the floating islet" } else { "Find the next humming stone" });
+            return (Some(at), if songs == 0 { "Find a humming stone, press E" } else if self.learned & 15 == 15 { "Glide to the stone on the islet" } else { "Find the next humming stone" });
         }
         if self.quest < 6 { return (Some(FOLK[QUESTS[self.quest as usize].0 as usize]), FIND_THEM[QUESTS[self.quest as usize].0 as usize]); }
         if self.seeds != 127 { let (mut at, mut best) = (SEEDS[0], 1e9f32); for k in 0..7 { if self.seeds >> k & 1 == 0 { let d = SEEDS[k] - self.pos; let d = d.dot(d); if d < best { best = d; at = SEEDS[k]; } } } return (Some(at), "Find the seven moonseeds"); }
-                if !self.lit { return (Some(TOWER), "Play Lantern Lull at the lamp tower"); }
+        if !self.lit { return (Some(TOWER), "Play Lantern Lull at the lamp"); }
         if self.done { return (Some(KEEPER), "Tell the Keeper it is done!"); }
-        if self.can(GALE) && self.fun.best[0] == 0 { return (Some(RIDE[0]), "Ride Gale: win a star!"); }
+        if self.can(GALE) && self.fun.best[0] == 0 { return if self.mount { (Some(RIDE[0]), "Ride Gale: win a star!") } else { (Some(self.steed), "Fetch Gale: she loves a race!") }; }
         if self.fun.best[1] == 0 { return (Some(TOWER), "Sky rings: start on the tower top"); }
         if !self.hunting || (self.favour as usize) < finds::FAVOURS.len() && !self.fun.asked { return (Some(KEEPER), "Say hello to the Keeper"); }
         if self.curios < 8 { let (x, z) = finds::ring(self.curios as usize); return (Some(v3(x, 0., z)), "Dig for treasure: warm, hot!"); }
@@ -229,6 +235,8 @@ impl Game {
         if (self.favour as usize) < finds::FAVOURS.len() { return (None, "A favour for the Keeper: see TAB"); }
         (None, "You are a champion! Explore and play")
     }
+    /// The nearest golden bell that will ring.
+    pub(super) fn next_bell(&self) -> V3 { let mut best = (1e9f32, BELLS[0]); for (k, b) in BELLS.iter().enumerate() { let (x, z) = (b.0 - self.pos.x, b.1 - self.pos.z); let d = x * x + z * z + if self.bell[k] >= 1. { 0. } else { 1e6 }; if d < best.0 { best = (d, *b); } } v3(best.1.0, 0., best.1.1) }
     // ---- wishes ----
     fn wish_kind(&self) -> usize { let k = (self.days as usize * 5 + self.name[0] as usize) % 6; if k == 5 && self.learned == 0 { 4 } else { k } }
     /// Something a wish might ask for has just happened.
@@ -247,7 +255,7 @@ impl Game {
     pub(super) fn chest_hop(&self, k: usize) -> f32 { if self.fun.dash_k as usize == k && self.fun.dash_t > 0. { 0.35 * abs(sin(self.fun.dash_t * 15.)) } else { 0. } }
     /// The second and fifth chests are shy: they scuttle off three times before giving up.
     fn runaway(&mut self, dt: f32) {
-        let k = self.quest; if self.qs != 3 || k != 1 && k != 4 { return; }
+        let k = self.quest; if self.qs != 3 || k != 1 && k != 4 { self.fun.dash_t = 0.; return; }
         if self.fun.dash_k != k { self.fun.dash_k = k; self.fun.dashes = 0; self.fun.dash_t = 0.; self.fun.dash = CHESTS[k as usize]; }
         let away = self.fun.dash - self.pos; let away = v3(away.x, 0., away.z); let r = away.dot(away);
         if self.fun.dash_t <= 0. { if r < 9. && self.fun.dashes < 3 && self.act == Act::Free { self.fun.dashes += 1; self.fun.dash_t = 1.1; self.say(["", "The chest has legs! Catch it!", "Off it goes again!", "It is getting tired..."][self.fun.dashes as usize], ""); } return; }
@@ -331,28 +339,6 @@ impl Game {
             let i = Input { x: sin(a), y: cos(a), jump: k == 2 && low && (self.wing_air > 0. && f % 9 != 0), ..Default::default() }; self.update(1. / 30., &i);
         } (last, self.fun.gate)
     }
-    /// A tireless player who only follows the gold arrow. Returns what to press, and reports each step finished.
-    pub fn robot(&mut self, f: u32, stuck: &mut f32, was: &mut V3) -> Input {
-        let mut i = Input::default(); let press = f % 8 == 0;
-        if let Some(n) = self.duel_answer() { if press { i.notes = 1 << n; } return i; }
-        match self.act {
-            Act::Learn(s) => { if self.act_t > 3.6 && press { i.notes = 1 << SONGS[s as usize][self.learn_i.min(5)]; } return i; }
-            Act::Shop => { if let Some((_, Want::Food(n), ..)) = QUESTS.get(self.quest as usize) { if self.qs == 1 { if self.bells < 5 { self.bells = 5; } if press { i.notes = 1 << n; } return i; } } i.back = press; return i; }
-            Act::Free => {} _ => return i }
-        if self.mount || self.fun.run > 0 { i.action = press; return i; }
-        let (to, _) = self.guide(); let Some(mut to) = to else { return i; };
-        let class = self.quest < 6 && self.qs == 1 && QUESTS[self.quest as usize].1 == Want::Song; let lull = self.lamp_ready();
-        if self.room > 0 { let k = if self.room == 1 { homes::FERN } else { homes::PIP }; let out = !matches!((self.room, self.quest < 6), (1 | 2, true)) || !(FOLK[if self.room == 1 { 0 } else { 2 }] - to).dot(FOLK[if self.room == 1 { 0 } else { 2 }] - to).lt(&0.1); to = if out { v3(0., 0., 3.) } else { k }; if class && self.room == 1 { let s = (0..5).find(|s| self.learned >> s & 1 == 1).unwrap_or(0); if press { i.notes = 1 << SONGS[s][(f / 8) as usize % 6]; } return i; } }
-        else { for k in [0usize, 2] { let q = FOLK[k] - to; if q.x * q.x + q.z * q.z < 0.1 { to = HOUSES[if k == 0 { 0 } else { 1 }].door(); } } if lull && self.by_tower() { if press { i.notes = 1 << SONGS[2][(f / 8) as usize % 6]; } return i; } }
-        let d = to - self.pos; let r = sqrt(d.x * d.x + d.z * d.z); let near = self.near(); let want = match near { Near::Stone(s) => self.learned >> s & 1 == 0, Near::Folk(_) | Near::Keeper | Near::Door | Near::Chest(_) => r < 2.4, Near::House(_) => r < 1.3, _ => false };
-        if want && press { i.action = true; }
-        if r > if self.room > 0 { 0.5 } else { 0.7 } && !(want && r < 1.2) { let mut a = atan2(d.x, d.z) - self.cam_yaw; if *stuck > 0. { *stuck -= 0.033; a += 1.5; i.jump = f % 30 < 8; } i.x = sin(a); i.y = cos(a);
-            if f % 40 == 0 { let m = self.pos - *was; if m.dot(m) < 0.6 && !want { *stuck = 0.9; } *was = self.pos; } }
-        else if self.room == 0 && d.y > 0.8 { i.jump = f % 12 < 8; }
-        i
-    }
-    pub fn robot_note(&self) -> (&'static str, u8, u8, u8, u8, bool, V3) { (self.guide().1, self.learned, self.quest, self.stage, self.seeds, self.lit, self.pos) }
-    pub fn lift_to(&mut self, islet: bool) { let to = if islet { STONES[4] - v3(1.2, 0., -0.6) } else { self.guide().0.unwrap_or(self.pos) }; self.pos = to; if islet { self.pos.y = self.world.floor(to.x, to.z); } self.vel = V3::default(); }
     /// Rides the whale, steering for each puff in turn, and says how many were caught and whether it ended on land.
     pub fn try_whale(&mut self) -> (u32, bool) {
         self.setup(3, 31, 0, 0.3, 3., 3.); self.sing(4); for _ in 0..260 { self.update(1. / 30., &Input::default()); } self.set(Act::Ride);

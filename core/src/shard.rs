@@ -327,3 +327,6 @@ pub fn try_it(g: &mut Game) -> bool {
     for _ in 0..60 { let i = g.steer(mid.x, mid.z + 30.); g.update(1. / 30., &i); } if g.pos.y < 3. || !g.grounded { return false; }
     g.walk_to(EAST, 0.6, 12.) && g.tale(K) == DONE && g.healthy()
 }
+/// For the tireless player: the crystal to ring next, once the dance has been shown.
+#[cfg(feature = "count")] pub(super) fn answer(g: &Game) -> Option<V3> { if turn(g) { Some(SING[hop(g, done(g))]) } else { None } }
+#[cfg(feature = "count")] pub(super) fn strike_at(g: &mut Game) { if turn(g) { let k = hop(g, done(g)); strike(g, k, false); } }

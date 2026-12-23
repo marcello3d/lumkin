@@ -5,6 +5,10 @@ pub const RATE: u32 = 16_000;
 pub const SCALE: [f32; 5] = [392.0, 440.0, 493.88, 587.33, 659.26];
 #[derive(Clone, Copy, PartialEq)] pub enum Tone { Flute, Chime, Blip, Whale }
 #[derive(Clone, Copy)] struct Voice { on: bool, tone: Tone, ph: f32, f: f32, df: f32, t: u32, len: u32, vol: f32 }
+/// Where the pet is, as far as the music is concerned. `Land`: 0 Homelea, 1 to 7 the regions in their order in `lay.rs`, 8 the paths between them.
+#[derive(Clone, Copy, PartialEq, Debug)] pub enum Tune { Title, Hatch, Land(u8), Indoors, Race, /** Somebody plays notes to be repeated: no music in the way. */ Listen, Cocoon, Ending }
+/// `told`: this region's story is finished. `playing`: the player has played a note in the last three seconds.
+#[derive(Clone, Copy, PartialEq, Debug)] pub struct Cue { pub tune: Tune, pub season: u8, pub night: bool, pub asleep: bool, pub riding: bool, pub told: bool, pub playing: bool }
 pub struct Synth { v: [Voice; 8], next: usize, tab: [f32; 256], rng: Rng, lp: f32, wind_ph: f32, beat: u32, step: u32, pub volume: f32, pub mode: u8, pub night: bool }
 impl Synth {
     pub fn new() -> Self {
@@ -17,6 +21,8 @@ impl Synth {
         self.v[self.next] = Voice { on: true, tone, ph: 0., f: f / r * 256.0, df: glide / r / r * 256.0, t: 0, len: (secs * r) as u32 + 1, vol };
         self.next = (self.next + 1) % 8;
     }
+    /// Called once a frame.
+    pub fn cue(&mut self, c: Cue) { self.mode = c.season; self.night = c.night; }
     pub fn note(&mut self, n: usize) { self.play(Tone::Flute, SCALE[n % 5], 0., 0.55, 0.5); }
     fn music(&mut self) {
         self.beat += 1;

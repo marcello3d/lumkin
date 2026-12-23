@@ -12,7 +12,7 @@ const WAVE_DONE: f32 = 145.; pub const WAVE_MAX: f32 = 200.;
 /// Seconds a ripple on the water lasts.
 pub const RIPPLE: f32 = 1.5;
 /// Hidden moonseeds: in the pond, on the lake, above the tower, over the hilltop, deep in the grove, out over the gap, and in the air by the start.
-pub const SEEDS: [V3; 7] = [v3(5.8, -0.5, 2.4), v3(-11.0, -0.4, -12.4), v3(-4.2, 6.9, -6.2), v3(14.6, 6.6, -5.0), v3(-17.6, 0.9, 10.6), v3(21.3, 3.1, -12.0), v3(0.4, 3.4, 0.6)];
+pub const SEEDS: [V3; 7] = [v3(5.8, -0.5, 2.4), v3(-11.0, -0.4, -12.4), v3(-4.2, 8.1, -6.2), v3(14.6, 6.6, -5.0), v3(-17.6, 0.9, 10.6), v3(21.3, 3.1, -12.0), v3(0.4, 3.4, 0.6)];
 
 include!(concat!(env!("OUT_DIR"), "/sizes.rs"));
 /// What grows, sorted by blocks of 8 m, and where each block starts. Eight bytes each: see `shape.rs`.

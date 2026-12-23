@@ -408,7 +408,7 @@ impl Game {
     fn camera_free(&mut self) { self.cam_yaw = PI; self.fade = 0.; self.cut = true; }
     pub fn setup_end_season(&mut self, s: u8) { self.season_is(s); }
     pub fn setup_visit(&mut self, k: u8) { self.days = k + 6; self.setup_room(2); self.pos = v3(-0.3, 0., 0.6); }
-    pub fn setup_lit(&mut self) { self.lit = true; }
+    pub fn setup_lamp(&mut self) { self.lit = true; }
     pub fn season_of(&self) -> u8 { self.world.season }
     pub fn can_bits(&self) -> u16 { self.path.can }
     pub fn end_state(&self) -> (u8, u8, f32, usize, f32, bool) { (self.act_code(), if self.end.part == SHOW { 3 + self.shot() as u8 } else { self.end.part }, self.end.t, self.learn_i, self.end.held, self.can(ENDED)) }

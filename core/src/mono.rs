@@ -68,7 +68,7 @@ pub fn icon(x: i32, y: i32, rows: &[u8; 7]) {
 /// Says the same thing with the Playdate's buttons.
 fn button(s: &str) -> &str { for (a, b) in WORDS { if *a == s { return b; } } s }
 static WORDS: &[(&str, &str)] = &[
-    ("press any key", "press A or B"), ("TAB: new egg", ""), ("M: sound on", "MENU: sound, new egg"), ("M: sound off", "MENU: sound, new egg"),
+    ("press any key", "press A or B"), ("TAB: new egg", ""), ("M: sound on", "MENU: sound, new egg"), ("- = volume  M: off", "MENU: sound, new egg"),
     ("Hold Z to say goodbye. TAB: no", "Hold A to say goodbye. MENU: no"), ("Tap any keys to keep it warm!", "Tap buttons to keep it warm!"),
     ("OK / ENTER when done", "up/down/right, A done"), ("arrows: walk     Z: jump", "D-pad: walk      A: jump"), ("E: use   ASDFG: music", "B: use  hold B: music"),
     ("TAB: map and songs", "MENU: map, songs"), ("watch... (M: hear it)", "watch the notes..."), ("TAB: songs", "MENU: songs"),

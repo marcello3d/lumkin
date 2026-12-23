@@ -276,4 +276,12 @@ fn play(g: &mut Game) -> bool {
     g.press_e(); g.rest(7.); g.day > 0.04 && g.day < 0.12 && g.healthy()
 }
 /// Plays the whole story the way a child would and says whether it can be finished: grown, and as the smallest pet, which has no wings yet.
-pub fn try_it(g: &mut Game) -> bool { for stage in [1 + g.done(THISTLE) as u8, 3] { g.setup_tale(K, 8.4, -40.); g.stage = stage; if !play(g) { return false; } } g.tale(K) == DONE }
+pub fn try_it(g: &mut Game) -> bool { for stage in [1, 3] { g.setup_tale(K, 8.4, -40.); g.stage = stage;
+    // The smallest one must not grow in the middle of a jump because Thistledown is already done in this game.
+    let was = g.tales.step[THISTLE]; if stage == 1 { g.tales.step[THISTLE] = NEW; } let ok = play(g); g.tales.step[THISTLE] = was; if !ok { return false; } } g.tale(K) == DONE }
+/// For the tireless player: one try at the next stone, from wherever the pet is.
+#[cfg(feature = "count")] pub(super) fn climb_on(g: &mut Game) {
+    if let Some(k) = wind(g) { ride(g, k); return; } let n = g.tales.n[K] as usize;
+    if under(g).is_none() { if n > 0 { g.walk_to(OONA, 2., 20.); g.rest(2.); return; } g.walk_to(v3(8.6, 0., -44.6), 0.6, 20.); g.walk_to(SLAB, 0.25, 10.); }
+    hop(g, n.min(LAST));
+}

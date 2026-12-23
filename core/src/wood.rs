@@ -267,3 +267,5 @@ pub fn try_it(g: &mut Game) -> bool {
     if !seek(g, GLIM) || !seek(g, TUFT) { return false; } g.walk_to(v3(-44., 0., -2.), 1., 30.); let c = about(g, TITTER); g.walk_to(c, 0.8, 30.); if !seek(g, TITTER) || !me(g) || again(g) { return false; }
     g.tale(K) == DONE && g.healthy()
 }
+/// For the tireless player: where the nearest Nib hides that has not been found.
+#[cfg(feature = "count")] pub(super) fn seek_at(g: &Game) -> Option<V3> { if g.tale(K) == ASKED || again(g) { next(g).map(|k| hide(g, k)) } else { None } }
