@@ -105,6 +105,7 @@ fn main() -> ! {
             while !lcd::idle() {}
             let t = Instant::now();
             let ok = store.save(&d, &game.log.w);
+            game.saved(ok);
             let _ = writeln!(usb, "saved: {ok}, {} us", t.elapsed().as_micros());
         }
         match cmd {

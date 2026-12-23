@@ -109,6 +109,18 @@ fn main() {
     if a.get(1).map(|s| s == "tune").unwrap_or(false) { tune::run(a.get(2).map(|s| s.as_str())); return; }
     // home [all]: what a frame costs at home and on the old isle, with nothing bought or with everything.
     if a.get(1).map(|s| s == "home").unwrap_or(false) { tour::home(|| new_game(7), |g| if a.get(2).is_some_and(|s| s == "all") { g.setup_owned([31, 5, 31, 3, 1, 63, 7, 1, 15, 10, 8]); }); return; }
+    // The save key: says so only once the save is stored, everywhere but in a name, and never touches the game itself.
+    if a.get(1).map(|s| s == "savekey").unwrap_or(false) {
+        let mk = |b: Option<&[u8; lumkin_core::SAVE_LEN]>| Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 7, b)); let dt = 1. / 30.; let mut bad = 0; let mut tell = |ok: bool, s: &str| { bad += !ok as u32; println!("{} {s}", if ok { "ok  " } else { "BAD " }); };
+        let key = |g: &mut Game, ch: u8| { g.update(dt, &Input { ch, ..Default::default() }); g.update(dt, &Input::default()); }; let calm = |g: &mut Game| { for _ in 0..60 { g.update(dt, &Input::default()); g.take_save(); } };
+        let mut g = mk(None); key(&mut g, b'k'); tell(g.take_save().is_none() && g.save_words() == "Nothing to save yet", "on the title without a pet: nothing to save");
+        for (page, room) in [(0u8, 0u8), (1, 0), (2, 0), (5, 0), (0, 2)] { let mut g = mk(None); g.setup(3, 31, 5, 0.3, 5.8, 2.4); if room > 0 { g.setup_room(room - 1); } calm(&mut g); for _ in 0..8 { if g.page_is() == page { break; } g.update(dt, &Input { menu: true, ..Default::default() }); g.update(dt, &Input::default()); }
+            let at = g.place(); g.update(dt, &Input { ch: b'k', ..Default::default() }); let early = g.save_words(); let s = g.take_save(); let wait = g.save_words(); let once = g.take_save().is_none(); g.saved(true); let said = g.save_words();
+            let same = s.map_or(false, |s| { let q = mk(Some(&s)); let (a, b) = (q.stats(), g.stats()); (a.0, a.1, a.2) == (b.0, b.1, b.2) }); for _ in 0..170 { g.update(dt, &Input::default()); }
+            tell(g.page_is() == page && early == "Saving..." && wait == "Saving..." && once && said == "Saved! OK to turn off" && same && g.save_words() == "" && { let p = g.place(); (p.0 - at.0).hypot(p.1 - at.1) < 0.05 }, &format!("page {page}, room {room}: stored once, then said so")); }
+        let mut g = mk(None); g.setup(3, 31, 5, 0.3, 5.8, 2.4); calm(&mut g); key(&mut g, b'K'); g.take_save(); g.saved(false); tell(g.save_words() == "Not saved! Press K again", "a failed save is owned up to"); key(&mut g, b'k'); tell(g.take_save().is_some(), "and K tries again"); g.saved(true); calm(&mut g); g.saved(true); tell(g.save_words() != "Not saved! Press K again", "an ordinary save says nothing");
+        println!("{bad} wrong"); return;
+    }
     if a.get(1).map(|s| s == "tour").unwrap_or(false) { tour::run(|| Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 7, None))); return; }
     if a.get(1).map(|s| s == "stages").unwrap_or(false) { tour::stages(|| Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), 7, None))); return; }
     if a.get(1).map(|s| s == "shots").unwrap_or(false) {

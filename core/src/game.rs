@@ -82,6 +82,8 @@ pub struct Game {
     /// Optional cycle counter and the cost of each drawing stage, for tuning on the device.
     /// Sound is off until the player presses M; the choice is saved.
     pub mute: bool, /** How loud, 1 to 8. */ pub loud: u8, /** Seconds the volume bar still shows. */ loud_t: f32,
+    /// K saves at once and says so. 1 asked, 2 being written, 3 written, 4 could not, 5 no pet yet; and how long the words still show.
+    kept: u8, kept_t: f32,
     /// What this player does and skips, kept on the device to help improve the game.
     pub log: log::Log,
     /// Smoothed frames per second, shown in the corner until P hides it.
@@ -110,7 +112,7 @@ impl Game {
             wide: wide::Wide::new(), tales: Tales::new(), path: Path::new(), ways: ground::Ways::new(), end: ending::End::new(), fun: Fun::new(), goods: Goods::new(), cam_yaw: 0.6, cam: v3(0., 6., -12.), cam_look: V3::default(), parts: [Part { p: V3::default(), v: V3::default(), c: V3::default(), life: 0., g: 0. }; NP], pi: 0,
             flowers: [Flower { p: V3::default(), age: -1., k: 0 }; 40], fi: 0,
             msg: [0; 40], msg_n: 0, msg_t: 0., fade: 1., save_t: 0., dirty: false, safe: v3(-2.6, 0.5, 2.6), resume: false, tris: 0,
-            mount: false, steed: v3(2.2, 0., 11.4), steed_yaw: 2.4, steed_to: v3(2.2, 0., 11.4), steed_speed: 0., steed_walk: 0., bells: 0, scarf: 0, bell: [1.; 12], mute: true, loud: LOUD, loud_t: 0., log: log::Log::new(), fps: 30., show_fps: true, clock: || 0, prof: [0; 8],
+            mount: false, steed: v3(2.2, 0., 11.4), steed_yaw: 2.4, steed_to: v3(2.2, 0., 11.4), steed_speed: 0., steed_walk: 0., bells: 0, scarf: 0, bell: [1.; 12], mute: true, loud: LOUD, loud_t: 0., kept: 0, kept_t: 0., log: log::Log::new(), fps: 30., show_fps: true, clock: || 0, prof: [0; 8],
         );
         g.pos.y = g.world.floor(g.pos.x, g.pos.z);
         if let Some(s) = save { g.resume = g.load(s); }
@@ -164,8 +166,12 @@ impl Game {
     pub fn snapshot(&self) -> Option<[u8; SAVE_LEN]> { if self.scene == Scene::Play && self.stage > 0 { Some(self.save()) } else { None } }
     /// Returns a save image when there is something worth writing.
     pub fn take_save(&mut self) -> Option<[u8; SAVE_LEN]> {
-        if self.scene == Scene::Play && self.stage > 0 && (self.dirty || self.save_t > 90.0) { self.dirty = false; self.save_t = 0.0; Some(self.save()) } else { None }
+        if self.scene == Scene::Play && self.stage > 0 && (self.dirty || self.save_t > 90.0 || self.kept == 1) { self.dirty = false; self.save_t = 0.0; if self.kept == 1 { self.kept = 2; } Some(self.save()) } else { None }
     }
+    /// Whoever stored the last save says here whether it worked. Only then is the player told that it is safe to turn off.
+    pub fn saved(&mut self, ok: bool) { if self.kept == 2 { self.kept = if ok { 3 } else { 4 }; self.kept_t = 5.; if ok { self.synth.play(Tone::Chime, 660., 0., 0.5, 0.2); } } }
+    /// What the save key has to say right now, or nothing.
+    pub fn save_words(&self) -> &'static str { if self.kept_t <= 0. { "" } else { ["", "Saving...", "Saving...", "Saved! OK to turn off", "Not saved! Press K again", "Nothing to save yet"][(self.kept as usize).min(5)] } }
     // ---- helpers ----
     fn say(&mut self, a: &str, b: &str) { let mut n = 0; for c in a.bytes().chain(b.bytes()).take(40) { self.msg[n] = c; n += 1; } self.msg_n = n; self.msg_t = 3.6; }
     fn name_str(&self) -> &str { core::str::from_utf8(&self.name[..self.name_n.max(1)]).unwrap_or("Lumkin") }
@@ -220,9 +226,9 @@ impl Game {
         self.fps += (recip(dt) - self.fps) * 0.06;
         // Ease off distant detail when frames run late, and bring it back when there is time to spare.
         if self.fps < 29.7 { self.detail = (self.detail - dt * 0.25).max(0.55); } else if self.fps > 32.5 { self.detail = (self.detail + dt * 0.1).min(1.); }
-        let mut i = *input; let p = self.prev; self.prev = i; self.loud_t -= dt;
+        let mut i = *input; let p = self.prev; self.prev = i; self.loud_t -= dt; self.kept_t -= dt;
         // The sound and fps keys work everywhere but in a name, and nothing else ever hears of them: no scene is skipped by turning it down.
-        if self.scene != Scene::Name { match i.ch { b'p' | b'P' => self.show_fps = !self.show_fps, b'm' | b'M' => self.sound_is(self.mute, self.loud), b'-' | b'_' => { let n = if self.mute { 0 } else { self.loud }; if n <= 1 { self.sound_is(false, 1); } else { self.sound_is(true, n - 1); } } b'=' | b'+' => { let n = if self.mute { self.loud } else { (self.loud + 1).min(8) }; self.sound_is(true, n); } _ => {} } if matches!(i.ch, b'p' | b'P' | b'm' | b'M' | b'-' | b'_' | b'=' | b'+') { i.ch = 0; } }
+        if self.scene != Scene::Name { match i.ch { b'p' | b'P' => self.show_fps = !self.show_fps, b'm' | b'M' => self.sound_is(self.mute, self.loud), b'-' | b'_' => { let n = if self.mute { 0 } else { self.loud }; if n <= 1 { self.sound_is(false, 1); } else { self.sound_is(true, n - 1); } } b'=' | b'+' => { let n = if self.mute { self.loud } else { (self.loud + 1).min(8) }; self.sound_is(true, n); } b'k' | b'K' if !crate::gfx::MONO => { self.kept = if self.snapshot().is_some() { 1 } else { 5 }; self.kept_t = 3.; } _ => {} } if matches!(i.ch, b'k' | b'K' | b'p' | b'P' | b'm' | b'M' | b'-' | b'_' | b'=' | b'+') { i.ch = 0; } }
         let (jump, act, menu, back) = (i.jump && !p.jump, i.action && !p.action, i.menu && !p.menu, i.back && !p.back);
         let any = jump || act || menu || i.ch != 0 || i.notes & !p.notes != 0 || (i.x != 0. && p.x == 0.) || (i.y != 0. && p.y == 0.);
         self.t += dt; if self.t > 10_000. { self.t -= 9424.778; }
@@ -268,6 +274,7 @@ impl Game {
     /// For tests and pictures: jump to a mission step, day and surprise.
     pub fn setup_room(&mut self, k: u8) { self.enter(k); self.fade = 0.; }
     /// Test hook: the detail the game would settle on when the device is slow (0.55) or quick (1).
+    pub fn page_is(&self) -> u8 { self.page }
     pub fn setup_detail(&mut self, k: f32) { self.detail = k; }
     pub fn setup_quest(&mut self, quest: u8, qs: u8, days: u8, gift: u8, bells: u8) { self.quest = quest.min(6); self.qs = qs; self.days = days % 21; self.gift = gift; self.grow = if gift > 0 { 1. } else { 0. }; self.pal = self.pos; self.bells = bells.min(PURSE); }
     pub fn progress(&self) -> (u8, u8, u8, u8) { (self.quest, self.qs, self.gift, self.bells) }
@@ -739,7 +746,7 @@ impl Game {
         let ck = self.clock; let mut pr = [0u32; 8]; let mut t0 = ck();
         let mut lap = |i: usize| { let n = ck(); pr[i] = n.wrapping_sub(t0); t0 = n; };
         if matches!(self.page, 1 | 5) && self.scene == Scene::Play {
-            g.sky(); self.map(&mut g); g.fade(self.fade, rgb(0x0c0a20)); g.finish(); self.tris = g.tris; return;
+            g.sky(); self.map(&mut g); if self.kept_t > 0. { self.fps_mark(&mut g); } g.fade(self.fade, rgb(0x0c0a20)); g.finish(); self.tris = g.tris; return;
         }
         if inside { self.indoors(&mut g, night, sky); g.finish(); self.tris = g.tris; return; }
         g.sky(); lap(0); sky_things(&mut g, self.t, self.day, night); lap(1);
@@ -823,6 +830,7 @@ impl Game {
     }
     fn pose(&self, night: f32) -> Pose { let yawn = self.pet_yawn(); Pose { stage: self.stage, walk: self.walk, speed: if self.mount { 0. } else { self.speed }, flap: self.flap, squash: self.squash - 0.1 * yawn, blink: self.blink.max((yawn * 3.).min(1.)), sleep: if self.act == Act::Sleep { smooth(0., 1., self.act_t) } else { 0. }, happy: clamp(self.happy * 2., 0., 1.), chew: (self.act == Act::Eat) as u8 as f32 - 1.3 * yawn, look: self.look, night, t: self.t, wing: self.wing(), crown: self.seeds == 127, scarf: self.scarf, hat: self.hat_on(), ride: self.mount as u8 as f32, air: if self.mount || self.grounded || self.act == Act::Swing { 0. } else { clamp((self.pos.y - self.world.floor(self.pos.x, self.pos.z)) * 3., 0., 1.) }, swim: if self.mount { 0. } else { self.fun.swim } } }
     fn fps_mark(&self, g: &mut Gfx) {
+        let s = self.save_words(); if !s.is_empty() && self.scene != Scene::Name { let w = s.len() as i32 * 6 + 16; g.panel((240 - w) / 2, 38, w, 18); g.text_c(s, 43, 1, if self.kept == 4 { rgb(0xff8a78) } else if self.kept == 3 { rgb(0xa8f0a0) } else { rgb(0xfffaf0) }); }
         // The volume: a little speaker and eight steps.
         if self.loud_t > 0. && self.scene != Scene::Name { let (x, y) = (73, 20); let on = !self.mute; let c = if on { rgb(0xffe9a8) } else { rgb(0x8a86a0) }; g.panel(x, y, 94, 16); g.rect(x + 6, y + 6, 3, 4, c); g.rect(x + 9, y + 5, 1, 6, c); g.rect(x + 10, y + 4, 1, 8, c); g.rect(x + 11, y + 3, 1, 10, c);
             if on { for k in 0..8 { let h = 3 + k; g.rect(x + 18 + k * 9, y + 13 - h, 6, h, if k < self.loud as i32 { rgb(0xffc85a) } else { rgb(0x4a4468) }); } } else { g.text("sound off", x + 22, y + 5, 1, c); } }
@@ -963,7 +971,7 @@ impl Game {
         let count = |g: &mut Gfx, y: i32, s: &str, n: u32, of: u8, c: V3| { let b = [b'0' + n as u8, b'/', b'0' + of]; g.text(s, 147, y, 1, c); g.text(core::str::from_utf8(&b).unwrap_or(""), 213, y, 1, c); };
         if self.stage < 3 { g.text("growing", 147, 81, 1, rgb(0xff9fc4)); g.rect(192, 82, 40, 5, rgb(0x2a2248)); g.rect(193, 83, (38. * self.growing()) as i32, 3, rgb(0xff9fc4)); }
         count(g, 92, "songs", self.learned.count_ones(), 5, rgb(0x9fd68a)); count(g, 103, "moonseeds", self.seeds.count_ones(), 7, gold);
-        g.text(if all { "TAB: close up" } else { "TAB: songs" }, 147, 118, 1, rgb(0xa8a4c8));
+        g.text(if all { "TAB: close up" } else { "TAB: songs" }, 147, if crate::gfx::MONO { 118 } else { 112 }, 1, rgb(0xa8a4c8)); if !crate::gfx::MONO { g.text("K: save", 147, 121, 1, rgb(0xa8a4c8)); }
     }
     /// The old isle is small on the map of the whole land, so there every mark is a few bright pixels.
     #[inline(never)]
