@@ -1,8 +1,8 @@
 //! The photo booth: every character alone on a plain ground, for character sheets and for measuring what each one costs.
 use super::*;
 /// Name, height in metres that fills the picture, and how far the feet are below the middle of it.
-pub const CAST: [(&str, f32); 26] = [("Lumkin, baby", 1.15), ("Lumkin, young", 1.6), ("Lumkin, grown", 2.0), ("Gale", 2.5), ("The Keeper", 1.6), ("Miss Fern", 1.75), ("Mr Moss", 1.75), ("Pip", 1.75), ("Mope", 1.3), ("Mope, cheered up", 1.3), ("Tiny friend", 0.7), ("Sky whale", 7.5),
-    ("Wick", 1.7), ("Ollo", 1.7), ("Nana Burr", 1.6), ("Nib: Titter", 0.85), ("Nib: Glim", 0.85), ("Nib: Tuft", 0.95), ("Oona Slow", 1.9), ("Crumb", 1.75), ("Neighbour 1", 1.6), ("Neighbour 2", 1.6), ("Neighbour 3", 1.6), ("Bulla", 1.8), ("Singers", 1.4), ("Glint", 1.6)];
+pub const CAST: [(&str, f32); 29] = [("Lumkin, baby", 1.15), ("Lumkin, young", 1.6), ("Lumkin, grown", 2.0), ("Gale", 2.5), ("The Keeper", 1.6), ("Miss Fern", 1.75), ("Mr Moss", 1.75), ("Pip", 1.75), ("Mope", 1.3), ("Mope, cheered up", 1.3), ("Tiny friend", 0.7), ("Sky whale", 7.5),
+    ("Wick", 1.7), ("Ollo", 1.7), ("Nana Burr", 1.6), ("Nib: Titter", 0.85), ("Nib: Glim", 0.85), ("Nib: Tuft", 0.95), ("Oona Slow", 1.9), ("Crumb", 1.75), ("Neighbour 1", 1.6), ("Neighbour 2", 1.6), ("Neighbour 3", 1.6), ("Bulla", 1.8), ("Singers", 1.4), ("Glint", 1.6), ("Riding, baby", 2.6), ("Riding, young", 2.6), ("Riding, grown", 2.6)];
 impl Game {
     /// Draws character `k` seen from `turn` (0 is from the front) at time `t`. `near` 0 fills the picture; otherwise it is the camera's distance in play.
     /// Returns triangles drawn.
@@ -31,6 +31,7 @@ impl Game {
             20..=22 => thistle::folk(&mut g, &m, k - 20, d, wave, false, n, t),
             23 => fen::bulla(self, &mut g, z, d, 0., n),
             24 => for i in 0..3 { fen::singer(&mut g, &m.at(v3([-0.75, 0., 0.75][i], 0., 0.)), i, d, wave, 0., n, t + i as f32 * 1.9); },
+            26.. => { let mut p = self.pose(n); p.stage = k as u8 - 25; p.speed = 0.; p.walk = 0.; p.sleep = 0.; p.blink = 0.; p.squash = 0.; p.ride = 1.; p.air = 0.; p.swim = 0.; p.chew = 0.; p.flap = 0.; p.happy = 0.; p.look = 0.; p.crown = false; p.scarf = (k == 28) as u8; p.wing = rgb(0x7fc4c0); p.t = t; steed(&mut g, m, 1.2, wave, wave > 0., true, t); rider(&mut g, m, &p, 1.2, wave, wave) }
             _ => shard::glint(&mut g, m.scale(v3(1.12, 1.12, 1.12)), t, wave, d, 1., n),
         }
         g.finish(); g.tris - was

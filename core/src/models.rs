@@ -261,8 +261,8 @@ pub fn lumkin(g: &mut Gfx, base: M, p: &Pose) {
         let (st, up) = (0.25 * v * cos(a), (-sin(a)).max(0.) * v);
         let z = if hind { -0.29 } else { 0.27 } * b.long; let bend = nap * (0.08 - 1.2 * z * z); let hip = v3(0.108 * s * b.girth * (1. - 0.25 * nap) + bend, back(z) - if hind { 0.02 } else { 0.05 }, z);
         let foot = v3(0.115 * s * b.girth + bend, 0.036 + 0.15 * up, z + st + if hind { 0.03 + 0.2 * nap } else { 0.03 + 0.16 * nap });
-        // In the saddle the hind legs hang either side and the front paws rest on the mane. In the air they tuck and trail.
-        let seat = if hind { v3(0.27 * s, back(z) - 0.24, z + 0.1) } else { v3(0.1 * s, back(z) - 0.1, z + 0.2) };
+        // On Gale's back it lies on its belly, hind legs folded under and front paws reaching along her crest. In the air they tuck and trail.
+        let seat = if hind { v3(0.15 * s, back(z) - 0.1, z + 0.2) } else { v3(0.11 * s, back(z) - 0.03 + 0.05 * p.speed, z + 0.27) };
         let leap = if hind { v3(0.11 * s, back(z) - 0.27, z - 0.24) } else { v3(0.1 * s, back(z) - 0.2, z + 0.24) };
         // Afloat, the front paws paddle in circles and the hind legs kick out behind.
         let dip = if hind { v3(0.13 * s, back(z) - 0.2 + 0.09 * sin(a), z - 0.22 + 0.1 * cos(a)) } else { v3(0.14 * s, back(z) - 0.24 + 0.1 * sin(a), z + 0.14 + 0.15 * cos(a)) };
@@ -272,7 +272,7 @@ pub fn lumkin(g: &mut Gfx, base: M, p: &Pose) {
     // Trunk and neck are one skin. The neck leads to the head; asleep, the chin sinks to the paws.
     let chest = v3(0., back(0.29) + 0.05, 0.3 * b.long);
     let nod = p.chew * (0.16 + 0.07 * sin(p.t * 16.0));
-    let top = chest + v3(0., 0.2 * b.neck + 0.02 * v * sin(w - 1.6), 0.12 + 0.05 * v).lerp(v3(-0.1, -0.02, 0.2), nap) + v3(0., -0.4, 0.25) * nod;
+    let top = chest + v3(0., 0.2 * b.neck + 0.02 * v * sin(w - 1.6), 0.12 + 0.05 * v).lerp(v3(-0.1, -0.02, 0.2), nap).lerp(v3(0., 0.17 - 0.1 * p.speed, 0.17 + 0.05 * p.speed), p.ride) + v3(0., -0.4, 0.25) * nod;
     let dir = (top - chest).norm(); let scarf = p.scarf > 0;
     loft(g, HAIR, TRUNK_AT[near], seg, if near < 2 { 3 } else { 1 }, &mut |i| {
         if i < 7 {
@@ -299,7 +299,7 @@ pub fn lumkin(g: &mut Gfx, base: M, p: &Pose) {
         let r = [0.05, 0.064, 0.096, 0.13, 0.134, 0.09, 0.006][i] * (0.35 + 0.65 * b.tail); let q = v3(c.x, c.y.max(r + 0.01), c.z); let x = v3(d.z, 0., -d.x).norm(); let tip = [0., 0., 0., 0., 0.12, 0.95, 1.0][i];
         Ring { c: m.pt(q), x: m.dir(x) * r, y: m.dir(d.cross(x)) * r, top: DUSK.lerp(COAT, [0.6, 0.7, 0.8, 0.6, 0.35, 0.8, 1.0][i]).lerp(PALE, tip), low: COAT.lerp(PALE, [0.0, 0.1, 0.25, 0.3, 0.4, 0.95, 1.0][i]) }
     });
-    let h = m.at(top + dir * 0.085).ry(p.look - 0.6 * nap).rx(0.12 + pitch * -0.5 + nod * 2.2 + 0.2 * nap).scale(v3(b.head, b.head, b.head));
+    let h = m.at(top + dir * 0.085).ry(p.look - 0.6 * nap).rx(0.12 + pitch * -0.5 + nod * 2.2 + 0.2 * nap - 0.1 * p.ride).scale(v3(b.head, b.head, b.head));
     skull(g, &h, near, seg, b.eye); face(g, &h, p, near, b.eye);
     for s in [-1.0f32, 1.0] { ear(g, &h, s, p, near, b.ear); if near < 2 && seg > 6 { plume(g, &h, s, p, near == 0); } }
     if p.stage >= 2 {
@@ -708,4 +708,24 @@ pub fn hole(g: &mut Gfx, m: M) {
     if !g.sees(m.t, 1.) { return; }
     ell(g, &m.at(v3(0., 0.07, 0.)), v3(0.62, 0.05, 0.62), rgb(0x120c0a), 9, 3, 0.9);
     for k in 0..7 { let a = k as f32 * 0.8976; ell(g, &m.at(v3(0.68 * cos(a), 0.06, 0.68 * sin(a))), v3(0.19, 0.12, 0.19), rgb(0x86705a), 5, 3, 0.0); }
+}
+/// The Lumkin on Gale: snuggled into her mane, belly down, chin on her crest. `puff` 0 to 1 is the Cloud Mane.
+pub fn rider(g: &mut Gfx, m: M, p: &Pose, walk: f32, speed: f32, puff: f32) {
+    let bob = 0.07 * abs(sin(walk)) * speed; let small = [0.0, 0.05, 0.03, 0.0][p.stage.min(3) as usize];
+    // Lying along the slope from her back up to her neck.
+    let at = m.at(v3(0., 1.06 + bob + small, 0.10 + small)).rx(-0.30 + 0.10 * speed + 0.05 * sin(walk + 0.6) * speed);
+    lumkin(g, at.scale(v3(0.9, 0.9, 0.9)), p); nest(g, &m, bob, speed, puff, p.t);
+}
+/// Thick locks of mane on her shoulders, tucked round the rider like a blanket. They swell into a cloud when she floats.
+#[inline(never)]
+fn nest(g: &mut Gfx, m: &M, bob: f32, speed: f32, puff: f32, t: f32) {
+    let px = g.focal * g.detail * recip((m.t - g.eye).dot(g.fw).max(0.5)); let n = if px > 40. { 5 } else { 3 }; let side = (g.eye - m.t).norm().dot(m.x);
+    // Locks fall from the rider's flanks over her shoulders and stream back at speed.
+    for i in 0..n * 2 { let s = if i & 1 == 0 { 1.0f32 } else { -1.0 }; if side * s < -0.6 { continue; }
+        let f = (i / 2) as f32 * recip(n as f32 - 1.); let h = hash(i as u32 * 7 + 5); let z = 0.50 - 0.40 * f; let long = (0.40 - 0.27 * f) * (0.8 + 0.4 * h); let w = 0.02 * sin(t * 2.1 - f * 4. + s); let half = 0.34 / n as f32;
+        let top = v3(s * 0.13, 1.20 + bob - 0.10 * f, z); let mid = v3(s * (0.25 + 0.14 * puff + w), 1.20 + bob - 0.09 * f - 0.45 * long * (1. - 0.5 * speed) + 0.07 * puff, z - 0.08 - 0.16 * speed); let tip = v3(s * (0.235 + 0.16 * puff + w), 1.18 + bob - 0.09 * f - long * (1. - 0.6 * speed) + 0.10 * puff, z - 0.20 - 0.34 * speed - 0.10 * h);
+        let zz = v3(0., 0., 1.); lock(g, m.pt(top + zz * half), m.pt(top - zz * half), m.pt(mid + zz * half), m.pt(mid - zz * half), m.pt(tip), m.x * s + m.y * 0.6, ROOTS, CLOUD * (0.84 + 0.2 * h)); }
+    // Only the Cloud Mane is a cloud.
+    if puff > 0.02 { for (i, (x, y, z, r)) in [(0.27f32, 1.06f32, 0.44f32, 0.24f32), (0.31, 1.03, 0.10, 0.27), (0.24, 1.06, -0.24, 0.22)].into_iter().enumerate() { for s in [-1.0f32, 1.0] { if side * s < -0.5 { continue; } let q = v3(s * x, y + bob + 0.015 * sin(t * 3. + i as f32), z); fur(g, &m.at(q), v3(r, r * 0.85, r * 1.1) * puff, CLOUD * (0.93 + 0.03 * i as f32), if px > 40. { 9 } else { 6 }, if px > 40. { 6 } else { 4 }, 0.14); } } }
+    if puff > 0.02 { g.glow(m.pt(v3(0., 1.2, 0.2)), 1.3 * puff, rgb(0xcfe4f4) * 0.35); }
 }

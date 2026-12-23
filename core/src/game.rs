@@ -729,8 +729,7 @@ impl Game {
         else if self.scene != Scene::Title || self.resume {
             if let Some(y) = self.world.ground(self.pos.x, self.pos.z) { if self.act != Act::Ride && self.pos.y > y - 0.3 { let h = self.pos.y - y; shadow(&mut g, v3(self.pos.x, y + 0.05, self.pos.z), 0.55 * stage_scale(self.stage) * (1. + h * 0.1), 1. / (1. + h * 0.5)); } }
             let pose = self.pose(night);
-            let up = if self.mount { 1.16 + 0.07 * abs(sin(self.walk)) * self.speed } else { 0. };
-            lumkin(&mut g, M::trans(self.pos + v3(0., up, 0.)).ry(self.yaw), &pose);
+            if self.mount { let puff = smooth(0., 0.35, self.path.mane); let (w, v) = (self.walk, self.speed); rider(&mut g, M::trans(self.pos).ry(self.yaw), &pose, w, v, puff); } else { lumkin(&mut g, M::trans(self.pos).ry(self.yaw), &pose); }
         }
         if late { self.world.pools(&mut g, self.t, &self.fun.rings); }
         lap(4);
