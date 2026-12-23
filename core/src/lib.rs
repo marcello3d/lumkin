@@ -9,6 +9,7 @@ pub mod gfx;
 pub mod math;
 #[cfg(feature = "mono")] pub mod mono;
 pub mod models;
+pub mod music;
 pub mod people;
 pub mod sculpt;
 pub mod spirits;

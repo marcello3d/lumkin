@@ -1,65 +1,146 @@
-//! Tiny synth: a breathy shell-flute, chimes, effects, wind and sparse generative music.
+//! Tiny synth: the player's shell flute, chimes and effects on eight voices of their own, and the band in `music.rs` on others, so that music never cuts off a note.
+//! Sound is made in blocks of 32 samples (2 ms). Everything slow (envelopes, pitch, loudness) is worked out once a block and glides in between, so nothing clicks.
 use crate::math::*;
+use crate::music::{Band, INSTS};
 pub const RATE: u32 = 16_000;
 /// The five playable notes: G A B D E. Any order of them sounds pleasant.
 pub const SCALE: [f32; 5] = [392.0, 440.0, 493.88, 587.33, 659.26];
 #[derive(Clone, Copy, PartialEq)] pub enum Tone { Flute, Chime, Blip, Whale }
-#[derive(Clone, Copy)] struct Voice { on: bool, tone: Tone, ph: f32, f: f32, df: f32, t: u32, len: u32, vol: f32 }
 /// Where the pet is, as far as the music is concerned. `Land`: 0 Homelea, 1 to 7 the regions in their order in `lay.rs`, 8 the paths between them.
 #[derive(Clone, Copy, PartialEq, Debug)] pub enum Tune { Title, Hatch, Land(u8), Indoors, Race, /** Somebody plays notes to be repeated: no music in the way. */ Listen, Cocoon, Ending }
 /// `told`: this region's story is finished. `playing`: the player has played a note in the last three seconds.
 #[derive(Clone, Copy, PartialEq, Debug)] pub struct Cue { pub tune: Tune, pub season: u8, pub night: bool, pub asleep: bool, pub riding: bool, pub told: bool, pub playing: bool }
-pub struct Synth { v: [Voice; 8], next: usize, tab: [f32; 256], rng: Rng, lp: f32, wind_ph: f32, beat: u32, step: u32, pub volume: f32, pub mode: u8, pub night: bool }
-impl Synth {
-    pub fn new() -> Self {
-        let mut tab = [0.0; 256];
-        for (i, t) in tab.iter_mut().enumerate() { *t = sin(i as f32 / 256.0 * TAU); }
-        Synth { v: [Voice { on: false, tone: Tone::Chime, ph: 0., f: 0., df: 0., t: 0, len: 1, vol: 0. }; 8], next: 0, tab, rng: Rng(77), lp: 0., wind_ph: 0., beat: 0, step: 0, volume: 0.7, mode: 0, night: false }
+
+/// Samples in a block, and blocks in a second.
+pub const BLOCK: usize = 32;
+pub const TICKS: f32 = RATE as f32 / BLOCK as f32;
+/// Hz to steps of a 32-bit phase per sample.
+pub const STEP: f32 = 268_435.456;
+/// Waves: one turn each in 128 points and one more, read with straight lines between them.
+pub const SINE: u8 = 0; pub const FLUTE: u8 = 1; pub const WHALE: u8 = 2; pub const REED: u8 = 3; pub const STRING: u8 = 4; pub const BASS: u8 = 5; pub const NOISE: u8 = 6;
+const HARM: [[f32; 9]; 6] = [
+    [1., 0., 0., 0., 0., 0., 0., 0., 0.], [0.8, 0.22, 0.08, 0., 0., 0., 0., 0., 0.], [1., 0.4, 0.2, 0., 0., 0., 0., 0., 0.],
+    [1., 0.06, 0.42, 0.05, 0.2, 0.03, 0.08, 0., 0.03], [1., 0.62, 0.42, 0.3, 0.22, 0.15, 0.1, 0.07, 0.05], [0.8, 0.7, 0.45, 0.22, 0.12, 0.05, 0., 0., 0.]];
+/// The highest point of FLUTE and WHALE before they were made to fit.
+const FL: f32 = 0.885; const WH: f32 = 1.26;
+const GAME: usize = 8; const ALL: usize = 17;
+/// Loudness 1 of an oscillator.
+const ONE: f32 = 8_388_608.;
+
+/// One sounding note: two oscillators. Kinds 0 to 3 are the game's tones, from 4 on the instruments of `music.rs`.
+#[derive(Clone, Copy)] struct Voice { on: bool, up: bool, kind: u8, air: bool, age: u16, gate: u16, f: f32, df: f32, vol: f32, e: f32, eb: f32, ph: [u32; 2], amp: [i32; 2] }
+/// What is left of a note whose voice was needed: a few milliseconds of fading.
+#[derive(Clone, Copy)] struct Tail { left: u8, wave: [u8; 2], ph: [u32; 2], inc: [u32; 2], amp: [i32; 2] }
+type Mix = [i32; BLOCK];
+
+pub struct Pool { v: [Voice; ALL], tails: [Tail; 6], waves: [[i16; 129]; 6], lfo: u32, /** Loudness of the band, and of what lives in the air around. */ pub bus: f32, pub airy: f32 }
+/// Adds one oscillator to the mix, its loudness gliding to `to`.
+#[inline] fn osc(m: &mut Mix, w: &[i16; 129], ph: &mut u32, inc: u32, amp: &mut i32, to: i32) {
+    let step = (to - *amp) >> 5; let (mut p, mut a) = (*ph, *amp);
+    for o in m.iter_mut() {
+        let i = (p >> 25) as usize & 127; let (x, y) = (w[i] as i32, w[i + 1] as i32); let s = x + ((y - x) * (p >> 10 & 0x7fff) as i32 >> 15);
+        *o += s * (a >> 8) >> 8; a += step; p = p.wrapping_add(inc);
     }
-    pub fn play(&mut self, tone: Tone, f: f32, glide: f32, secs: f32, vol: f32) {
-        let r = RATE as f32;
-        self.v[self.next] = Voice { on: true, tone, ph: 0., f: f / r * 256.0, df: glide / r / r * 256.0, t: 0, len: (secs * r) as u32 + 1, vol };
-        self.next = (self.next + 1) % 8;
+    *ph = p; *amp = to;
+}
+#[inline] fn hiss(m: &mut Mix, n: &Mix, amp: &mut i32, to: i32) { let step = (to - *amp) >> 5; let mut a = *amp; for (o, n) in m.iter_mut().zip(n) { *o += *n * (a >> 8) >> 8; a += step; } *amp = to; }
+impl Pool {
+    fn new() -> Pool {
+        let mut waves = [[0i16; 129]; 6];
+        for (w, h) in waves.iter_mut().zip(&HARM) {
+            let at = |i: usize| { let mut s = 0.; for (k, a) in h.iter().enumerate() { s += a * sin((i * (k + 1) & 127) as f32 * (TAU / 128.)); } s };
+            let mut top = 0f32; for i in 0..128 { top = top.max(abs(at(i))); } for (i, o) in w.iter_mut().enumerate() { *o = (at(i & 127) / top * 32_000.) as i16; }
+        }
+        Pool { v: [Voice { on: false, up: false, kind: 0, air: false, age: 0, gate: 0, f: 0., df: 0., vol: 0., e: 0., eb: 0., ph: [0; 2], amp: [0; 2] }; ALL], tails: [Tail { left: 0, wave: [0; 2], ph: [0; 2], inc: [0; 2], amp: [0; 2] }; 6], waves, lfo: 0, bus: 0., airy: 0. }
     }
-    /// Called once a frame.
-    pub fn cue(&mut self, c: Cue) { self.mode = c.season; self.night = c.night; }
-    pub fn note(&mut self, n: usize) { self.play(Tone::Flute, SCALE[n % 5], 0., 0.55, 0.5); }
-    fn music(&mut self) {
-        self.beat += 1;
-        if self.beat < if self.night { RATE * 7 / 10 } else { RATE / 2 } { return; }
-        self.beat = 0; self.step += 1;
-        const MODES: [[u8; 5]; 4] = [[0, 2, 4, 7, 9], [0, 2, 4, 6, 9], [0, 3, 5, 7, 10], [0, 2, 3, 7, 8]];
-        let s = &MODES[self.mode as usize & 3];
-        let root = [0i32, -3, 5, -5][(self.step / 8 % 4) as usize];
-        if self.step % 8 == 0 { let f = semis(261.63, root); self.play(Tone::Chime, f, 0., 3.0, 0.16); }
-        let p = if self.night { 0.25 } else { 0.42 };
-        if self.rng.f() < p { let k = s[(self.rng.next() % 5) as usize] as i32 + 12 * (self.rng.next() % 2) as i32; self.play(Tone::Chime, semis(523.25, k), 0., 1.8, 0.09); }
+    fn waves_of(k: u8) -> ([u8; 2], f32) { match k { 0 => ([FLUTE, NOISE], 1.), 1 => ([SINE, SINE], 2.76), 2 => ([FLUTE, FLUTE], 1.), 3 => ([WHALE, WHALE], 1.), _ => { let i = &INSTS[(k - 4) as usize % INSTS.len()]; ([i.a, i.b], i.ratio) } } }
+    /// A free voice in a range, or the quietest one, which fades away on a tail. Held notes are given up last.
+    fn claim(&mut self, from: usize, to: usize) -> usize {
+        let mut best = from; let mut low = i32::MAX;
+        for k in from..to { let v = &self.v[k]; if !v.on { best = k; low = 0; break; } let l = if v.up { i32::MAX - 1 } else { v.amp[0].max(v.amp[1]) + if v.kind > 3 && v.age < v.gate && INSTS[(v.kind - 4) as usize % INSTS.len()].keep > 0. { ONE as i32 / 8 } else { 0 } }; if l < low { low = l; best = k; } }
+        let v = self.v[best];
+        if v.on && low > 0 { let left = |t: &Tail| if t.left == 0 { -1 } else { t.amp[0].max(t.amp[1]) }; let mut t = 0; for k in 1..6 { if left(&self.tails[k]) < left(&self.tails[t]) { t = k; } } let (wave, r) = Self::waves_of(v.kind); self.tails[t] = Tail { left: 4, wave, ph: v.ph, inc: [v.f as u32, (v.f * r) as u32], amp: v.amp }; }
+        best
     }
-    pub fn render(&mut self, out: &mut [i16]) {
-        for o in out.iter_mut() {
-            self.music();
-            let n = (self.rng.next() >> 16) as f32 / 32768.0 - 1.0;
-            self.wind_ph += 0.0045; if self.wind_ph > 256.0 { self.wind_ph -= 256.0; }
-            self.lp += (n - self.lp) * 0.035;
-            let mut s = self.lp * (0.10 + 0.07 * self.tab[self.wind_ph as usize & 255]);
-            for v in self.v.iter_mut().filter(|v| v.on) {
-                let k = v.t as f32 / v.len as f32;
-                let i = v.ph as i32 as usize;
-                let a = self.tab[i & 255];
-                let att = (v.t as f32 * 0.006).min(1.0);
-                s += v.vol * match v.tone {
-                    Tone::Flute => att * (1.0 - k) * (1.0 + k) * (a * 0.8 + 0.22 * self.tab[i * 2 & 255] + 0.08 * self.tab[i * 3 & 255] + n * 0.03),
-                    Tone::Chime => { let e = (1.0 - k) * (1.0 - k); e * e * (a + 0.35 * e * self.tab[(v.ph * 2.76) as i32 as usize & 255]) }
-                    Tone::Blip => (1.0 - k) * (a + 0.3 * self.tab[i * 2 & 255]),
-                    Tone::Whale => { let e = if k < 0.3 { k * 3.3 } else { (1.0 - k) * 1.42 }; e * (a + 0.4 * self.tab[i * 2 & 255] + 0.2 * self.tab[i * 3 & 255]) }
-                };
-                let vib = if v.tone == Tone::Flute { 1.0 + 0.004 * self.tab[(v.t >> 3) as usize & 255] } else { 1.0 };
-                v.ph += v.f * vib; if v.ph >= 25600.0 { v.ph -= 25600.0; }
-                v.f += v.df; v.t += 1;
-                if v.t >= v.len || v.f <= 0.0 { v.on = false; }
+    /// A note of the band: an instrument, a pitch in Hz, how many blocks it is held, how loud.
+    pub fn strike(&mut self, inst: u8, hz: f32, gate: u16, vol: f32, air: bool) {
+        // What lives in the air never takes a voice from the music.
+        if air && !self.v[GAME..].iter().any(|v| !v.on) { return; }
+        let k = self.claim(GAME, ALL); self.v[k] = Voice { on: true, up: true, kind: inst + 4, air, age: 0, gate, f: hz * STEP, df: 0., vol, e: 0., eb: 1., ph: [0; 2], amp: [0; 2] };
+    }
+    fn tone(&mut self, tone: Tone, f: f32, glide: f32, secs: f32, vol: f32) {
+        let k = self.claim(0, GAME); let n = clamp(secs * TICKS, 2., 60_000.);
+        self.v[k] = Voice { on: true, up: false, kind: tone as u8, air: false, age: 0, gate: n as u16, f: f * STEP, df: glide * STEP / TICKS, vol: clamp(vol, 0., 1.2), e: 0., eb: recip(n), ph: [0; 2], amp: [0; 2] };
+    }
+    fn block(&mut self, m: &mut Mix, n: &Mix) {
+        self.lfo = self.lfo.wrapping_add((5.3 / TICKS * 4_294_967_296.) as u32); let wob = self.waves[0][(self.lfo >> 25) as usize] as f32 * (1. / 32_000.); let Pool { v, tails, waves, bus, airy, .. } = self;
+        for v in v.iter_mut().filter(|v| v.on) {
+            // How loud each oscillator is at the end of this block, and how high it sounds.
+            let (wave, ratio) = Self::waves_of(v.kind); let mut end = false; let mut f = v.f; let (mut a, mut b);
+            if v.kind < 4 {
+                let k = v.age as f32 * v.eb + v.eb; let q = 1. - k; end = v.age + 1 >= v.gate; b = 0.;
+                match v.kind {
+                    0 => { let e = (v.age as f32 * 0.192 + 0.192).min(1.) * q * (1. + k); a = e * FL; b = e * 0.03; f *= 1. + 0.004 * wob * (v.age as f32 * 0.02).min(1.); }
+                    1 => { let e = q * q; a = e * e; b = 0.35 * a * e; }
+                    2 => a = q * 1.25 * FL,
+                    _ => a = WH * if k < 0.3 { k * 3.3 } else { q * 1.42 },
+                }
+                v.f += v.df; if v.f < 30. * STEP { end = true; } a *= v.vol; b *= v.vol;
+            } else {
+                let i = &INSTS[(v.kind - 4) as usize % INSTS.len()]; let held = v.age < v.gate;
+                if v.up { v.e += i.rise; if v.e >= 1. { v.e = 1.; v.up = false; } if !held { v.up = false; } } else if held { v.e = i.keep + (v.e - i.keep) * i.fall; } else { v.e *= i.off; }
+                if !v.up { v.eb *= if held { i.fall_b } else { i.fall_b.min(i.off) }; }
+                a = v.e; b = i.mix * if i.fall_b >= 1. { v.e } else if v.up { v.e } else { v.eb };
+                if !v.up && a < 0.005 && b < 0.005 { end = true; }
+                if i.shake > 0. { let s = 1. - i.deep * (0.5 + 0.5 * waves[0][((v.age as f32 * i.shake) as i32 & 127) as usize] as f32 * (1. / 32_000.)); a *= s; b *= s; }
+                if i.vib > 0. { f *= 1. + i.vib * wob * (v.age as f32 * 0.008).min(1.); }
+                if v.age < 60 { v.f *= i.glide; }
+                let g = v.vol * if v.air { *airy } else { *bus }; a *= g; b *= g;
             }
-            *o = (clamp(s * self.volume, -1.0, 1.0) * 30000.0) as i16;
+            if end { a = 0.; b = 0.; } let to = [(clamp(a, 0., 1.5) * ONE) as i32, (clamp(b, 0., 1.5) * ONE) as i32]; f = clamp(f, 0., 1.9e9);
+            if to[0] | v.amp[0] != 0 { if wave[0] == NOISE { hiss(m, n, &mut v.amp[0], to[0]); } else { osc(m, &waves[wave[0] as usize], &mut v.ph[0], f as u32, &mut v.amp[0], to[0]); } }
+            if to[1] | v.amp[1] > 1000 { if wave[1] == NOISE { hiss(m, n, &mut v.amp[1], to[1]); } else if f * ratio < 1.9e9 { osc(m, &waves[wave[1] as usize], &mut v.ph[1], (f * ratio) as u32, &mut v.amp[1], to[1]); } }
+            v.age = v.age.saturating_add(1); if end { v.on = false; }
+        }
+        for t in tails.iter_mut().filter(|t| t.left > 0) { for k in 0..2 { let to = t.amp[k] / t.left as i32 * (t.left as i32 - 1); if t.wave[k] == NOISE { hiss(m, n, &mut t.amp[k], to); } else if t.inc[k] < 1_900_000_000 { osc(m, &waves[t.wave[k] as usize], &mut t.ph[k], t.inc[k], &mut t.amp[k], to); } } t.left -= 1; }
+    }
+}
+
+pub struct Synth { pool: Pool, pub band: Band, /** The state of the noise; the test tool sets 0 for none, to look for clicks. */ pub noise: u32, /** The wind and the water: two filters on the noise, and their loudness. */ low: i32, high: i32, air: i32, lim: f32, vol: f32, buf: [i16; BLOCK], at: u8, pub volume: f32 }
+impl Synth {
+    pub fn new() -> Self { Synth { pool: Pool::new(), band: Band::new(), noise: 77, low: 0, high: 0, air: 0, lim: 1., vol: 0., buf: [0; BLOCK], at: BLOCK as u8, volume: 0.7 } }
+    /// An effect: a pitch in Hz, how fast it rises, how long and how loud.
+    pub fn play(&mut self, tone: Tone, f: f32, glide: f32, secs: f32, vol: f32) { if matches!(tone, Tone::Chime | Tone::Whale) { self.band.heard(false); } self.pool.tone(tone, f, glide, secs, vol); }
+    /// Called once a frame.
+    pub fn cue(&mut self, c: Cue) { self.band.cue(c); }
+    /// A note of the player's.
+    pub fn note(&mut self, n: usize) { self.band.heard(true); self.play(Tone::Flute, SCALE[n % 5], 0., 0.55, 0.5); }
+    fn block(&mut self) {
+        let mut m = [0i32; BLOCK]; let mut n = [0i32; BLOCK]; let mut r = self.noise; if r != 0 { for n in n.iter_mut() { r = r.wrapping_mul(1_664_525).wrapping_add(1_013_904_223); *n = r as i32 >> 16; } self.noise = r.max(1); }
+        self.band.tick(&mut self.pool); self.pool.block(&mut m, &n);
+        // Noise between two pitches: a breeze, a gale or ripples.
+        let (k1, k2, to) = self.band.air(); let to = (to * ONE) as i32; let step = (to - self.air) >> 5; let (mut a, mut lo, mut hi) = (self.air, self.low, self.high);
+        for (o, n) in m.iter_mut().zip(&n) { lo += ((*n << 6) - lo >> 8) * k1; hi += (lo - hi >> 8) * k2; *o += (lo - hi >> 6) * (a >> 8) >> 8; a += step; } self.air = to; self.low = lo; self.high = hi;
+        // The limiter turns loud moments down before they are heard; what still sticks out is rounded off. The player's volume comes last of all.
+        let mut top = 0i32; for o in &m { top = top.max(o.abs()); } let top = top as f32 * (1. / 4_194_304.);
+        let was = self.lim; let want = if top > 0.85 { 0.85 * recip(top) } else { 1. }; self.lim = if want < was { want } else { was + (want - was) * 0.012 };
+        let v0 = self.vol; let d = self.volume - v0; self.vol = if abs(d) < 0.002 { self.volume } else { v0 + d * 0.25 };
+        let (mut g, gs) = (was * (1. / 4_194_304.), (self.lim - was) * (1. / 4_194_304. / 32.)); let (mut v, vs) = (v0 * 30_000., (self.vol - v0) * (30_000. / 32.));
+        for (o, m) in self.buf.iter_mut().zip(&m) {
+            let mut x = *m as f32 * g; g += gs; v += vs;
+            if abs(x) > 0.85 { let t = (abs(x) - 0.85) * (1. / 0.15); let y = 0.85 + 0.15 * t * recip(1. + t); x = if x < 0. { -y } else { y }; }
+            *o = (x * v) as i32 as i16;
         }
     }
+    pub fn render(&mut self, out: &mut [i16]) {
+        let mut out = out;
+        while !out.is_empty() {
+            if self.at as usize >= BLOCK { self.block(); self.at = 0; }
+            let at = self.at as usize; let n = out.len().min(BLOCK - at); let (now, rest) = out.split_at_mut(n); now.copy_from_slice(&self.buf[at..at + n]); self.at += n as u8; out = rest;
+        }
+    }
+}
+impl Synth { /// No number inside has run away.
+    pub fn healthy(&self) -> bool { let ok = |x: f32| x.is_finite() && abs(x) < 1e10; ok(self.lim) && self.lim > 0. && ok(self.vol) && ok(self.pool.bus) && ok(self.pool.airy) && self.pool.v.iter().all(|v| !v.on || ok(v.f) && ok(v.e) && ok(v.eb) && ok(v.vol)) }
 }
 pub fn semis(f: f32, n: i32) -> f32 { let mut r = f; for _ in 0..n.abs() { r *= if n > 0 { 1.0594631 } else { 0.94387431 }; } r }
