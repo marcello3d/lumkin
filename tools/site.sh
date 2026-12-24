@@ -12,6 +12,6 @@ elif [ "$1" != device ]; then
 fi
 if [ "$1" != web ] && [ "$1" != playdate ]; then
   (cd device && PATH="$GCC:$PATH" cargo build --release --offline --bin lumkin --target-dir target/public --config "target.xtensa-esp32s3-none-elf.rustflags=['--remap-path-prefix=$HERE=lumkin','--remap-path-prefix=$HOME=home']")
-  tools/py/env/bin/esptool --chip esp32s3 elf2image --flash-mode dio --flash-freq 80m --flash-size 8MB -o site/files/lumkin-cardputer-adv.bin device/target/public/xtensa-esp32s3-none-elf/release/lumkin > /dev/null
+  tools/py/env/bin/esptool --chip esp32s3 elf2image --flash-mode dio --flash-freq 80m --flash-size 8MB -o site/files/lumkin-cardputer-adv.bin device/target/public/xtensa-esp32s3-none-elf/release/lumkin > /dev/null; python3 tools/site-full.py
 fi
 BAD=0; for f in $(find site -type f); do if strings "$f" | grep -qiE "$(id -un)|/Users/|cellosoft$(sed 's/^/|/' private-words.txt 2>/dev/null | tr -d '\n')"; then echo "PRIVATE WORDS IN $f"; BAD=1; fi; done; ls -la site/files; [ $BAD = 0 ] && echo "nothing private found"
