@@ -6,6 +6,7 @@ pub mod audio;
 pub mod font;
 pub mod game;
 pub mod gfx;
+#[cfg(feature = "mono")] pub mod crisp;
 pub mod math;
 #[cfg(feature = "mono")] pub mod grey;
 #[cfg(feature = "mono")] pub mod mono;

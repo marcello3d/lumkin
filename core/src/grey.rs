@@ -27,7 +27,9 @@ impl Tone {
 /// Where to paint. `who` is 1 between `who()` and `who_end()`.
 pub struct Paint { pub fb: *mut u8, pub zb: *mut u16, pub who: u32, pub tone: Tone,
     /// Nothing but sky so far, so depths need not be asked for.
-    pub bare: bool }
+    pub bare: bool,
+    /// The size of the picture, and whether it is the sharp layer of the characters, see `crisp.rs`.
+    pub w: usize, pub h: usize, pub fine: bool }
 /// The sky of this frame, for the few places where it shows further down than last time, see `Paint::sky`; and the rows down to which it was painted, and seen.
 struct Sky { fb: *mut u8, zb: *mut u16, up: f32, step: f32, z: i32, h: i32, a: i32, to: i32, low: i32, deep: i32 }
 static mut SKY: Sky = Sky { fb: core::ptr::null_mut(), zb: core::ptr::null_mut(), up: 0., step: 0., z: 0, h: 0, a: 0, to: H as i32, low: H as i32, deep: H as i32 };
@@ -79,9 +81,9 @@ impl Paint {
         // Corners in 1/65536 pixels, half a pixel on: their whole parts name the first pixel whose middle lies past them.
         let f = |v: f32| (v * 65536.0 + 32768.0) as i32; let (xa, xb, xc) = (f(a.x), f(b.x), f(c.x)); let (x0, x1) = (xa.min(xb).min(xc), xa.max(xb).max(xc));
         // Very many are so small, or so thin, that no pixel's middle lies in them.
-        let (l, r) = ((x0 >> 16).max(0), (x1 >> 16).min(W as i32)); if l >= r { return; }
+        let (l, r) = ((x0 >> 16).max(0), (x1 >> 16).min(self.w as i32)); if l >= r { return; }
         let (mut p, mut q, mut r) = (a, b, c); if p.y > q.y { core::mem::swap(&mut p, &mut q); } if q.y > r.y { core::mem::swap(&mut q, &mut r); } if p.y > q.y { core::mem::swap(&mut p, &mut q); }
-        let (yp, yr) = (f(p.y), f(r.y)); let mut y = (yp >> 16).max(0); let y1 = (yr >> 16).min(H as i32); if y >= y1 { return; }
+        let (yp, yr) = (f(p.y), f(r.y)); let mut y = (yp >> 16).max(0); let y1 = (yr >> 16).min(self.h as i32); if y >= y1 { return; }
         const FAR: i32 = 8000 << 16; if x0 < -FAR || yp < -FAR || x1 > FAR || yr > FAR { return; }
         let kind = if mode & 8 == 0 { mode } else { 0 };
         let hue = |s: &Sv| if kind == 0 { self.tone.of(&s.c, self.who != 0) } else { self.thin(kind, &s.c) }; let (ga, gb, gc) = (hue(a), hue(b), hue(c));
@@ -101,12 +103,12 @@ impl Paint {
         loop {
             if y == turn { (sx, sd) = edge(q, r, y); turn = -1; }
             let (l, e) = if lx < sx { (lx >> 16, sx >> 16) } else { (sx >> 16, lx >> 16) }; lx = lx.wrapping_add(ld); sx = sx.wrapping_add(sd);
-            let (x0, n) = (l.max(0), e.min(W as i32) - l.max(0));
+            let (mut x0, mut x1) = (l.max(0), e.min(self.w as i32)); if self.fine { if kind == 0 { if x0 < x1 { crate::crisp::touch(y as usize, x0 as usize, x1 as usize); } } else { let s = crate::crisp::span(y as usize); x0 = x0.max(s.0); x1 = x1.min(s.1); } } let n = x1 - x0;
             if n > 0 {
                 let mut row = Row { x: x0 as usize, n: n as usize, w: w.wrapping_add(wx.wrapping_mul(x0)) as u32, dw: wx as u32, v: v.wrapping_add(vx.wrapping_mul(x0)), dv: vx };
                 let (we, ve) = ((row.w as i32).wrapping_add(wx.wrapping_mul(n - 1)), row.v.wrapping_add(vx.wrapping_mul(n - 1)));
                 if (row.v | ve) as u32 >> 24 != 0 || (row.w as i32 | we) < 0 { row.mend(we, ve); }
-                let at = y as usize * W + row.x; debug_assert!(at + row.n <= W * H);
+                let at = y as usize * self.w + row.x; debug_assert!(at + row.n <= self.w * self.h);
                 unsafe { if kind == 0 && grain.is_none() { span(self.fb.add(at), self.zb.add(at), row.n, row.w, row.dw, row.v as u32, row.dv as u32, self.who); } else if let Some(g) = &grain { g.row(self, &row, y as usize); } else { self.glaze(kind, &row, y as usize); } }
             }
             w = w.wrapping_add(wy); v = v.wrapping_add(vy); y += 1; if y >= y1 { return; }
@@ -114,7 +116,7 @@ impl Paint {
     }
     /// A see-through row: light added, light taken away, or three parts new to one part old. What is under it stays who it was.
     #[inline(never)] unsafe fn glaze(&self, kind: u8, r: &Row, y: usize) { unsafe {
-        let at = y * W + r.x; let (f, z) = (self.fb.add(at), self.zb.add(at)); let (mut w, mut v) = (r.w, r.v);
+        let at = y * self.w + r.x; let (f, z) = (self.fb.add(at), self.zb.add(at)); let (mut w, mut v) = (r.w, r.v);
         for i in 0..r.n {
             if w >> 14 >= *z.add(i) as u32 { let o = *f.add(i) as i32; let s = v >> 16; let l = o & 0xfe; let odd = (r.x + i ^ y) as i32 & 1;
                 let l = if kind == ADD { l + s + odd } else if kind == DARK { l * (256 - s) >> 8 } else { l + 3 * s >> 2 }; *f.add(i) = (l.clamp(0, 255) & 0xfe | o & 1) as u8; }
@@ -123,11 +125,11 @@ impl Paint {
     } }
     /// Discs: `soft` 0 is solid, 1 adds light that fades to the rim, 2 is a puff of mist, 3 is solid and hides what lies behind.
     #[inline(never)] pub unsafe fn disc(&self, cx: f32, cy: f32, r: f32, c: V3, soft: u8, w: u16) {
-        let (y0, y1) = (clamp(cy - r, 0., H as f32) as usize, clamp(cy + r + 1., 0., H as f32) as usize); if y0 >= y1 || cx + r < 0. || cx - r > W as f32 { return; }
+        let (y0, y1) = (clamp(cy - r, 0., self.h as f32) as usize, clamp(cy + r + 1., 0., self.h as f32) as usize); if y0 >= y1 || cx + r < 0. || cx - r > self.w as f32 { return; }
         let ir = div(1.0, r * r); let l = if soft == 3 { self.tone.of(&c, self.who != 0) } else { plain(c) } >> 16; let new = (l & 0xfe | self.who as i32) as u8;
         for y in y0..y1 {
-            let dy = y as f32 + 0.5 - cy; let half = sqrt(r * r - dy * dy); let (x0, x1) = (clamp(cx - half + 0.5, 0., W as f32) as usize, clamp(cx + half + 0.5, 0., W as f32) as usize); if x0 >= x1 { continue; }
-            let n = x1 - x0; let (f, z) = unsafe { (self.fb.add(y * W + x0), self.zb.add(y * W + x0)) };
+            let dy = y as f32 + 0.5 - cy; let half = sqrt(r * r - dy * dy); let (mut x0, mut x1) = (clamp(cx - half + 0.5, 0., self.w as f32) as usize, clamp(cx + half + 0.5, 0., self.w as f32) as usize); if self.fine && soft < 3 { let s = crate::crisp::span(y); x0 = x0.max(s.0 as usize); x1 = x1.min(s.1 as usize); } if x0 >= x1 { continue; } if self.fine && soft == 3 { crate::crisp::touch(y, x0, x1); }
+            let n = x1 - x0; let (f, z) = unsafe { (self.fb.add(y * self.w + x0), self.zb.add(y * self.w + x0)) };
             if soft == 3 { for i in 0..n { unsafe { if *z.add(i) <= w { *z.add(i) = w; *f.add(i) = new; } } } continue; }
             if soft == 0 { for i in 0..n { unsafe { if self.bare || *z.add(i) <= w { let p = f.add(i); *p = *p & 1 | new & 0xfe; } } } continue; }
             unsafe { self.haze(x0 & !1, x1 + 1 & !1, y, dy, cx, ir, l, soft == 2, w); }
@@ -137,7 +139,7 @@ impl Paint {
     #[inline(never)] unsafe fn haze(&self, x0: usize, x1: usize, y: usize, dy: f32, cx: f32, ir: f32, l: i32, mist: bool, w: u16) { unsafe {
         let dx = x0 as f32 + 1.0 - cx; let ir = ir * 65536.0; let mut k = (65536.0 - (dx * dx + dy * dy) * ir) as i32; let mut dk = (-(4.0 * dx + 4.0) * ir) as i32; let ddk = (-8.0 * ir) as i32;
         // The two pixels are kept 16 bits apart in one word, and so are the pattern that hides the steps and the brightness.
-        let two = (l as u32 & 0xfe) * 0x1_0001; let nudge = [0x100 << 16 | 0, 0x80 << 16 | 0x180][y & 1]; let mut p = self.fb.add(y * W + x0) as *mut u16; let end = self.fb.add(y * W + x1) as *mut u16; let mut z = self.zb.add(y * W + x0); let bare = self.bare;
+        let two = (l as u32 & 0xfe) * 0x1_0001; let nudge = [0x100 << 16 | 0, 0x80 << 16 | 0x180][y & 1]; let mut p = self.fb.add(y * self.w + x0) as *mut u16; let end = self.fb.add(y * self.w + x1) as *mut u16; let mut z = self.zb.add(y * self.w + x0); let bare = self.bare;
         while p != end {
             if k > 0 { let q = ((k >> 8) * (k >> 8) >> 8) as u32; let o = *p as u32; let u = o & 0xfe | (o & 0xfe00) << 8;
                 let v = if mist { let q = q * 3 >> 2; u * (256 - q) + two * q + nudge >> 8 & 0x00fe_00fe } else { let v = u + ((two * q + nudge) >> 8 & 0x00fe_00fe); let over = v & 0x0100_0100; (v | over - (over >> 8)) & 0x00fe_00fe };
@@ -147,7 +149,7 @@ impl Paint {
         }
     } }
     pub unsafe fn dot(&self, x: i32, y: i32, size: i32, w: u16, c: V3) {
-        let l = (plain(c) >> 16) as u8 & 0xfe; for j in y.max(0)..(y + size).min(H as i32) { for i in x.max(0)..(x + size).min(W as i32) { let k = j as usize * W + i as usize; unsafe { if *self.zb.add(k) <= w { let p = self.fb.add(k); *p = *p & 1 | l; } } } }
+        let l = (plain(c) >> 16) as u8 & 0xfe; for j in y.max(0)..(y + size).min(self.h as i32) { for i in x.max(0)..(x + size).min(self.w as i32) { let k = j as usize * self.w + i as usize; unsafe { if *self.zb.add(k) <= w { let p = self.fb.add(k); *p = *p & 1 | l; } } } }
     }
     /// The sky's shades from top to bottom, and depths cleared. `land`: the ground comes next, and covers the lower part of all this for good. Then only as many
     /// rows are painted as showed any sky last time, and a few more; should that not do, `gap` fills in what is missing.
@@ -185,7 +187,7 @@ impl Grain {
     }
     /// Safety: as for `span`.
     #[inline(never)] unsafe fn row(&self, p: &Paint, r: &Row, y: usize) { unsafe {
-        let at = y * W + r.x; let (mut f, mut z) = (p.fb.add(at), p.zb.add(at)); let (mut w, mut v, mut n) = (r.w, r.v - self.low, r.n);
+        let at = y * p.w + r.x; let (mut f, mut z) = (p.fb.add(at), p.zb.add(at)); let (mut w, mut v, mut n) = (r.w, r.v - self.low, r.n);
         let mut t = self.u + self.dx * (r.x as f32 + 0.5 - self.ax) + self.dy * (y as f32 + 0.5 - self.ay);
         let at = |t: V3| { let q = div(4096.0, t.z.max(60.0)); ((t.x * q) as i32, (t.y * q) as i32) }; let (mut u0, mut v0) = at(t);
         while n > 0 {

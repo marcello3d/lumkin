@@ -1,7 +1,7 @@
 //! `tune`: writes the music of every place to WAV files, without a sound device, and checks it: `tune` for everything, `tune notes` for the themes as note names only, `tune picture NAME...` for what sounds when.
 use lumkin_core::{audio::*, music::*};
 const DIR: &str = "shots/tune"; const N: usize = 533;
-fn instructions() -> u64 { #[cfg(target_os = "macos")] { extern "C" { fn proc_pid_rusage(pid: i32, flavor: i32, buf: *mut u64) -> i32; } let mut b = [0u64; 64]; unsafe { proc_pid_rusage(std::process::id() as i32, 4, b.as_mut_ptr()); } b[31] } #[cfg(not(target_os = "macos"))] 0 }
+pub fn instructions() -> u64 { #[cfg(target_os = "macos")] { extern "C" { fn proc_pid_rusage(pid: i32, flavor: i32, buf: *mut u64) -> i32; } let mut b = [0u64; 64]; unsafe { proc_pid_rusage(std::process::id() as i32, 4, b.as_mut_ptr()); } b[31] } #[cfg(not(target_os = "macos"))] 0 }
 /// What the synth before this one cost with all eight voices on (flutes, the dearest), and its music alone; measured in this same way.
 const OLD: (f64, f64) = (592., 209.); const OLD_SIZE: usize = 1288;
 fn day(tune: Tune) -> Cue { Cue { tune, season: 1, night: false, asleep: false, riding: false, told: false, playing: false } }
@@ -129,4 +129,15 @@ pub fn run(only: Option<&str>) {
     // Volume 0 is silent, and turning it does not click.
     { let (mut s, mut r) = clean(); play(&mut s, 16., &mut r, |t, s| { s.cue(day(Tune::Land(0))); s.volume = [0., 0.035, 0.07, 0.125, 0.2, 0.31, 0.46, 0.68, 1.][(t / 1.0) as usize % 9]; }); let q = r.out[9 * 15990 + 2000..158_000].iter().all(|x| *x == 0); let c = click(&r.out); say(q && c.0 < 2., format!("volume keys: silent at 0 {q}, click {:.1}", c.0)); }
     println!("{bad} wrong");
+}
+
+/// One number for some minutes of sound: every tune by day and night, with everything on, and twenty minutes of anything.
+pub fn hash() -> u64 {
+    let mut h = 0xcbf2_9ce4_8422_2325u64; let mut eat = |b: &[i16]| for x in b { h = (h ^ *x as u16 as u64).wrapping_mul(0x100_0000_01b3); }; let mut b = [0i16; N];
+    let tunes: Vec<Tune> = [Tune::Title, Tune::Hatch, Tune::Indoors, Tune::Race, Tune::Listen, Tune::Cocoon, Tune::Ending].into_iter().chain((0..9).map(Tune::Land)).collect();
+    for t in &tunes { for k in 0..4 { let mut s = Synth::new(); s.volume = [1., 0.46, 1., 0.2][k]; for f in 0..1200 { s.cue(Cue { night: k == 1, told: k > 1, riding: k == 3, season: k as u8, ..day(*t) }); if k == 2 && f % 50 == 0 { s.note(f / 50 % 5); } s.render(&mut b); eat(&b); } } }
+    let mut s = Synth::new(); s.volume = 1.; let mut r = lumkin_core::math::Rng(99); let mut c = day(Tune::Title);
+    for _ in 0..36_000 { let x = r.next(); if x & 63 == 0 { c = Cue { tune: tunes[r.next() as usize % tunes.len()], season: (r.next() % 4) as u8, night: r.next() & 4 > 0, asleep: r.next() % 9 == 0, riding: r.next() & 4 > 0, told: r.next() & 4 > 0, playing: r.next() & 4 > 0 }; }
+        s.cue(c); if x >> 8 & 31 == 0 { s.note((x >> 16) as usize % 5); } if x >> 13 & 31 == 0 { s.play([Tone::Flute, Tone::Chime, Tone::Blip, Tone::Whale][(x >> 20 & 3) as usize], r.range(40., 3000.), r.range(-3000., 3000.), r.range(0., 3.), r.range(0., 0.5)); } s.render(&mut b); eat(&b); }
+    h
 }

@@ -102,12 +102,14 @@ pub fn light(g: &mut Gfx, p: V3, r: f32, c: V3, dot: bool) { let q = wait(); if 
 pub fn flush(g: &mut Gfx) {
     g.wait = false; let q = wait(); let (ns, nl) = (q.ns, q.nl); (q.ns, q.nl) = (0, 0);
     let (fb, zb) = g.raw(); let (mut n, mut odd) = (0, 0); let tone = g.whom().1; let s = shelf();
+    // First the land's things, then the characters, who have a sharper picture of their own.
+    for sharp in [false, true] { if sharp { paint::<false>(fb, zb, n); n = 0; } let (k, wide, high) = if sharp { (crate::crisp::K, crate::crisp::FW, crate::crisp::FH) } else { (1., W, H) };
     for (i, shot) in q.shot[..ns].iter().enumerate() {
-        let f = film(shot.film as usize); if s.toned == 0 && s.now & 1 == 0 && far(&f.tone, &tone) { s.toned = 1; f.tone = tone; tint(f); }
-        if n + f.nt > NT { paint(fb, zb, n); n = 0; }
-        project(g, f, &shot.m); let was = n; (n, odd) = pick(f, i as u32, n, odd); g.tris += (n - was) as u32;
-    }
-    paint(fb, zb, n); if odd > 0 { others(g, &q.shot, odd); } let who = g.whom().0;
+        let f = film(shot.film as usize); if f.who != sharp { continue; } if s.toned == 0 && s.now & 1 == 0 && far(&f.tone, &tone) { s.toned = 1; f.tone = tone; tint(f); }
+        if n + f.nt > NT { if sharp { let (fb, zb) = crate::crisp::buffers(); paint::<true>(fb, zb, n); } else { paint::<false>(fb, zb, n); } n = 0; }
+        project(g, f, &shot.m, k); let was = n; (n, odd) = pick(f, i as u32, n, odd, wide, high); g.tris += (n - was) as u32;
+    } }
+    { let (fb, zb) = crate::crisp::buffers(); paint::<true>(fb, zb, n); } if odd > 0 { others(g, &q.shot, odd); } let who = g.whom().0;
     for shot in &q.shot[..ns] { let f = film(shot.film as usize); if f.ns > 0 || f.eyes.is_some() { if f.who { g.who(); } else { g.who_end(); } rest(g, f, &shot.m, shot.shut); } }
     if who { g.who(); } else { g.who_end(); }
     for l in &q.light[..nl] { if l.dot { g.dot(l.p, l.r as i32, l.c); } else { g.glow(l.p, l.r, l.c); } }
@@ -123,9 +125,9 @@ fn grey(t: &Tone, c: u16, who: bool) -> u8 { (t.of(&rgb5(c), who) >> 16) as u8 &
 fn veiled(g: &Gfx, f: &Film, p: V3) -> (u32, u32) { let k = (g.veil(p) * 256.) as u32; if k == 0 { return (256, 0); } (256 - k, (grey(&f.tone, colour(g.env.horizon), f.who) as u32 & 254) * k) }
 /// All corners onto the screen.
 #[inline(never)]
-fn project(g: &Gfx, f: &Film, m: &M) {
+fn project(g: &Gfx, f: &Film, m: &M, k: f32) {
     const K: f32 = 1.0 / GRID; let row = |a: V3, s: f32| v3(m.x.dot(a), m.y.dot(a), m.z.dot(a)) * (s * K); let d = m.t - g.eye;
-    let (rx, ry, rz) = (row(g.rt, g.focal * 16.), row(v3(0., 1., 0.), g.focal * -16.), row(g.fw, 1.)); let (tx, ty, tz) = (d.dot(g.rt) * g.focal * 16., d.y * g.focal * -16., d.dot(g.fw)); let (cx, cy) = (W as f32 * 8., g.cy * 16.);
+    let (rx, ry, rz) = (row(g.rt, g.focal * 16. * k), row(v3(0., 1., 0.), g.focal * -16. * k), row(g.fw, 1.)); let (tx, ty, tz) = (d.dot(g.rt) * g.focal * 16. * k, d.y * g.focal * -16. * k, d.dot(g.fw)); let (cx, cy) = (W as f32 * 8. * k, g.cy * 16. * k);
     let out = unsafe { &mut *addr_of_mut!(SEEN) }; let (keep, fog) = veiled(g, f, m.t);
     for (o, v) in out[..f.nv].iter_mut().zip(&f.v[..f.nv]) {
         let (x, y, z) = (v.p[0] as f32, v.p[1] as f32, v.p[2] as f32); let e = x * rz.x + y * rz.y + z * rz.z + tz;
@@ -137,7 +139,7 @@ fn project(g: &Gfx, f: &Film, m: &M) {
 }
 /// Picks the triangles that face us, lie in the picture and cover the middle of at least one pixel, as far as their box can tell. Those that are not plain go to a list of their own.
 #[inline(never)]
-fn pick(f: &Film, shot: u32, mut n: usize, mut odd: usize) -> (usize, usize) {
+fn pick(f: &Film, shot: u32, mut n: usize, mut odd: usize, wide: usize, high: usize) -> (usize, usize) {
     let seen = unsafe { &*addr_of!(SEEN) }; let out = unsafe { &mut *addr_of_mut!(SHOW) };
     for t in f.t[..f.nt].iter() { let t = *t;
         let (a, b, c) = unsafe { (seen.get_unchecked((t & 1023) as usize), seen.get_unchecked((t >> 10 & 1023) as usize), seen.get_unchecked((t >> 20 & 1023) as usize)) };
@@ -147,7 +149,7 @@ fn pick(f: &Film, shot: u32, mut n: usize, mut odd: usize) -> (usize, usize) {
         let ((ax, ay), (bx, by), (cx, cy)) = (a.xy(), b.xy(), c.xy());
         let area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay); if area == 0 || area > 0 && t >> 30 != 0 { continue; }
         let span = |p: i32, q: i32, r: i32, end: i32| (p.min(q).min(r) + 8 >> 4).max(0) < (p.max(q).max(r) + 8 >> 4).min(end);
-        if !span(ax, bx, cx, W as i32) || !span(ay, by, cy, H as i32) { continue; }
+        if !span(ax, bx, cx, wide as i32) || !span(ay, by, cy, high as i32) { continue; }
         if t >> 31 != 0 && (t >> 30 == 2 || a.w >> 16 > CLOSE) { put(); continue; }
         if n < NT { out[n] = face; n += 1; }
     }
@@ -159,26 +161,27 @@ const ROCK: u8 = TEXTURED + crate::tex::STONE; const BARE: i16 = i16::MIN; const
 /// The plain triangles, all in whole numbers but for the slopes of depth and brightness of the larger ones. This runs a few hundred times a frame, so all of it together
 /// with its rows must stay well below the 4 KB of code that the chip holds close by.
 #[inline(never)]
-fn paint(fb: *mut u8, zb: *mut u16, n: usize) {
+fn paint<const SHARP: bool>(fb: *mut u8, zb: *mut u16, n: usize) {
+    let (wide, high) = if SHARP { (crate::crisp::FW, crate::crisp::FH) } else { (W, H) };
     let show = unsafe { &*addr_of!(SHOW) };
     for face in &show[..n] {
         let Face([a, b, c]) = *face; let who = a.w & 1;
         // From top to bottom. Whole words compare by y first.
         let (mut p, mut q, mut r) = (a.at as i32, b.at as i32, c.at as i32); if p > q { core::mem::swap(&mut p, &mut q); } if q > r { core::mem::swap(&mut q, &mut r); } if p > q { core::mem::swap(&mut p, &mut q); }
-        let x = |p: i32| p as i16 as i32; let row = |p: i32| ((p >> 16) + 8) >> 4; let mut y = row(p).max(0); let y1 = row(r).min(H as i32); if y >= y1 { continue; }
+        let x = |p: i32| p as i16 as i32; let row = |p: i32| ((p >> 16) + 8) >> 4; let mut y = row(p).max(0); let y1 = row(r).min(high as i32); if y >= y1 { continue; }
         // Where a side crosses the middle of row `y` and its step from row to row, in 1/65536 pixels, half a pixel on: the whole part names the first pixel whose middle lies past it.
         let edge = |s: i32, t: i32, y: i32| { let m = ((x(t) - x(s)) << 12) / ((t >> 16) - (s >> 16)); ((x(s) << 12) + 32768 + m * (y * 16 + 8 - (s >> 16)), m << 4) };
         let ym = row(q).clamp(y, y1); let (mut lx, ld) = edge(p, r, y); let (mut sx, mut sd) = (0, 0); let mut turn = y; if y < ym { (sx, sd) = edge(p, q, y); turn = ym; }
         let ((ax, ay), (bx, by), (cx, cy)) = (a.xy(), b.xy(), c.xy()); let area = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay);
-        let grey = |s: &Seen| (s.w & 254) as i32; let near = |s: &Seen| (s.w >> 16) as i32; let mut f = unsafe { fb.add(y as usize * W) }; let mut z = unsafe { zb.add(y as usize * W) };
+        let grey = |s: &Seen| (s.w & 254) as i32; let near = |s: &Seen| (s.w >> 16) as i32; let mut f = unsafe { fb.add(y as usize * wide) }; let mut z = unsafe { zb.add(y as usize * wide) };
         if area.abs() < 14 * 256 {
             // Small ones get one brightness and one depth.
             let w = (near(&a) + near(&b) + near(&c)) as u32 * 21845 >> 16; let v = ((grey(&a) + grey(&b) + grey(&c)) as u32 * 21846 >> 16 & 0xfe) | who;
             loop {
                 if y == turn { (sx, sd) = edge(q, r, y); turn = -1; }
-                let (l, e) = if lx < sx { (lx >> 16, sx >> 16) } else { (sx >> 16, lx >> 16) }; lx = lx.wrapping_add(ld); sx = sx.wrapping_add(sd); let mut l = l.max(0) as usize; let e = e.min(W as i32);
+                let (l, e) = if lx < sx { (lx >> 16, sx >> 16) } else { (sx >> 16, lx >> 16) }; lx = lx.wrapping_add(ld); sx = sx.wrapping_add(sd); let mut l = l.max(0) as usize; let e = e.min(wide as i32); if SHARP && (l as i32) < e { crate::crisp::touch(y as usize, l, e as usize); }
                 while (l as i32) < e { unsafe { if *z.add(l) as u32 <= w { *z.add(l) = w as u16; *f.add(l) = v as u8; } } l += 1; }
-                y += 1; if y >= y1 { break; } unsafe { f = f.add(W); z = z.add(W); }
+                y += 1; if y >= y1 { break; } unsafe { f = f.add(wide); z = z.add(wide); }
             }
             continue;
         }
@@ -189,13 +192,13 @@ fn paint(fb: *mut u8, zb: *mut u16, n: usize) {
         let ((mut w, wx, wy), (mut v, vx, vy)) = (plan(near(&a), near(&b), near(&c), 16384.), plan(grey(&a), grey(&b), grey(&c), 65536.));
         loop {
             if y == turn { (sx, sd) = edge(q, r, y); turn = -1; }
-            let (l, e) = if lx < sx { (lx >> 16, sx >> 16) } else { (sx >> 16, lx >> 16) }; lx = lx.wrapping_add(ld); sx = sx.wrapping_add(sd); let x0 = l.max(0); let n = e.min(W as i32) - x0;
-            if n > 0 {
+            let (l, e) = if lx < sx { (lx >> 16, sx >> 16) } else { (sx >> 16, lx >> 16) }; lx = lx.wrapping_add(ld); sx = sx.wrapping_add(sd); let x0 = l.max(0); let n = e.min(wide as i32) - x0;
+            if n > 0 { if SHARP { crate::crisp::touch(y as usize, x0 as usize, (x0 + n) as usize); }
                 let (mut w0, mut v0, mut dw, mut dv) = (w.wrapping_add(wx.wrapping_mul(x0)), v.wrapping_add(vx.wrapping_mul(x0)), wx, vx); let (we, ve) = (w0.wrapping_add(wx.wrapping_mul(n - 1)), v0.wrapping_add(vx.wrapping_mul(n - 1)));
                 if (v0 | ve) as u32 >> 24 != 0 || (w0 | we) < 0 { (w0, dw, v0, dv) = mend(n, w0, we, v0, ve); }
                 unsafe { span(f.add(x0 as usize), z.add(x0 as usize), n as usize, w0 as u32, dw as u32, v0 as u32, dv as u32, who); }
             }
-            w = w.wrapping_add(wy); v = v.wrapping_add(vy); y += 1; if y >= y1 { break; } unsafe { f = f.add(W); z = z.add(W); }
+            w = w.wrapping_add(wy); v = v.wrapping_add(vy); y += 1; if y >= y1 { break; } unsafe { f = f.add(wide); z = z.add(wide); }
         }
     }
 }
@@ -215,7 +218,7 @@ fn others(g: &mut Gfx, shots: &[Shot], n: usize) {
     let odd = unsafe { &*addr_of!(ODD) }; let who = g.whom().0;
     for glass in [false, true] { for o in &odd[..n] {
         let (kind, shot) = (o.t >> 30, &shots[o.shot as usize]); if (kind == 2) != glass { continue; } let rock = kind == 3; let f = film(shot.film as usize); let (veil, far) = (g.veil(shot.m.t), g.env.horizon); let hue = |c: u16| { let c = rgb5(c); if veil > 0. { c.lerp(far, veil) } else { c } }; if f.who { g.who(); } else { g.who_end(); }
-        let at = |k: usize| { let i = (o.t >> (k * 10) & 1023) as usize; let s = &o.f.0[k]; let (x, y) = s.xy(); let [u, v] = if rock && f.uv[i][0] != BARE { f.uv[i] } else { [0; 2] }; if s.w == 0 { return Sv { x: 0., y: 0., w: 0., c: hue(f.c[i]), u, v }; } Sv { x: x as f32 * (1. / 16.), y: y as f32 * (1. / 16.), w: (s.w >> 16) as f32, c: hue(f.c[i]), u, v } };
+        let at = |k: usize| { let i = (o.t >> (k * 10) & 1023) as usize; let s = &o.f.0[k]; let (x, y) = s.xy(); let [u, v] = if rock && f.uv[i][0] != BARE { f.uv[i] } else { [0; 2] }; if s.w == 0 { return Sv { x: 0., y: 0., w: 0., c: hue(f.c[i]), u, v }; } let k = if f.who { 1. / (16. * crate::crisp::K) } else { 1. / 16. }; Sv { x: x as f32 * k, y: y as f32 * k, w: (s.w >> 16) as f32, c: hue(f.c[i]), u, v } };
         let v = [at(0), at(1), at(2)]; let mode = [OPAQUE, OPAQUE, HALF, ROCK][kind as usize]; if v.iter().all(|v| v.w > 0.) { g.tri_mode(mode, &v[0], &v[1], &v[2], false); continue; }
         let p = [0, 1, 2].map(|k| { let p = f.v[(o.t >> (k * 10) & 1023) as usize].p; shot.m.pt(v3(p[0] as f32, p[1] as f32, p[2] as f32) * (1. / GRID)) }); let z = p.map(|p| (p - g.eye).dot(g.fw) - NEAR * 1.02); let mut q = [Sv::default(); 4]; let mut m = 0;
         for i in 0..3 { let k = (i + 1) % 3; if z[i] >= 0. { q[m] = g.project(p[i], v[i].c).uv(v[i].u, v[i].v); m += 1; }
