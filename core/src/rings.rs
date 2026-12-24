@@ -39,6 +39,7 @@ impl Game {
     /// The spot at angle `a`, or None when it is out of sight or there is no ground. `wide` is how far a piece reaches to either side.
     fn spot(&self, g: &Gfx, m: &Rim, a: f32, wide: f32) -> Option<Spot> {
         let o = v3(cos(a), 0., sin(a)); let p = m.c + o * m.r; let e = v3(p.x - g.eye.x, 0., p.z - g.eye.z); let d2 = e.dot(e); if d2 > m.see * m.see { return None; }
+        #[cfg(feature = "mono")] let wide = if g.film { 1e3 } else { wide };
         let z = e.dot(g.fw); let x = e.dot(g.rt); if z < -wide || abs(x) > z.max(0.) * m.half + wide * 1.3 { return None; }
         if m.shut && e.dot(o) > 4. && g.eye.y < 5. { return None; } let y = self.world.ground(p.x, p.z)?; let p = v3(p.x, self.world.seat(g, v3(p.x, y, p.z)), p.z); let d = sqrt(d2);
         let mut h = smooth(m.see, m.see * 0.86, d);
@@ -143,8 +144,10 @@ impl Game {
             let way = (q.s * (side * (0.55 + arch)) + q.o * ((hash(j + 2100) - 0.5) * 1.6 * (1. - arch * 0.8))).norm(); let long = (4. + 1. * hash(j + 2150)) * q.h * (1. + 0.25 * arch * u); let breeze = 0.03 * sin(t * 0.8 + j as f32 * 1.7) + wave * 0.1 * sin(t * 9. + j as f32);
             // In front of the feet of the path itself they stand aside.
             let root_at = q.p - way * (0.35 * u + 0.9 * arch * u) - UP * 0.1; let level = if q.d < 7. { 0 } else if q.d < 12.5 { 1 } else { 2 };
-            frond(g, root_at, way, u, long, breeze, level, [root, mid, hi]);
-            if q.d < 6. && u < 0.5 { let w2 = (q.o * if j & 2 == 0 { 0.8 } else { -0.8 } - way * 0.5).norm(); frond(g, q.p + q.s * 0.55 - UP * 0.1, w2, u, long * 0.68, -breeze, 1, [root, mid * 0.92, hi * 0.9]); }
+            #[cfg(feature = "mono")] { let two = q.d < 6. && u < 0.5; piece(g, 300 + i as u32, (u * 10.) as u32 | (two as u32) << 4, if wave > 0. { 1 } else { 12 }, &q, &mut |g| { frond(g, root_at, way, u, long, breeze, level, [root, mid, hi]);
+                if two { let w2 = (q.o * if j & 2 == 0 { 0.8 } else { -0.8 } - way * 0.5).norm(); frond(g, q.p + q.s * 0.55 - UP * 0.1, w2, u, long * 0.68, -breeze, 1, [root, mid * 0.92, hi * 0.9]); } }); }
+            #[cfg(not(feature = "mono"))] frond(g, root_at, way, u, long, breeze, level, [root, mid, hi]);
+            if !MONO && q.d < 6. && u < 0.5 { let w2 = (q.o * if j & 2 == 0 { 0.8 } else { -0.8 } - way * 0.5).norm(); frond(g, q.p + q.s * 0.55 - UP * 0.1, w2, u, long * 0.68, -breeze, 1, [root, mid * 0.92, hi * 0.9]); }
         }
     }
 
@@ -233,10 +236,21 @@ impl Game {
     #[inline(never)]
     fn pools_of_sleep(&self, g: &mut Gfx, m: &Rim, _night: f32) {
         const N: usize = POOL_N; let k = FEN; let t = self.t; let rest = self.done(k); let ice = self.world.season == 3;
+        // On the Playdate each pool is filmed together with the rushes around it.
+        #[cfg(feature = "mono")] if !g.film { for i in 0..N { let a = pool_at(m, i); let Some(q) = self.spot(g, m, a, 3.4) else { continue }; let y = self.yawn(i, a, m); piece(g, 380 + i as u32, (y * 5. + 0.5) as u32, if q.d < 12. { 5 } else { 15 }, &q, &mut |g| self.pool(g, m, i)); } return; }
         for i in 0..N { let a = pool_at(m, i); let Some(q) = self.spot(g, m, a, 2.2) else { continue }; let y = self.yawn(i, a, m); let (rx, rz) = (1.45 + 0.3 * hash(i as u32 + 2600), 1.0 + 0.15 * hash(i as u32 + 2620));
             sleepy_pool(g, &self.world, &q, rx * q.h, rz * q.h, y, t + i as f32, i as u32, rest, ice); }
         // Bulrushes in between.
-        const R: usize = 38; for i in 0..R { let j = i as u32; let a = m.gate + (i as f32 + 0.5) * (TAU / R as f32); let Some(q) = self.spot(g, m, a, 1.4) else { continue }; if q.d < 1.6 || abs(wrap_angle(a - m.gate)) * m.r < 1.2 { continue; }
+        for i in 0..R { self.rush(g, m, i); }
+    }
+    /// One pool and the rushes nearest to it.
+    #[cfg(feature = "mono")]
+    fn pool(&self, g: &mut Gfx, m: &Rim, i: usize) {
+        let a = pool_at(m, i); if let Some(q) = self.spot(g, m, a, 2.2) { let (rx, rz) = (1.45 + 0.3 * hash(i as u32 + 2600), 1.0 + 0.15 * hash(i as u32 + 2620)); sleepy_pool(g, &self.world, &q, rx * q.h, rz * q.h, self.yawn(i, a, m), self.t + i as f32, i as u32, self.done(FEN), self.world.season == 3); }
+        for k in 0..R { if (2 * k + 1) * POOL_N / (2 * R) == i { self.rush(g, m, k); } }
+    }
+    fn rush(&self, g: &mut Gfx, m: &Rim, i: usize) {
+        let t = self.t; { let j = i as u32; let a = m.gate + (i as f32 + 0.5) * (TAU / R as f32); let Some(q) = self.spot(g, m, a, 1.4) else { return }; if q.d < 1.6 || abs(wrap_angle(a - m.gate)) * m.r < 1.2 { return; }
             let p = q.p + q.o * (if j & 1 == 0 { 1. } else { -1. } * (0.9 + 0.5 * hash(j + 2700))); rushes(g, v3(p.x, self.world.floor(p.x, p.z), p.z), (1.5 + 0.8 * hash(j + 2720)) * q.h, j, q.d, t, self.world.tint(&REED, 0, p.x, p.z)); }
     }
     #[inline(never)]
@@ -320,6 +334,11 @@ const NUTTY: [[V3; 2]; 4] = [[rgb(0x6f8e42), rgb(0x86a450)], [rgb(0x587a34), rgb
 const REED: [[V3; 2]; 4] = [[rgb(0x86a452); 2], [rgb(0x6c8c46); 2], [rgb(0xa88a4a); 2], [rgb(0xb4c0b8); 2]];
 /// Pools round the fen: an odd number, so that the gate lies between two of them.
 const POOL_N: usize = 17;
+/// Clumps of bulrushes between them.
+const R: usize = 38;
+/// A part of a rim, from its film: how far it is let up out of the ground counts, too.
+#[cfg(feature = "mono")]
+fn piece(g: &mut Gfx, id: u32, state: u32, every: u32, q: &Spot, draw: &mut dyn FnMut(&mut Gfx)) { use crate::reel::*; play(g, id, state, &Way { every, now: every < 2, size: q.h, ..STILL }, &M::trans(q.p), draw); }
 /// Heaps of fluff round Thistledown.
 const HEAPS: usize = 64;
 fn heap_at(m: &Rim, i: usize) -> f32 { m.gate + (i % HEAPS) as f32 * (TAU / HEAPS as f32) }

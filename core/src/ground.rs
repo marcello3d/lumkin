@@ -261,15 +261,21 @@ impl Game {
         }
         self.drawbridge(g, night);
     }
-    #[inline(never)]
     fn drawbridge(&self, g: &mut Gfx, night: f32) {
+        if !MONO { self.draw_bridge(g, night); return; } let far = BRIDGE - g.eye; let far = far.x * far.x + far.z * far.z; if far > 75. * 75. || !g.sees(BRIDGE + OUT * 3. + v3(0., 4.5, 0.), 8.) { return; }
+        // It mostly stands still, up or down. The veil it turns to between the eye and the pet comes and goes, and is not filmed.
+        let dusk = wide::dusk(g); let th = self.bridge_angle(); if th > 1. && far < 14. * 14. { self.draw_bridge(g, night); } else { show(g, 183, (th > 0.) as u32 * 128 + (th * 20.) as u32 * 2 + (far > 28. * 28.) as u32 + dusk(6), if th > 0. && !self.closed(GLASS) { 1 } else { 90 }, &M::trans(v3(BRIDGE.x, 1., BRIDGE.z)), &mut |g| self.draw_bridge(g, night)); }
+        if far < 45. * 45. { let c = self.crank_at(); let c = v3(c.x, self.world.floor(c.x, c.z), c.z); if g.sees(c + v3(0., 0.8, 0.), 1.5) { let turning = !self.closed(GLASS) && self.path.thru == GLASS as u8 && self.falling() < STILL; show(g, 184, turning as u32 + dusk(7), if turning { 1 } else { 90 }, &M::trans(c), &mut |g| self.crank(g, &line)); } }
+    }
+    #[inline(never)]
+    fn draw_bridge(&self, g: &mut Gfx, night: f32) {
         let far = BRIDGE - g.eye; let far = sqrt(far.x * far.x + far.z * far.z); if far > 75. || !g.sees(BRIDGE + OUT * 3. + v3(0., 4.5, 0.), 8.) { return; }
         let up = v3(0., 1., 0.); let side = v3(OUT.z, 0., -OUT.x); let y0 = self.world.deck_at(0.); let hinge = v3(BRIDGE.x, y0, BRIDGE.z); let th = self.bridge_angle(); let (s, co) = (sin(th), cos(th)); let (al, nr) = (OUT * co + up * s, up * co - OUT * s);
         let at = |a: f32, z: f32, h: f32| hinge + al * a + side * z + nr * (h + self.world.deck_at(a) - y0);
         // One lit face with its own outward side; hidden ones cost nothing.
-        let face = |g: &mut Gfx, q: [V3; 4], n: V3, c: V3| { if (g.eye - q[0]).dot(n) <= 0. { return; } let v = q.map(|p| g.vert(p, n, c)); g.tri::<OPAQUE>(v[0], v[1], v[2], false); g.tri::<OPAQUE>(v[0], v[2], v[3], false); };
-        // A length of rope or a thin pole, turned to the eye.
-        let line = |g: &mut Gfx, a: V3, b: V3, w: f32, c: V3| { let e = (g.eye - a).norm(); let x = (b - a).cross(e).norm() * w; let n = (e + up * 0.7).norm(); let v = [a - x, a + x, b + x, b - x].map(|p| g.vert(p, n, c)); g.tri::<OPAQUE>(v[0], v[1], v[2], false); g.tri::<OPAQUE>(v[0], v[2], v[3], false); };
+        let face = |g: &mut Gfx, q: [V3; 4], n: V3, c: V3| { if if wide::filming(g) { g.away(q[0], n) } else { (g.eye - q[0]).dot(n) <= 0. } { return; } let mut v = q.map(|p| g.vert(p, n, c));
+            // A film keeps faces that are only just turned away, so there each has to know its own front.
+            let film = wide::filming(g); if film && (q[1] - q[0]).cross(q[2] - q[0]).dot(n) > 0. { v.swap(1, 3); } g.tri::<OPAQUE>(v[0], v[1], v[2], film); g.tri::<OPAQUE>(v[0], v[2], v[3], film); };
         let mut veil = false; let rough = far > 28.; let len = MOAT + 1.4; let n = if rough { 4 } else { 12 };
         // Standing between the eye and the pet it turns to a pale veil, as trees do.
         if th > 1. { let along = |p: V3| ((p.x - BRIDGE.x) * OUT.x + (p.z - BRIDGE.z) * OUT.z, (p.x - BRIDGE.x) * side.x + (p.z - BRIDGE.z) * side.z); let ((ea, es), (pa, ps)) = (along(g.eye), along(self.pos));
@@ -295,7 +301,7 @@ impl Game {
             if !rough { let k = 0.8 * clamp(co * 1.2, 0.12, 1.); let mut last = *p + up * 1.35; for a in [1.2f32, 3.6, 6.0, 8.3] { let (q, e) = (at(a, 1.42 * t, 0.), at(a, 1.42 * t, k)); line(g, q, e, 0.05, WOOD_B); let mid = (last + e) * 0.5 - nr * 0.14 * co; line(g, last, mid, 0.028, ROPE); line(g, mid, e, 0.028, ROPE); last = e; } } }
         // Two short posts wait for it on this side.
         for t in [-1.0f32, 1.0] { let p = foot(MOAT + 1.15, 1.9 * t); if !rough || night > 9. { prism(g, &square(p), 0.2, 0.16, 1.35, 4, WOOD_B, 0., tex::STONE); prism(g, &M::trans(p + up * 0.95), 0.2, 0.2, 0.16, 6, ROPE, 0., tex::STONE); } }
-        if far < 45. { self.crank(g, &line); }
+        if !MONO && far < 45. { self.crank(g, &line); }
     }
     /// The crank: a drum of rope between two posts, and a wheel with handles that spins while the bridge falls.
     #[inline(never)]
@@ -307,6 +313,8 @@ impl Game {
         let post = BRIDGE - OUT * 0.55 + side * 1.95; let to = v3(post.x, self.world.floor(post.x, post.z) + 3.6, post.z); line(g, axle + up * 0.2, to, 0.03, ROPE);
     }
 }
+/// A length of rope or a thin pole, turned to the eye.
+fn line(g: &mut Gfx, a: V3, b: V3, w: f32, c: V3) { let e = (g.eye - a).norm(); let x = (b - a).cross(e).norm() * w; let n = (e + v3(0., 0.7, 0.)).norm(); let v = [a - x, a + x, b + x, b - x].map(|p| g.vert(p, n, c)); g.tri::<OPAQUE>(v[0], v[1], v[2], false); g.tri::<OPAQUE>(v[0], v[2], v[3], false); }
 /// The posts at both ends of the bridge, and the crank.
 fn posts(w: &World, p: &mut V3) {
     let (dx, dz) = (p.x - BRIDGE.x, p.z - BRIDGE.z); let (a, s) = (dx * OUT.x + dz * OUT.z, dx * OUT.z - dz * OUT.x); if abs(s) > 4. || a < -4. || a > MOAT + 3. { return; }

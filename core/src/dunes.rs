@@ -130,6 +130,7 @@ fn lit(g: &Game, k: usize) -> bool { g.tale(K) >= READY || k < g.tales.n[K] as u
 /// Where the great shadow points: to the golden stone at the golden hour, once round the ring in a day. Until the story is told it only wavers.
 fn hand(g: &Game) -> f32 { let lost = 1.1 + 0.3 * sin(g.t * 0.7) + 0.12 * sin(g.t * 1.9); if g.tale(K) < READY { return lost; } let to = 1.9 + 0.68 * LAST as f32 + (g.day - GOLDEN) * TAU; lost + wrap_angle(to - lost) * if g.tale(K) == READY { smooth(WAKE, WAKE - 1.5, g.tales.at[K].z) } else { 1. } }
 fn draw(s: &Game, g: &mut Gfx, night: f32) {
+    let dusk = crate::wide::dusk(g);
     let (w, t, a) = (&s.world, s.t, s.tales.at[K]); let d = flat(OONA, g.eye); if d > 60. { return; }
     let near = d < 30.;
     if near && g.sees(on(OONA, w), 5.) {
@@ -137,25 +138,25 @@ fn draw(s: &Game, g: &mut Gfx, night: f32) {
         let pt = |g: &Gfx, r: f32, o: f32| { let p = v3(OONA.x + dx * r - dz * o, 0., OONA.z + dz * r + dx * o); let p = on(p, w); let y = w.seat(g, p); g.project(v3(p.x, y + 0.05, p.z), dark) };
         for i in 0..3 { let (r0, r1) = (0.5 + 1.35 * i as f32, 1.85 + 1.35 * i as f32); let (o0, o1) = (0.3 - 0.1 * i as f32, 0.2 - 0.1 * i as f32); let (p, q, m, n) = (pt(g, r0, o0), pt(g, r0, -o0), pt(g, r1, o1), pt(g, r1, -o1)); g.tri::<DARK>(p, q, n, false); if i < 2 { g.tri::<DARK>(p, n, m, false); } }
     }
-    if near && g.sees(SLAB, 0.9) { let c = on(SLAB, w); prism(g, &M::trans(v3(c.x, w.seat(g, c) - 0.2, c.z)).ry(0.4), 0.8, 0.72, LOW + 0.2, 6, rgb(0xb98c58), 0., crate::tex::STONE); }
+    if near && g.sees(SLAB, 0.9) { let c = on(SLAB, w); let m = M::trans(v3(c.x, w.seat(g, c) - 0.2, c.z)).ry(0.4); show(g, 133, dusk(7), 90, &m, &mut |g| prism(g, &m, 0.8, 0.72, LOW + 0.2, 6, rgb(0xb98c58), 0., crate::tex::STONE)); }
     let next = if s.tale(K) == ASKED { s.tales.n[K] as usize } else { 99 }; let pulse = 0.5 + 0.5 * sin(t * 4.);
     for k in 0..=LAST {
         let (p, h) = step(k); let y = w.seat(g, on(p, w)); if !g.sees(v3(p.x, y + h, p.z), wide(k) + 0.3) { continue; }
         // The same lean as the stone below.
         let m = M::trans(v3(p.x, y - 0.3, p.z)).ry(-1.9 - k as f32 * 0.68).rz(0.05 * sin(k as f32 * 2.3)).at(UP * (h + 0.3)); let flash = if s.tales.n[K] as usize == k + 1 { a.x } else { 0. }; let on = lit(s, k);
         let (c, glow) = if k == next { (rgb(0xe6b868), 0.15 + 0.4 * pulse) } else if on { (rgb(0xeaa848), 0.15 + 0.3 * night + 0.4 * flash) } else { (rgb(0xcda06a), 0.) }; let r = wide(k);
-        cone(g, &m.at(UP * -0.16), 0.5, r, CAP + 0.14, if near { 8 } else { 5 }, c * 0.8, glow * 0.6); if !near { continue; }
+        show(g, 134 + k as u32, ((k == next) as u32) << 3 | ((flash > 0.) as u32) << 2 | (on as u32) << 1 | near as u32 | dusk(k), if k == next || flash > 0. { 2 } else { 60 }, &m, &mut |g| { cone(g, &m.at(UP * -0.16), 0.5, r, CAP + 0.14, if near { 8 } else { 5 }, c * 0.8, glow * 0.6); if !near { return; }
         prism(g, &m.at(UP * (CAP - 0.02)), r * 0.8, r * 0.76, 0.025, 8, c, glow, crate::tex::STONE);
-        if on { prism(g, &m.at(UP * -0.42), 0.6, 0.58, 0.24, 5, rgb(0xffcf62), 0.4 + 0.3 * flash, crate::tex::STONE); }
+        if on { prism(g, &m.at(UP * -0.42), 0.6, 0.58, 0.24, 5, rgb(0xffcf62), 0.4 + 0.3 * flash, crate::tex::STONE); } }); if !near { continue; }
         let lamp = m.pt(UP * 0.3); if k == next { g.glow(lamp, 1.5, rgb(0xffc860) * (0.22 + 0.22 * pulse)); } else if flash > 0. { g.glow(lamp, 2., rgb(0xffd878) * (0.5 * flash)); } else if on && night > 0.2 { g.glow(lamp, 1.2, rgb(0xffb850) * (0.2 * night)); }
         // The shade of the pet shows where it will land.
         let (e, dy) = (flat(s.pos, p), s.pos.y - top(w, k)); if e < r && dy > -0.1 && dy < 4. { shadow(g, v3(s.pos.x, y + h + CAP + 0.04, s.pos.z), 0.42, 1. / (1. + 0.4 * dy.max(0.))); }
         if k == LAST {
             // The ball sits in a cup. Awake, it wears a crown of rays that turns slowly, and whirls when time moves.
-            cone(g, &m.at(UP * CAP), 0.4, 0.3, 0.14, 6, rgb(0xa8743c), 0.); if !on { continue; }
+            if !on { cone(g, &m.at(UP * CAP), 0.4, 0.3, 0.14, 6, rgb(0xa8743c), 0.); continue; }
             let grow = if s.tale(K) == READY { smooth(WAKE, WAKE - 1.2, a.z) } else { 1. }; let ball = m.at(UP * 0.72).ry(t * 0.4 + 5. * a.z * a.z * 0.5);
-            ell(g, &ball, v3(0.52, 0.52, 0.52), rgb(0xf6bc46), 8, 5, 0.4 + 0.2 * night);
-            for i in 0..6 { cone(g, &ball.ry(i as f32 * TAU / 6.).rx(0.95).at(UP * 0.46), 0.13, 0.01, 0.42 * grow + 0.01, 3, rgb(0xffd45e), 0.45 + 0.3 * night); }
+            show(g, 142, 0, if a.z > 0. { 1 } else { wide::turn(142, 4) }, &m, &mut |g| { cone(g, &m.at(UP * CAP), 0.4, 0.3, 0.14, 6, rgb(0xa8743c), 0.); ell(g, &ball, v3(0.52, 0.52, 0.52), rgb(0xf6bc46), 8, 5, 0.4 + 0.2 * night);
+            for i in 0..6 { cone(g, &ball.ry(i as f32 * TAU / 6.).rx(0.95).at(UP * 0.46), 0.13, 0.01, 0.42 * grow + 0.01, 3, rgb(0xffd45e), 0.45 + 0.3 * night); } });
             g.glow(ball.t, 1.6 + 0.5 * a.z.min(1.), rgb(0xffb848) * (0.14 + 0.25 * night + 0.25 * a.z.min(1.)));
         }
     }
@@ -165,7 +166,7 @@ fn draw(s: &Game, g: &mut Gfx, night: f32) {
         let y = c.y + u * high; let (p, n, m) = (q(g, e, y, V3::default()), q(g, e + 0.35, y + 0.5, ink), q(g, e + 0.55, y + 1.3, V3::default())); let l = q(g, e + 0.22, y + 0.65, ink); g.tri::<ADD>(p, n, m, false); g.tri::<ADD>(p, m, l, false); } } }
     let p = on(OONA, w); let p = v3(p.x, w.seat(g, p), p.z); if !g.sees(p + UP * 0.6, 1.2) { return; }
     if d < 25. { shadow(g, p + UP * 0.04, 0.95, 0.8); } let to = s.pos - p; let see = if to.dot(to) < 81. { wrap_angle(atan2(to.x, to.z) - a.y) } else { 0.5 * sin(t * 0.3) }; let turn = clamp(see, -1.2, 1.2) * smooth(PI, 2.3, abs(see)); let lift = clamp((to.y - 0.3) * recip(sqrt(to.x * to.x + to.z * to.z).max(1.5)), -0.1, 0.8);
-    oona(g, M::trans(p).ry(a.y).scale(v3(1.25, 1.25, 1.25)), t, d, turn, lift, hand(s), s.tale(K) >= READY, night);
+    let at = M::trans(p).ry(a.y); wide::figure(g, 132, 0, &at, d, None, &mut |g| oona(g, at.scale(v3(1.25, 1.25, 1.25)), t, d, turn, lift, hand(s), s.tale(K) >= READY, night));
 }
 /// Oona's neck, then her head, in one skin: rise, place forward, the way it points (0 up, a half turn over 2 is forward), half-width, half-height.
 static NECK: [[f32; 5]; 18] = [[0.19, 0.03, 1.5, 0.125, 0.125], [0.20, 0.18, 1.25, 0.125, 0.125], [0.27, 0.29, 0.75, 0.12, 0.12], [0.41, 0.348, 0.2, 0.114, 0.116],

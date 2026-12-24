@@ -143,17 +143,18 @@ fn dark(g: &Game) -> bool { g.day > 0.54 && g.day < 0.95 }
 // ---- drawing ----
 fn draw(s: &Game, g: &mut Gfx, night: f32) {
     if !g.sees(POOL + v3(0., 0.8, 0.), 6.5) { return; } let t = s.t; let step = s.tales.step[K]; let song = if step >= READY { s.tales.u[K] } else { 0. }; let voice = s.tales.at[K];
+    let dusk = wide::dusk(g);
     for k in 0..3 {
         let c = SEAT[k]; let d = flat(c, g.eye); if d > 3600. { continue; } let p = v3(c.x, TOP + 0.012 * sin(t * 1.3 + k as f32 * 2.), c.z); if !g.sees(p + v3(0., 0.4, 0.), 1.1) { continue; }
-        leaf(g, p, k as f32 * 2.1 + 0.6, d);
+        show(g, 173 + k as u32, (d < 400.) as u32 + dusk(k), 60, &M::trans(p), &mut |g| leaf(g, p, k as f32 * 2.1 + 0.6, d));
         // They look at the pet when it is near, else over the water to Bulla.
         let to = v3(s.pos.x - p.x, 0., s.pos.z - p.z); let near = smooth(8., 5.5, to.len()); let out = atan2(BULLA.x - p.x, BULLA.z - p.z); let yaw = out + wrap_angle(atan2(to.x, to.z) - out) * near;
         let mine = voice.x as usize == k || voice.x as usize == 3; let sing = if mine { smooth(0., 0.12, voice.y) } else { 0. }; let joy = if mine && voice.x < 3. { smooth(0.5, 0.8, voice.y) } else { 0. };
         let giggle = if who(s) == Some(k) { smooth(0., 0.2, s.tales.u[K]) } else { 0. }; let q = p + v3(0., 0.16 * joy * abs(sin(t * 7.)) + 0.035 * giggle * abs(sin(t * 16.)), 0.);
-        singer(g, &M::trans(q).ry(yaw).rz(0.12 * giggle * sin(t * 21.) + if song > 0. { 0.09 * sin(t * 5.2) } else { 0.03 * sin(t * 1.1 + k as f32) }), k, d, sing, giggle.max(joy), night, t + k as f32 * 1.9);
+        let at = M::trans(q).ry(yaw).rz(0.12 * giggle * sin(t * 21.) + if song > 0. { 0.09 * sin(t * 5.2) } else { 0.03 * sin(t * 1.1 + k as f32) }); wide::figure(g, 176 + k as u32, (sing > 0.5) as u32, &at, sqrt(d), None, &mut |g| singer(g, &at, k, d, sing, giggle.max(joy), night, t + k as f32 * 1.9));
         if step == ASKED && !sure(s, k) && who(s) != Some(k) { g.glow(p + v3(0., 1.35 + 0.08 * sin(t * 4. + k as f32), 0.), 0.34, HUE[k]); }
     }
-    let d = flat(BULLA, g.eye); if d < 3600. { let p = v3(BULLA.x, s.world.seat(g, v3(BULLA.x, s.world.floor(BULLA.x, BULLA.z), BULLA.z)), BULLA.z); if g.sees(p + v3(0., 0.7, 0.), 1.3) { bulla(s, g, p, d, song, night); } }
+    let d = flat(BULLA, g.eye); if d < 3600. { let p = v3(BULLA.x, s.world.seat(g, v3(BULLA.x, s.world.floor(BULLA.x, BULLA.z), BULLA.z)), BULLA.z); if !g.sees(p + v3(0., 0.7, 0.), 1.3) { } else if MONO && d < 16. { /* So close she has more corners than a film can hold. */ bulla(s, g, p, d, song, night); } else { wide::figure(g, 179, (song > 0.) as u32, &M::trans(p).ry(heed(s, p, song).0), sqrt(d), if d > 625. { None } else { Some((p + v3(0., 0.05, 0.), 0.8, 0.9)) }, &mut |g| bulla(s, g, p, d, song, night)); } }
     if step == DONE && (night > 0.15 || voice.z > 0.) { flies(g, t, night, voice.z); }
     // The notes to play, over the head of whoever sings them.
     if s.act != Act::Free || s.page > 0 { return; }
@@ -242,16 +243,18 @@ pub(super) fn singer(g: &mut Gfx, m: &M, k: usize, d: f32, sing: f32, glad: f32,
 /// Bulla from the ground to the neck, and his head from the nape to the lips.
 static TOAD: [[f32; 4]; 8] = [[0.03, 0.0, 0.34, 0.30], [0.12, 0.0, 0.52, 0.45], [0.28, 0.015, 0.585, 0.52], [0.44, 0.02, 0.565, 0.505], [0.58, 0.02, 0.50, 0.45], [0.69, 0.025, 0.44, 0.395], [0.78, 0.03, 0.38, 0.34], [0.87, 0.03, 0.30, 0.27]];
 static TOAD_HEAD: [[f32; 5]; 8] = [[0., -0.06, -0.38, 0.04, 0.04], [0., -0.04, -0.32, 0.24, 0.14], [0., 0.0, -0.16, 0.44, 0.21], [0., 0.01, 0.02, 0.50, 0.222], [0., -0.01, 0.18, 0.455, 0.19], [0., -0.035, 0.31, 0.335, 0.135], [0., -0.05, 0.385, 0.19, 0.08], [0., -0.055, 0.41, 0.03, 0.02]];
+/// Which way Bulla turns, and how much he heeds the pet: not at all while he conducts.
+fn heed(s: &Game, p: V3, song: f32) -> (f32, f32) { let to = v3(s.pos.x - p.x, 0., s.pos.z - p.z); let near = if song > 0. { 0. } else { smooth(9., 6., to.len()) }; let out = atan2(POOL.x - p.x, POOL.z - p.z); (out + wrap_angle(atan2(to.x, to.z) - out) * near, near) }
 /// Bulla: as broad as he is tall, olive and cream, with golden eyes under heavy lids, a moustache of moss, a coat of leaves, and a bulrush for a baton.
 pub(super) fn bulla(s: &Game, g: &mut Gfx, p: V3, d: f32, song: f32, night: f32) {
     g.who();
     use super::thistle::{body, dab, grin, limb, on, spine, toes, wrap}; use crate::sculpt;
-    let t = s.t; let step = s.tales.step[K]; let to = v3(s.pos.x - p.x, 0., s.pos.z - p.z); let near = if song > 0. { 0. } else { smooth(9., 6., to.len()) }; let out = atan2(POOL.x - p.x, POOL.z - p.z); let yaw = out + wrap_angle(atan2(to.x, to.z) - out) * near;
+    let t = s.t; let step = s.tales.step[K]; let (yaw, near) = heed(s, p, song);
     let b = 0.02 * sin(t * 1.7); let m = M::trans(p + v3(0., if song > 0. { 0.05 * abs(sin(t * 6.28)) } else { 0. }, 0.)).ry(yaw).rz(if song > 0. { 0.07 * sin(t * 6.28) } else { 0. }); let lit = 0.06 * night;
     let (coat, pale, moss, gold) = (rgb(0x76794b), rgb(0xcbbd92), rgb(0x5f7440), rgb(0xc8923a)); let (leafy, hem) = (rgb(0x46643f), rgb(0x82703f));
     if d > 625. { ell(g, &m.at(v3(0., 0.42, 0.)), v3(0.58, 0.44, 0.5), leafy, 6, 3, lit); ell(g, &m.at(v3(0., 0.90, 0.1)), v3(0.48, 0.25, 0.4), coat * 1.08, 5, 3, lit); g.who_end(); return; }
     // What is turned away from the camera is not worth drawing.
-    let side = m.z.dot((g.eye - p).norm()); let (front, back) = (side > -0.2, side < 0.05); shadow(g, p + v3(0., 0.05, 0.), 0.8, 0.9); let (_, lod) = sculpt::detail(g, &m);
+    let side = m.z.dot((g.eye - p).norm()); let (front, back) = (side > -0.2, side < 0.05); if !wide::filming(g) { shadow(g, p + v3(0., 0.05, 0.), 0.8, 0.9); } let (_, lod) = sculpt::detail(g, &m);
     let q = m.scale(v3(1. + b, 1., 1. + b)); body(g, &q, sculpt::SOFT, 11, lod, lod > 0, &TOAD, &|i| if lod > 0 && i > 5 { (leafy, pale) } else { (coat, if i < 1 { coat } else { pale }) });
     // The coat of leaves lies on his shoulders, open in front, its hem in points.
     let on_him = |i: usize, half: f32| { let [y, z, rx, rz] = TOAD[i]; let o = if lod == 0 { 1.055 } else { 1.08 }; [y, z, rx * o, rz * o, half] };

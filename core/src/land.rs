@@ -15,7 +15,7 @@ pub const LOW: f32 = -2.6; pub const UNIT: f32 = 8.4 / 255.0;
 /// Blocks in a row of the table of cells. On the Playdate one of them is empty: 73 spreads neighbours over the whole data cache, 72 would crowd them into an eighth of it.
 pub const ROW: usize = N / 4 + crate::gfx::MONO as usize;
 const FAR: f32 = 128.0; const REACH: f32 = 18.0;
-const STEPS: usize = 128;
+pub(crate) const STEPS: usize = 128;
 const BANDS: usize = 16;
 #[repr(C, align(32))] struct Lined<T: ?Sized>(T);
 static CELLS: &Lined<[u8]> = &Lined(*include_bytes!(concat!(env!("OUT_DIR"), "/cells.bin")));
@@ -176,9 +176,9 @@ impl View {
         let mut was = 0.7; for d in [1.2f32, 1.6, 2.1, 2.8, 3.6, 4.6, 6., 8., 10.5, 13.5] { if d > seen { break; } if [-0.7f32, 0., 0.7].iter().any(|s| { let s = s * d * half; grid.height(eye.x + fw.x * d + rt.x * s, eye.z + fw.z * d + rt.z * s).is_some_and(|y| y > ey - drop * d * 1.10) }) { seen = was; break; } was = d; }
         let mut clear = 0.0; if drop > 0.05 { for (n, b) in band.iter().enumerate() { let z = (ey - b.0) * recip(drop); let end = n as f32 * 8.0 + 8.0; if z < end { clear = z.max(clear); break; } clear = end; } }
         let mut z = clamp((seen * 0.42).max(clear), 0.7, 60.0).max((ey - LOW) * 0.02);
-        let fk = recip(env.fog1 - env.fog0); let hz = wide(pack(if crate::gfx::MONO { env.horizon * BOOST } else { env.horizon })); self.n = 0; let reach = reach(focal); let end = (last as f32 * 8.0).min(FAR);
+        let fk = recip(env.fog1 - env.fog0); let hz = wide(pack(if crate::gfx::MONO { env.horizon * BOOST } else { env.horizon })); self.n = 0; let reach = reach(focal); let end = (last as f32 * 8.0).min(if crate::gfx::MONO { env.fog1.min(FAR) } else { FAR });
         while z < end && self.n < STEPS {
-            let iz = recip(z); let fog = (clamp((z - env.fog0) * fk, 0.0, 0.85) * 32.0) as u32; let (top, wild) = band[((z * 0.125) as usize).min(BANDS - 1)];
+            let iz = recip(z); let fog = (clamp((z - env.fog0) * fk, 0.0, crate::gfx::THICK) * 32.0) as u32; let (top, wild) = band[((z * 0.125) as usize).min(BANDS - 1)];
             let best = if top > LOW { clamp(cy - (top - ey) * focal * iz - 1.5, -99., 9999.) } else { -99. };
             self.steps[self.n] = Step { z: (z * 1024.0) as i32, scale: (UNIT / 256.0 * focal * iz * 524288.0) as i32, fog: hz * fog, w: clamp(iz * (65000.0 * NEAR), 1., 65000.) as u16, best: best as i16, rest: 0, look: (32 - fog) as u8 | if z < 6.5 { 0 } else if z < 15.0 * SF { 64 } else { 128 }, far: (clamp((z * recip(reach) - 0.75) * 4.0, 0., 1.) * 32.0) as u8 };
             self.n += 1;

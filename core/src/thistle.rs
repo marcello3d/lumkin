@@ -96,34 +96,35 @@ pub(super) fn bun(g: &mut Gfx, m: &M, warm: f32, night: f32) {
 }
 /// Wisps of steam: fewer and thinner as `k` goes from 1 to 0.
 pub(super) fn steam(g: &mut Gfx, p: V3, k: f32, size: f32, t: f32) {
-    let c = g.env.horizon.lerp(rgb(0xffffff), 0.6).mulv(g.env.sky_amb * 0.6 + v3(0.4, 0.4, 0.4)); let n = 1 + (k * 3.9) as usize;
+    let c = g.env.horizon.lerp(rgb(0xffffff), 0.6).mulv(g.env.sky_amb * 0.6 + v3(0.4, 0.4, 0.4)); let n = 1 + (k * 3.9) as usize; if wide::filming(g) { return; }
     for i in 0..n { let a = t * 0.8 + i as f32 / n as f32; let a = a - floor(a); let q = p + v3(0.07 * sin(t * 2.3 + i as f32 * 2.), a * 0.75 * size, 0.07 * cos(t * 1.9 + i as f32)); let s = g.project(q, c); if s.w == 0. { continue; }
         let r = size * (0.08 + 0.13 * a) * (0.6 + 0.4 * k) * smooth(1., 0.6, a) * g.focal * s.w * (1. / (65000. * NEAR)); if r > 0.7 && s.x > -r && s.x < W as f32 + r { g.disc(s.x, s.y, r.min(12. * SF), c, 2, s.w as u16); } }
 }
 fn draw(s: &Game, g: &mut Gfx, night: f32) {
     let t = s.t; let step = s.tales.step[K]; let flat = |g: &Gfx, p: V3| { let (x, z) = (p.x - g.eye.x, p.z - g.eye.z); x * x + z * z }; let put = |g: &Gfx, c: V3| v3(c.x, s.world.seat(g, v3(c.x, s.world.floor(c.x, c.z), c.z)), c.z);
-    let mid = REGIONS[K].at; let turn = |p: V3| atan2(mid.x - p.x, mid.z - p.z); let merry = s.tales.u[K]; let last = (s.tales.n[K] & 3) as usize;
+    let dusk = wide::dusk(g); let mid = REGIONS[K].at; let turn = |p: V3| atan2(mid.x - p.x, mid.z - p.z); let merry = s.tales.u[K]; let last = (s.tales.n[K] & 3) as usize;
     for k in 0..3 {
         let d = flat(g, HOME[k]); if d < 3600. && d > 2.6 { let p = put(g, HOME[k]); if g.sees(p + v3(0., 1.2, 0.), 2.) {
             // A house that stands between the camera and the pet shows only the foot of its wall.
             let (a, b) = (v3(s.pos.x - g.eye.x, 0., s.pos.z - g.eye.z), v3(p.x - g.eye.x, 0., p.z - g.eye.z)); let f = a.dot(b) * recip(a.dot(a).max(0.01)); let o = b - a * f;
-            if f > 0. && f < 0.95 && o.dot(o) < 3.4 && s.pos.y < p.y + 1.3 && d < 100. { prism(g, &M::trans(p - v3(0., 0.4, 0.)).ry(turn(p)), 1.1, 1.1, 0.6, 9, rgb(0xa88c6c), 0., crate::tex::STONE); } else { house(g, &M::trans(p).ry(turn(p)), PETAL[k], d, night); } } }
+            if f > 0. && f < 0.95 && o.dot(o) < 3.4 && s.pos.y < p.y + 1.3 && d < 100. { prism(g, &M::trans(p - v3(0., 0.4, 0.)).ry(turn(p)), 1.1, 1.1, 0.6, 9, rgb(0xa88c6c), 0., crate::tex::STONE); } else { let m = M::trans(p).ry(turn(p)); show(g, 151 + k as u32, (d > 38. * 38.) as u32 + (d < 24. * 24.) as u32 + dusk(k), 90, &m, &mut |g| house(g, &m, PETAL[k], d, night)); } } }
         let d = flat(g, FOLKS[k]); if d > 2500. { continue; } let p = put(g, FOLKS[k]); if !g.sees(p + v3(0., 0.6, 0.), 0.9) { continue; }
         // They look at whoever is near, reach out for a bun, hop when they get one, and shake with laughter over cold ones.
         let to = v3(s.pos.x - p.x, 0., s.pos.z - p.z); let near = smooth(9., 6., to.len()); let out = turn(p); let yaw = out + wrap_angle(atan2(to.x, to.z) - out) * near;
         let fun = if merry > 0. && (last == 3 || last == k) { smooth(0., 0.6, merry) } else { 0. }; let hop = fun * if last == 3 { 0.05 * abs(sin(t * 13. + k as f32)) } else { 0.2 * abs(sin(t * 6.)) };
         let got = has(s, k); let fly = got && last == k && merry > MERRY - FLY && step < DONE; let hold = got && !fly && step < DONE;
         let wave = if step == DONE { smooth(16., 11., to.len()) } else if carries(s) && !got { near } else { 0. };
-        folk(g, &M::trans(p + v3(0., hop, 0.)).ry(yaw), k, d, wave, hold, night, t + k as f32 * 1.7);
+        let at = M::trans(p + v3(0., hop, 0.)).ry(yaw); wide::figure(g, 154 + k as u32, hold as u32, &at, sqrt(d), if d < 100. { Some((at.t + v3(0., 0.05, 0.), 0.42, 0.8)) } else { None }, &mut |g| folk(g, &at, k, d, wave, hold, night, t + k as f32 * 1.7));
         if carries(s) && !got && hot(s) { g.glow(p + v3(0., 1.55 + 0.08 * sin(t * 4.), 0.), 0.3, rgb(0xffb050)); }
         if fly { let f = clamp((MERRY - merry) / FLY, 0., 1.); let q = s.tales.at[K].lerp(p + v3(0., 0.55, 0.), f) + v3(0., 2.4 * f * (1. - f), 0.); bun(g, &M::trans(q).rx(f * 6.), 1., night); }
     }
-    let d = flat(g, CRUMB); if d < 3600. { let p = put(g, CRUMB); if g.sees(p + v3(0., 0.7, 0.), 1.2) { crumb(s, g, p, d, night); } }
-    let d = flat(g, OVEN); if d < 2500. { let p = put(g, OVEN); if g.sees(p + v3(0., 0.6, 0.), 1.4) { oven(g, &M::trans(p).ry(atan2(CRUMB.x - p.x - 1.2, CRUMB.z - p.z)), d, night, t); } }
-    let d = flat(g, TABLE); if d < 2500. { let p = put(g, TABLE); if g.sees(p + v3(0., 0.8, 0.), 2.2) { table(s, g, p, d, night); } }
+    let d = flat(g, CRUMB); if d < 3600. { let p = put(g, CRUMB); if g.sees(p + v3(0., 0.7, 0.), 1.2) { let at = M::trans(p).ry(heed(s, p).0); wide::figure(g, 157, step as u32, &at, sqrt(d), if d > 625. { None } else { Some((p + v3(0., 0.05, 0.), 0.58, 0.9)) }, &mut |g| crumb(s, g, p, d, night));
+        if MONO && d < 300. && (step == NEW || carries(s) && !hot(s)) { steam(g, at.pt(v3(0.12, 0.63, 0.61)), 0.4, 0.5, t); } } }
+    let d = flat(g, OVEN); if d < 2500. { let p = put(g, OVEN); if g.sees(p + v3(0., 0.6, 0.), 1.4) { let m = M::trans(p).ry(atan2(CRUMB.x - p.x - 1.2, CRUMB.z - p.z)); show(g, 158, (d > 625.) as u32, wide::turn(158, if d < 150. { 5 } else { 12 }), &m, &mut |g| oven(g, &m, d, night, t)); if MONO && d < 625. { steam(g, m.pt(v3(0., 1.4, -0.2)), 1., 1.7, t * 0.5); } } }
+    let d = flat(g, TABLE); if d < 2500. { let p = put(g, TABLE); if g.sees(p + v3(0., 0.8, 0.), 2.2) { let party = step == DONE; show(g, 159, (party as u32) << 1 | feast(s) as u32 | dusk(5), if !party { 90 } else { wide::turn(159, if d < 150. { 5 } else { 12 }) }, &M::trans(p), &mut |g| table(s, g, p, d, night)); if MONO && party && feast(s) { steam(g, p + v3(0., 0.88, 0.), 0.7, 0.8, t); } } }
     // The buns on the pet's back, bouncing a little behind every jump, and six sparks over its head that go out one by one, ten seconds each.
     if carries(s) && s.room == 0 {
-        let m = back(s); let n = left(s); let warm = s.tales.t[K] / WARM; let lag = clamp(-s.vel.y * 0.02, -0.02, 0.09);
+        let m = back(s); let n = left(s);  let warm = s.tales.t[K] / WARM; let lag = clamp(-s.vel.y * 0.02, -0.02, 0.09);
         for i in 0..n { let q = if n == 1 { v3(0., 0., 0.) } else if i == 2 { v3(0., 0.19 + lag, 0.) } else { v3(0., lag * 0.5, 0.165 - 0.33 * i as f32) }; bun(g, &m.at(q).ry(i as f32).rz(0.06 * sin(s.walk * 2. + i as f32)), smooth(0., 0.4, warm), night); }
         if hot(s) {
             steam(g, m.pt(v3(0., if n > 2 { 0.3 } else { 0.14 }, 0.)), warm, 1., t);
@@ -250,7 +251,7 @@ pub(super) fn folk(g: &mut Gfx, m: &M, k: usize, d: f32, wave: f32, hold: bool, 
     g.who();
     let (coat, pale, trim) = [(rgb(0x7d8759), rgb(0xcfc6a0), rgb(0x55713f)), (rgb(0x8c8098), rgb(0xbfb2b6), rgb(0xd0c8cc)), (rgb(0x96603f), rgb(0xdcbf94), rgb(0x5c3a30))][k]; let lit = 0.06 * night; let k = k.min(2);
     if d > 400. { let w = [0.2, 0.28, 0.18][k]; ell(g, &m.at(v3(0., 0.42, 0.)), v3(w, 0.44, w), coat, 5, 3, lit); if d < 1000. { ell(g, &m.at(v3(0., [1.05, 0.95, 0.95][k], 0.)), v3(0.17, 0.17, 0.12), trim, 4, 3, lit); } g.who_end(); return; }
-    let (_, lod) = sculpt::detail(g, m); let b = 0.012 * sin(t * 2.2); if d < 100. { shadow(g, m.t + v3(0., 0.05, 0.), 0.42, 0.8); }
+    let (_, lod) = sculpt::detail(g, m); let b = 0.012 * sin(t * 2.2); if d < 100. && !wide::filming(g) { shadow(g, m.t + v3(0., 0.05, 0.), 0.42, 0.8); }
     let dark = coat * 0.66; let (face, fur) = (&FACE[k], if lod < 2 { FURRY } else { OPAQUE }); let (up, big) = [(0.80, 1.2), (0.72, 1.08), (0.89, 1.26)][k];
     let q = m.scale(v3(1. + b, 1., 1. + b)); body(g, &q, fur, 9, lod, lod > 1 || lod > 0 && k == 2, &BODY[k], &|i| (coat, if i < 1 || i < 2 && k != 1 { coat } else { pale }));
     let h = m.at(v3(0., up + b * 0.6, 0.03)).rz(0.07 * sin(t * 1.1)).ry(0.08 * sin(t * 0.6)).rx([0.04, 0.0, 0.05][k]).scale(v3(big, big, big));
@@ -295,14 +296,16 @@ pub(super) fn folk(g: &mut Gfx, m: &M, k: usize, d: f32, wave: f32, hold: bool, 
 /// Crumb from the ground to the shoulders, his head from the nape to the pink tip of his nose, and his apron.
 static MOLE: [[f32; 4]; 8] = [[0.03, 0.0, 0.22, 0.20], [0.10, 0.0, 0.345, 0.315], [0.26, 0.015, 0.392, 0.365], [0.42, 0.015, 0.378, 0.352], [0.58, 0.01, 0.325, 0.298], [0.72, 0.01, 0.262, 0.24], [0.83, 0.015, 0.21, 0.20], [0.92, 0.02, 0.15, 0.15]];
 static MOLE_HEAD: [[f32; 5]; 9] = [[0., -0.03, -0.24, 0.03, 0.03], [0., -0.02, -0.20, 0.14, 0.135], [0., 0.0, -0.09, 0.225, 0.20], [0., 0.0, 0.03, 0.232, 0.195], [0., -0.02, 0.13, 0.18, 0.15], [0., -0.042, 0.215, 0.112, 0.092], [0., -0.05, 0.285, 0.066, 0.056], [0., -0.045, 0.335, 0.046, 0.042], [0., -0.04, 0.36, 0.012, 0.012]];
+/// Which way Crumb turns, and how much he heeds the pet.
+fn heed(s: &Game, p: V3) -> (f32, f32) { let to = v3(s.pos.x - p.x, 0., s.pos.z - p.z); let near = smooth(9., 6., to.len()); (-2.0 + wrap_angle(atan2(to.x, to.z) + 2.0) * near, near) }
 /// Crumb: a stout velvet mole with broad pink hands, a short pointed snout, tiny contented eyes, an apron, and a baker's cap that has risen like dough.
 pub(super) fn crumb(s: &Game, g: &mut Gfx, p: V3, d: f32, night: f32) {
     g.who();
-    let t = s.t; let step = s.tales.step[K]; let to = v3(s.pos.x - p.x, 0., s.pos.z - p.z); let near = smooth(9., 6., to.len()); let out = -2.0; let yaw = out + wrap_angle(atan2(to.x, to.z) - out) * near;
+    let t = s.t; let step = s.tales.step[K]; let (yaw, near) = heed(s, p);
     let glad = if step >= READY { abs(sin(t * 4.)) * 0.09 * near } else { 0. }; let b = 0.018 * sin(t * 2.); let m = M::trans(p + v3(0., glad, 0.)).ry(yaw); let lit = 0.06 * night;
     let (coat, pink, linen, flour) = (rgb(0x74666e), rgb(0xc98c80), rgb(0xcfc4ac), rgb(0xe2dacb));
     if d > 625. { ell(g, &m.at(v3(0., 0.45, 0.)), v3(0.39, 0.5, 0.37), coat, 5, 3, lit); ell(g, &m.at(v3(0., 1.16, 0.)), v3(0.25, 0.17, 0.25), flour, 5, 3, lit); g.who_end(); return; }
-    shadow(g, p + v3(0., 0.05, 0.), 0.58, 0.9); let (_, lod) = sculpt::detail(g, &m); let fur = if lod < 2 { FURRY } else { OPAQUE };
+    if !wide::filming(g) { shadow(g, p + v3(0., 0.05, 0.), 0.58, 0.9); } let (_, lod) = sculpt::detail(g, &m); let fur = if lod < 2 { FURRY } else { OPAQUE };
     let q = m.scale(v3(1. + b, 1., 1. + b)); body(g, &q, fur, 10, lod, lod > 1, &MOLE, &|_| (coat, coat * 1.12));
     // The apron: a bib that widens over the belly, its band, and a bow behind.
     let bib = |i: usize, half: f32, o: f32| { let [y, z, rx, rz] = MOLE[i]; [y, z, rx + o, rz + o, half] };

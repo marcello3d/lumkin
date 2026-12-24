@@ -137,13 +137,13 @@ fn draw(s: &Game, g: &mut Gfx, night: f32) {
     if s.tale(K) != NEW { for k in 0..3 {
         let hid = hunt(s) && !found(s, k); let rough = if hid { hide(s, k) } else if hunt(s) { lead(s) } else { TREE }; if flat(rough, g.eye) > 48. { continue; }
         let (p, yaw, hop) = nib(s, k); let d = flat(p, g.eye); if d > 42. { continue; } let p = v3(p.x, w.seat(g, p), p.z); if !g.sees(p + UP * 0.3, 0.7) { continue; }
-        if d < 16. { shadow(g, p + UP * 0.04, 0.22, 0.7); } puff(g, M::trans(p + UP * hop).ry(yaw).scale(v3(1., 1., 1.) * if k != TUFT { 1.3 } else if s.stage == 3 { 1.8 } else { 1.1 }), k, t, d);
+        if d < 16. { shadow(g, p + UP * 0.04, 0.22, 0.7); } let at = M::trans(p + UP * hop).ry(yaw); wide::figure(g, 120 + k as u32, 0, &at, d, None, &mut |g| puff(g, at.scale(v3(1., 1., 1.) * if k != TUFT { 1.3 } else if s.stage == 3 { 1.8 } else { 1.1 }), k, t, d));
         // Glim always glows a little. After the story, all three light up the glade at night.
         let shine = if k == GLIM { 0.16 + 0.3 * night + 0.05 * sin(t * 2.2) } else if !hid { 0.18 * night } else { 0. }; if shine > 0.02 { g.glow(p + UP * (0.25 + hop), if k == GLIM { 1.1 } else { 0.8 }, rgb(0xd8f090) * shine); }
     } }
     let p = on(NANA, w); let d = flat(p, g.eye); if d > 60. { return; } let p = v3(p.x, w.seat(g, p), p.z); if !g.sees(p + UP * 0.55, 0.9) { return; }
     let to = s.pos - p; let close = smooth(9., 6., sqrt(to.dot(to))); let rest = 1.5 + 0.3 * sin(t * 0.35); let yaw = rest + wrap_angle(atan2(to.x, to.z) - rest) * close;
-    if d < 25. { shadow(g, p + UP * 0.04, 0.52, 0.8); } nana(g, M::trans(p).ry(yaw).scale(v3(1.2, 1.2, 1.2)), t, close, d);
+    if d < 25. { shadow(g, p + UP * 0.04, 0.52, 0.8); } let at = M::trans(p).ry(yaw); wide::figure(g, 123, 0, &at, d, None, &mut |g| nana(g, at.scale(v3(1.2, 1.2, 1.2)), t, close, d));
 }
 /// A Nib: a seed-sprite no higher than a knee, green behind, with a pale face like the inside of a nut.
 #[inline(never)]

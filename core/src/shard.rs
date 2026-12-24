@@ -191,7 +191,7 @@ fn draw(s: &Game, g: &mut Gfx, night: f32) {
     }
     if d > 60. { return; }
     // The crystals, each with a voice and a shape of its own.
-    let hear = sound(s); let aid = help(s);
+    let hear = sound(s); let aid = help(s); let dusk = wide::dusk(g);
     if d < 42. { for k in 0..4 {
         let p = on(SING[k], w); let e = flat(p, g.eye); let p = v3(p.x, w.seat(g, p), p.z); if !g.sees(p + UP * 0.5, 0.8) { continue; }
         let mut lit = 0f32; let mut shake = 0f32;
@@ -199,9 +199,9 @@ fn draw(s: &Game, g: &mut Gfx, night: f32) {
         if aid == Some(k) { shake = 0.55 * smooth(0.1, 0.6, sin(t * 3.)); lit = lit.max(0.5 * shake); }
         let lift = 0.16 * lit * (1. - lit) * 4. + 0.03 * sin(t * 1.4 + k as f32 * 1.7);
         if e < 16. { shadow(g, p + UP * 0.04, 0.42, 0.8); }
-        if e < 28. { rough(g, &M::trans(p + UP * 0.03).ry(k as f32), v3(0.34, 0.15, 0.31), rgb(0x8a86a0), 7, 3, 0.16, 960 + k as u32, crate::tex::STONE); }
+        if e < 28. { let m = M::trans(p + UP * 0.03).ry(k as f32); crate::models::show(g, 143 + k as u32, dusk(k), 90, &m, &mut |g| rough(g, &m, v3(0.34, 0.15, 0.31), rgb(0x8a86a0), 7, 3, 0.16, 960 + k as u32, crate::tex::STONE)); }
         let m = M::trans(p + UP * (0.16 + lift + 0.05 * shake * abs(sin(t * 19. + k as f32)))).rz(0.22 * shake * sin(t * 26. + k as f32 * 2.)).ry(0.3 * k as f32);
-        crystal(g, &m, k, 0.12 + 0.2 * night + 0.6 * lit, p);
+        if k == 3 { crystal(g, &m, k, 0.12 + 0.2 * night + 0.6 * lit, p); } else { crate::models::show(g, 147 + k as u32, (lit > 0.) as u32 + dusk(4 + k), if lit > 0. { 1 } else { 40 }, &m, &mut |g| crystal(g, &m, k, 0.12 + 0.2 * night + 0.6 * lit, p)); }
         g.glow(p + UP * (0.6 + lift), 0.75 + 0.9 * lit, HUES[k] * (0.03 + 0.14 * night + (0.28 + 0.2 * night) * lit));
     } }
     // Glint.
@@ -211,7 +211,7 @@ fn draw(s: &Game, g: &mut Gfx, night: f32) {
         let to = if flies && step == ASKED { spark(s, s.tales.t[K]) - p } else { s.pos - p }; let near = smooth(9., 6., flat(s.pos, p)); let rest = -1.1 + 0.35 * sin(t * 0.4); let yaw = rest + wrap_angle(atan2(to.x, to.z) - rest) * near;
         // A hop for every crystal that rings right.
         let glad = match hear { Some((n, r)) if n < 4 && turn(s) => 0.12 * abs(sin(r * 7.)), _ => 0. };
-        if d < 25. { shadow(g, p + UP * 0.04, 0.55, 0.8); } glint(g, M::trans(p + UP * glad).ry(yaw).scale(v3(1.12, 1.12, 1.12)), t, near, d, if flies { 0. } else { 1. }, night);
+        if d < 25. { shadow(g, p + UP * 0.04, 0.55, 0.8); } let at = M::trans(p + UP * glad).ry(yaw); wide::figure(g, 150, flies as u32, &at, d, None, &mut |g| glint(g, at.scale(v3(1.12, 1.12, 1.12)), t, near, d, if flies { 0. } else { 1. }, night));
     }
     // The dance so far, as beads of light over Glint: one for each hop.
     if step == ASKED && d < 30. { let l = long(s); let r = s.tales.t[K]; let n = if shows(s) { (0..l).filter(|i| r <= lands(l, *i)).count() } else { done(s) };

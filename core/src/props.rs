@@ -20,7 +20,7 @@ impl Lit {
         l
     }
     /// How much light the pet's own glow adds at a point, and how much haze lies in front of it.
-    fn air(&self, g: &Gfx, p: V3, z: f32) -> (V3, f32) { let e = &g.env; let v = e.lamp_pos - p; let q = v.dot(v); (if q < 30. { e.lamp * (recip(1. + q * 0.55) - 0.057).max(0.) } else { V3::default() }, clamp((z - e.fog0) * self.fog_k, 0., 0.85)) }
+    fn air(&self, g: &Gfx, p: V3, z: f32) -> (V3, f32) { let e = &g.env; let v = e.lamp_pos - p; let q = v.dot(v); (if q < 30. { e.lamp * (recip(1. + q * 0.55) - 0.057).max(0.) } else { V3::default() }, clamp((z - e.fog0) * self.fog_k, 0., crate::gfx::THICK)) }
     /// One flat colour as it looks at a point, lying level.
     pub fn flat(&self, g: &Gfx, p: V3, c: V3) -> V3 { let (l, f) = self.air(g, p, (p - g.eye).dot(g.fw)); c.mulv(self.top + l).lerp(g.env.horizon, f) }
     #[inline(never)] fn ramp(&self, g: &Gfx, on: &[V3; STEPS], p: V3, z: f32, c: V3, glow: f32) -> [u8; STEPS] {
@@ -34,7 +34,7 @@ static GRAIN: [[i8; 64]; 3] = { let mut t = [[0i8; 64]; 3]; let mut h = 0x1234_5
 
 /// One row of a shape, hidden where something nearer has been painted. `i` picks the shade, in 1/65536 of a shade.
 /// Safety: `n` pixels from `x` on lie inside row `y`.
-#[inline(never)] unsafe fn row(px: (*mut u8, *mut u16), x: i32, y: i32, n: i32, w: u16, ramp: &[u8; STEPS], mut i: i32, di: i32, grain: &[i8; 64]) { unsafe {
+#[cfg_attr(target_arch = "arm", unsafe(link_section = ".text.yard"))] #[inline(never)] unsafe fn row(px: (*mut u8, *mut u16), x: i32, y: i32, n: i32, w: u16, ramp: &[u8; STEPS], mut i: i32, di: i32, grain: &[i8; 64]) { unsafe {
     let at = (y * W as i32 + x) as usize; let (f, z) = (px.0.add(at), px.1.add(at)); let g = grain.as_ptr().add((y as usize & 7) * 8);
     for k in 0..n as usize { if w >= *z.add(k) { *z.add(k) = w; let s = i + ((*g.add(x as usize + k & 7) as i32) << 12) >> 16; *f.add(k) = ramp[s.clamp(0, STEPS as i32 - 1) as usize]; } i += di; }
 } }
@@ -43,7 +43,7 @@ static GRAIN: [[i8; 64]; 3] = { let mut t = [[0i8; 64]; 3]; let mut h = 0x1234_5
 #[inline] fn depth(z: f32) -> u16 { (65000.0 * NEAR * recip(z)) as u16 }
 
 /// A round post from `a` to `b`, `ra` thick at the bottom and `rb` at the top. It may lean. `lid`: draw its flat top when seen from above.
-#[inline(never)] pub fn post(g: &mut Gfx, l: &Lit, a: V3, b: V3, ra: f32, rb: f32, c: V3, glow: f32, kind: u8, lid: bool) {
+#[cfg_attr(target_arch = "arm", unsafe(link_section = ".text.yard"))] #[inline(never)] pub fn post(g: &mut Gfx, l: &Lit, a: V3, b: V3, ra: f32, rb: f32, c: V3, glow: f32, kind: u8, lid: bool) {
     let (Some(p), Some(q)) = (place(g, a), place(g, b)) else { return }; let (r0, r1) = (ra * p.2, rb * q.2); let r = r0.max(r1); if p.0.max(q.0) < -r || p.0.min(q.0) > W as f32 + r || p.1 < -r || q.1 > H as f32 + r || r > 400. { return; }
     let z = (p.3 + q.3) * 0.5; let w = depth(z); let ramp = l.ramp(g, &l.post, a.lerp(b, 0.5), z, c, glow); let px = g.raw();
     let tall = p.1 - q.1; if tall > 0.3 {
@@ -55,7 +55,7 @@ static GRAIN: [[i8; 64]; 3] = { let mut t = [[0i8; 64]; 3]; let mut h = 0x1234_5
     if lid && g.eye.y > b.y { let ry = r1 * (g.eye.y - b.y) * recip(q.3); let c = pack(l.flat(g, b, c)); oval(g, q.0, q.1, r1, ry, w, &[c; STEPS], (0., 0.), SMOOTH); }
 }
 /// A filled oval; `turn` is the direction in which it gets brighter.
-#[inline(never)] fn oval(g: &mut Gfx, x: f32, y: f32, rx: f32, ry: f32, w: u16, ramp: &[u8; STEPS], turn: (f32, f32), kind: u8) {
+#[cfg_attr(target_arch = "arm", unsafe(link_section = ".text.yard"))] #[inline(never)] fn oval(g: &mut Gfx, x: f32, y: f32, rx: f32, ry: f32, w: u16, ramp: &[u8; STEPS], turn: (f32, f32), kind: u8) {
     if rx < 0.4 || ry < 0.4 || rx > 400. { return; } let px = g.raw(); let (kx, ky) = (recip(rx), recip(ry)); let (y0, y1) = (clamp(y - ry + 0.5, 0., H as f32) as i32, clamp(y + ry + 0.5, 0., H as f32) as i32); const S: f32 = 65536. * 7.9;
     let di = (turn.0 * kx * S) as i32; let mut v = (y0 as f32 + 0.5 - y) * ky;
     for j in y0..y1 { let mut h = sqrt(1. - v * v) * rx;
@@ -66,17 +66,17 @@ static GRAIN: [[i8; 64]; 3] = { let mut t = [[0i8; 64]; 3]; let mut h = 0x1234_5
         if x0 < x1 { unsafe { row(px, x0, j, x1 - x0, w, ramp, (S * (1. - v * turn.1)) as i32 + ((x0 as f32 + 0.5 - x) * turn.0 * kx * S) as i32, di, &GRAIN[kind as usize]); } } v += ky; }
 }
 /// A round lump, `rx` wide and `ry` high (from its middle), standing at one depth, `out` metres nearer than its middle.
-#[inline(never)] pub fn lump(g: &mut Gfx, l: &Lit, p: V3, rx: f32, ry: f32, out: f32, c: V3, glow: f32, kind: u8) {
+#[cfg_attr(target_arch = "arm", unsafe(link_section = ".text.yard"))] #[inline(never)] pub fn lump(g: &mut Gfx, l: &Lit, p: V3, rx: f32, ry: f32, out: f32, c: V3, glow: f32, kind: u8) {
     let Some((x, y, k, z)) = place(g, p) else { return }; let (a, b) = (rx * k, ry * k); if x < -a || x > W as f32 + a || y < -b || y > H as f32 + b { return; }
     let ramp = l.ramp(g, &l.lump, p, z, c, glow); oval(g, x, y, a.max(0.7), b.max(0.7), depth((z - out).max(NEAR)), &ramp, l.axis, kind);
 }
 /// A door or window: a lump lying flat on a wall that looks along `d`, so it gets narrow when seen from the side.
-#[inline(never)] pub fn pane(g: &mut Gfx, l: &Lit, p: V3, d: V3, rx: f32, ry: f32, out: f32, c: V3, glow: f32) { let e = g.eye - p; let k = e.dot(d) * inv_sqrt(e.x * e.x + e.z * e.z + 1e-4); if k > 0.03 { lump(g, l, p, rx * k.min(1.), ry, out * k.min(1.), c, glow, SMOOTH); } }
+#[cfg_attr(target_arch = "arm", unsafe(link_section = ".text.yard"))] #[inline(never)] pub fn pane(g: &mut Gfx, l: &Lit, p: V3, d: V3, rx: f32, ry: f32, out: f32, c: V3, glow: f32) { let e = g.eye - p; let k = e.dot(d) * inv_sqrt(e.x * e.x + e.z * e.z + 1e-4); if k > 0.03 { lump(g, l, p, rx * k.min(1.), ry, out * k.min(1.), c, glow, SMOOTH); } }
 /// Is the side of `m` that looks along `d` turned towards the eye?
 pub fn faces(g: &Gfx, m: V3, d: V3) -> bool { (g.eye - m).dot(d) > 0. }
 
 /// A thin upright stroke from row `y0` down to `y1`, leaning by `lean` pixels at its tip, dark at the root and light at the tip.
-#[inline(never)] fn blade(px: (*mut u8, *mut u16), x: f32, y0: i32, y1: i32, lean: f32, w: u16, c: (u8, u8)) {
+#[cfg_attr(target_arch = "arm", unsafe(link_section = ".text.yard"))] #[inline(never)] fn blade(px: (*mut u8, *mut u16), x: f32, y0: i32, y1: i32, lean: f32, w: u16, c: (u8, u8)) {
     let n = y1 - y0; if n <= 0 { return; } let dx = (lean * recip(n as f32) * 65536.) as i32; let mut x = (x * 65536.) as i32 + dx * n; let turn = y0 + n / 2;
     // Safety: every pixel is checked.
     for y in y0..y1 { let i = x >> 16; x -= dx; if (i as u32) < W as u32 && (y as u32) < H as u32 { let k = y as usize * W + i as usize; unsafe { if w >= *px.1.add(k) { *px.1.add(k) = w; *px.0.add(k) = if y < turn { c.1 } else { c.0 }; } } } }
@@ -87,7 +87,7 @@ pub fn tuft(g: &mut Gfx, p: V3, h: f32, bend: f32, c: (u8, u8)) {
     blade(px, x, foot - h as i32, foot, lean, w, c); if z < 8.5 { blade(px, x - 0.07 * k, foot - (h * 0.75) as i32, foot, lean - 0.12 * k, w, c); blade(px, x + 0.08 * k, foot - (h * 0.68) as i32, foot, lean + 0.14 * k, w, c); }
 }
 /// A soft-looking oval far away in the sky: one flat colour above, shading into another at the bottom. It has no depth, so it must come before the ground.
-#[inline(never)] pub fn puff(g: &mut Gfx, x: f32, y: f32, rx: f32, ry: f32, top: V3, low: V3) {
+#[cfg_attr(target_arch = "arm", unsafe(link_section = ".text.yard"))] #[inline(never)] pub fn puff(g: &mut Gfx, x: f32, y: f32, rx: f32, ry: f32, top: V3, low: V3) {
     if !(x > -rx && x < W as f32 + rx && y > -ry && y < H as f32 + ry && rx > 0.5) { return; } let px = (g.sky_raw(), ()); let c = [0.0f32, 0.25, 0.5, 0.75, 1.].map(|k| pack(top.lerp(low, k)) as u16 * 0x101);
     let ky = recip(ry); let (y0, y1) = (clamp(y - ry + 0.5, 0., H as f32) as i32, clamp(y + ry + 0.5, 0., H as f32) as i32); let mut v = (y0 as f32 + 0.5 - y) * ky;
     for j in y0..y1 { let h = sqrt(1. - v * v) * rx; let (x0, x1) = (clamp((x - h) * 0.5 + 0.5, 0., W as f32 * 0.5) as usize, clamp((x + h) * 0.5 + 0.5, 0., W as f32 * 0.5) as usize); let c = c[clamp(v * 5., 0., 4.) as usize];

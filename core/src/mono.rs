@@ -5,8 +5,8 @@ pub const PW: usize = 400; pub const PH: usize = 240; pub const STRIDE: usize = 
 const LINE: usize = STRIDE / 4;
 /// Which dots the top layer covers, which of those are white, and which rows have any: only those cost time. The leftmost dot is the
 /// highest bit of the first byte, so a word read from here is turned round before use.
-struct Ink { on: [[u32; LINE]; PH], white: [[u32; LINE]; PH], used: [bool; PH] }
-static mut INK: Ink = Ink { on: [[0; LINE]; PH], white: [[0; LINE]; PH], used: [false; PH] };
+struct Ink { on: [[u32; LINE]; PH], white: [[u32; LINE]; PH], used: [bool; PH], /** Rows being drawn anew just now. */ open: [bool; PH] }
+static mut INK: Ink = Ink { on: [[0; LINE]; PH], white: [[0; LINE]; PH], used: [false; PH], open: [false; PH] };
 /// How bright the land was when last seen. Bright days sit high, nights low, but never so low that shapes drown.
 static mut MEAN: i32 = 110;
 /// How bright the sky was when last seen: outlines are white against a dark one.
@@ -24,10 +24,56 @@ fn shade((aim, gain): (i32, i32), l: i32) -> i32 { (aim + ((l * gain >> 8) - aim
 const LAND: [i32; 3] = [-58, 30, 34]; const WHO: [i32; 4] = [-84, -92, -46, 30];
 /// Starts a frame: a clean top layer, and what brightness colours are painted with.
 pub fn begin() {
-    clear(); let l = light_now(); let step = |d: i32| (d << 17) / 3 / l.1.max(1) << 8;
+    let l = log(); if l.done { l.done = false; l.at ^= 1; } clear(); let l = light_now(); let step = |d: i32| (d << 17) / 3 / l.1.max(1) << 8;
     unsafe { *core::ptr::addr_of_mut!(TONE) = Tone { land: LAND.map(step), who: WHO.map(step), cap: ((232 - l.0) * 2 / 3 + l.0) * 256 / l.1 << 16 }; }
 }
-pub fn clear() { let i = ink(); for y in 0..PH { if i.used[y] { i.used[y] = false; i.on[y] = [0; LINE]; i.white[y] = [0; LINE]; } } }
+pub fn clear() { let l = log(); l.n[l.at] = 0; l.stale |= l.full; l.full = false; }
+/// What is asked of the top layer is only written down, as words: from one frame to the next hardly any of it changes, and just the rows where it does are drawn again.
+/// Each entry starts with its kind, its length in words and the rows it may touch.
+struct Log { w: [[u32; ROOM]; 2], n: [usize; 2], /** Which of the two is this frame's. */ at: usize, /** Too much for the list: the rest is drawn at once. */ full: bool, /** What the layer shows is not what last frame's list says. */ stale: bool, done: bool }
+const ROOM: usize = 1200;
+static mut LOG: Log = Log { w: [[0; ROOM]; 2], n: [0; 2], at: 0, full: false, stale: true, done: false };
+fn log() -> &'static mut Log { unsafe { &mut *core::ptr::addr_of_mut!(LOG) } }
+const RECT: u32 = 0; const PANEL: u32 = 1; const TEXT: u32 = 2; const ARROW: u32 = 3; const ICON: u32 = 4;
+fn pair(a: i32, b: i32) -> u32 { a as i16 as u16 as u32 | (b as u32) << 16 }
+fn both(w: u32) -> (i32, i32) { (w as i16 as i32, w as i32 >> 16) }
+/// Writes one entry down; it touches rows `y0` to `y1` at most.
+#[inline(never)] fn note(kind: u32, y0: i32, y1: i32, args: &[u32]) {
+    let l = log(); let (y0, y1) = (y0.clamp(0, PH as i32) as u32, y1.clamp(0, PH as i32) as u32); if y0 >= y1 { return; } let head = kind << 28 | (args.len() as u32 + 1) << 20 | y0 << 10 | y1;
+    let n = l.n[l.at]; if !l.full && n + args.len() < ROOM { let w = &mut l.w[l.at][n..]; w[0] = head; for (w, a) in w[1..].iter_mut().zip(args) { *w = *a; } l.n[l.at] = n + args.len() + 1; return; }
+    if !l.full { l.full = true; l.stale = true; let i = ink(); i.open = [true; PH]; wipe(); replay(); }
+    draw(kind, args);
+}
+/// Empties the rows that are open.
+fn wipe() { let i = ink(); for y in 0..PH { if i.open[y] && i.used[y] { i.used[y] = false; i.on[y] = [0; LINE]; i.white[y] = [0; LINE]; } } }
+fn size(head: u32) -> usize { (head >> 20 & 255) as usize }
+fn rows(head: u32) -> core::ops::Range<usize> { (head >> 10 & 1023) as usize..(head & 1023) as usize }
+/// Draws all entries that touch an open row.
+fn replay() { let l = log(); let i = ink(); let w = &l.w[l.at][..l.n[l.at]]; let mut k = 0; while k < w.len() { let n = size(w[k]).max(1); if i.open[rows(w[k])].contains(&true) { draw(w[k] >> 28, &w[k + 1..k + n]); } k += n; } }
+/// Brings the top layer up to date.
+#[inline(never)] fn settle() {
+    let l = log(); if l.done { return; } l.done = true; if l.full { return; } let i = ink();
+    if core::mem::take(&mut l.stale) { i.open = [true; PH]; wipe(); replay(); return; }
+    let (now, was) = (&l.w[l.at][..l.n[l.at]], &l.w[l.at ^ 1][..l.n[l.at ^ 1]]); let (mut a, mut b) = (0, 0); let mut any = false;
+    while a < now.len() || b < was.len() {
+        let (n, m) = (if a < now.len() { size(now[a]).max(1) } else { 0 }, if b < was.len() { size(was[b]).max(1) } else { 0 });
+        if now[a.min(now.len())..][..n] != was[b.min(was.len())..][..m] { if !any { any = true; i.open = [false; PH]; } if n > 0 { i.open[rows(now[a])].fill(true); } if m > 0 { i.open[rows(was[b])].fill(true); } }
+        a += n; b += m;
+    }
+    if any { wipe(); replay(); }
+}
+fn draw(kind: u32, a: &[u32]) { match (kind, a) {
+    (RECT, &[p, q, white]) => { let ((x0, y0), (x1, y1)) = (both(p), both(q)); let white = white != 0;
+        // The dark slot of a bar gets a white rim, or it would vanish on a dark panel.
+        if a[2] == 2 { block(x0 - 2, y0 - 2, x1 + 2, y1 + 2, false); block(x0 - 1, y0 - 1, x1 + 1, y1 + 1, true); }
+        block(x0, y0, x1, y1, white && a[2] == 1); }
+    (PANEL, &[p, q]) => { let ((x0, y0), (x1, y1)) = (both(p), both(q));
+        for (d, white) in [(0, false), (1, true), (3, false)] { let (x0, y0, x1, y1) = (x0 + d, y0 + d, x1 - d, y1 - d); for k in 0..4 { let cut = [4, 2, 1, 1][k as usize]; block(x0 + cut, y0 + k, x1 - cut, y0 + k + 1, white); block(x0 + cut, y1 - k - 1, x1 - cut, y1 - k, white); } block(x0, y0 + 4, x1, y1 - 4, white); } }
+    (TEXT, &[p, how, ref s @ ..]) => { let (x, y) = both(p); let mut b = [0u8; LONG]; for (b, w) in b.chunks_exact_mut(4).zip(s) { b.copy_from_slice(&w.to_le_bytes()); }
+        let mut room = [0; 64]; let s = button(&b[..((how & 255) as usize).min(LONG)], &mut room); let (sc, grow, white) = ((how >> 8 & 255) as i32, (how >> 16 & 255) as i32, how >> 24 != 0); if grow > 0 { glyphs(s, x, y, sc, false, grow); } glyphs(s, x, y, sc, white, 0); }
+    (ARROW, &[a, b, c, d, e, f, g, h]) => { let v = |x, y| (f32::from_bits(x), f32::from_bits(y)); needle([v(a, b), v(c, d), v(e, f), v(g, h)]) }
+    (ICON, &[p, a, b]) => { let (x, y) = both(p); let (a, b) = (a.to_le_bytes(), b.to_le_bytes()); badge(x, y, &[a[0], a[1], a[2], a[3], b[0], b[1], b[2]]) }
+    _ => {} } }
 /// Layout is in Cardputer pixels, 240 by 135; five dots here for three there.
 fn mx(x: i32) -> i32 { (x * 5).div_euclid(3) }
 fn my(y: i32) -> i32 { (y * 5).div_euclid(3) + 8 }
@@ -36,32 +82,33 @@ fn light(c: V3) -> bool { c.x * 0.3 + c.y * 0.59 + c.z * 0.11 > 92. }
 fn block(x0: i32, y0: i32, x1: i32, y1: i32, white: bool) {
     let (x0, x1) = (x0.clamp(0, PW as i32) as usize, x1.clamp(0, PW as i32) as usize); if x0 >= x1 { return; } let i = ink();
     let (a, b) = (x0 / 32, (x1 - 1) / 32); let (ma, mb) = ((!0u32 >> (x0 & 31)).swap_bytes(), (!0u32 << (31 - ((x1 - 1) & 31))).swap_bytes());
-    for y in y0.clamp(0, PH as i32) as usize..y1.clamp(0, PH as i32) as usize { i.used[y] = true; let (on, w) = (&mut i.on[y], &mut i.white[y]); for k in a..=b {
+    for y in y0.clamp(0, PH as i32) as usize..y1.clamp(0, PH as i32) as usize { if !i.open[y] { continue; } i.used[y] = true; let (on, w) = (&mut i.on[y], &mut i.white[y]); for k in a..=b {
         let mut m = !0; if k == a { m = ma; } if k == b { m &= mb; }
         on[k] |= m; if white { w[k] |= m; } else { w[k] &= !m; }
     } }
 }
 /// Puts a row of up to 64 dots, the leftmost in the highest bit, at x, y.
 fn bits(x: i32, y: i32, m: u64, white: bool) {
-    if m == 0 || y < 0 || y >= PH as i32 || x <= -64 || x >= PW as i32 { return; } let (x, m) = if x < 0 { (0, m << -x) } else { (x as usize, m) }; let (k, s) = (x / 32, x as u32 & 31); let i = ink(); let y = y as usize; i.used[y] = true;
+    if m == 0 || y < 0 || y >= PH as i32 || x <= -64 || x >= PW as i32 { return; } let (x, m) = if x < 0 { (0, m << -x) } else { (x as usize, m) }; let (k, s) = (x / 32, x as u32 & 31); let i = ink(); let y = y as usize; if !i.open[y] { return; } i.used[y] = true;
     let part = [(m >> 32) as u32 >> s, (m >> s) as u32, if s == 0 { 0 } else { (m as u32) << (32 - s) }];
     for (n, p) in part.into_iter().enumerate() { if p != 0 && k + n < LINE { let p = p.swap_bytes(); i.on[y][k + n] |= p; if white { i.white[y][k + n] |= p; } else { i.white[y][k + n] &= !p; } } }
 }
 pub fn rect(x: i32, y: i32, w: i32, h: i32, c: V3) {
-    let (x0, y0, x1, y1) = (mx(x), my(y), mx(x + w), my(y + h));
-    // The dark slot of a bar gets a white rim, or it would vanish on a dark panel.
-    if !light(c) && w >= 16 && h <= 6 { block(x0 - 2, y0 - 2, x1 + 2, y1 + 2, false); block(x0 - 1, y0 - 1, x1 + 1, y1 + 1, true); }
-    block(x0, y0, x1, y1, light(c));
+    let (x0, y0, x1, y1) = (mx(x), my(y), mx(x + w), my(y + h)); note(RECT, y0 - 2, y1 + 2, &[pair(x0, y0), pair(x1, y1), if light(c) { 1 } else if w >= 16 && h <= 6 { 2 } else { 0 }]);
 }
 /// Solid black with a white rim and cut corners.
-pub fn panel(x: i32, y: i32, w: i32, h: i32) {
-    let (x0, y0, x1, y1) = (mx(x), my(y), mx(x + w), my(y + h));
-    for (d, white) in [(0, false), (1, true), (3, false)] { let (x0, y0, x1, y1) = (x0 + d, y0 + d, x1 - d, y1 - d); for k in 0..4 { let cut = [4, 2, 1, 1][k as usize]; block(x0 + cut, y0 + k, x1 - cut, y0 + k + 1, white); block(x0 + cut, y1 - k - 1, x1 - cut, y1 - k, white); } block(x0, y0 + 4, x1, y1 - 4, white); }
+pub fn panel(x: i32, y: i32, w: i32, h: i32) { let (x0, y0, x1, y1) = (mx(x), my(y), mx(x + w), my(y + h)); note(PANEL, y0.min(y1 - 8), y1.max(y0 + 8), &[pair(x0, y0), pair(x1, y1)]); }
+/// Longest line of text, in letters: more than twice what fits across the screen.
+const LONG: usize = 96;
+/// `grow`: how thick the black edge is that comes first, if any.
+fn words(s: &str, x: i32, y: i32, sc: i32, white: bool, grow: i32) {
+    let (x, y) = (mx(x), my(y)); let mut a = [0u32; 2 + LONG / 4]; let s = &s.as_bytes()[..s.len().min(LONG)]; a[0] = pair(x, y); a[1] = s.len() as u32 | (sc as u32) << 8 | (grow as u32) << 16 | (white as u32) << 24;
+    for (a, b) in a[2..].iter_mut().zip(s.chunks(4)) { let mut w = [0; 4]; w[..b.len()].copy_from_slice(b); *a = u32::from_le_bytes(w); }
+    note(TEXT, y - 3, y + 13 * sc + 2 * sc + 5, &a[..2 + s.len().div_ceil(4)]);
 }
 /// Letters are built from two-by-two dots set a little closer together than two apart, so strokes join up and stay thick.
-fn glyphs(s: &str, x: i32, y: i32, sc: i32, white: bool, grow: i32) {
-    let mut room = [0; 64]; let s = button(s, &mut room);
-    let (mut px, py) = (mx(x), my(y) + (sc == 1) as i32); let d = 2 * sc; let dab = !0u64 << (64 - d - 2 * grow);
+fn glyphs(s: &[u8], x: i32, y: i32, sc: i32, white: bool, grow: i32) {
+    let (mut px, py) = (x, y + (sc == 1) as i32); let d = 2 * sc; let dab = !0u64 << (64 - d - 2 * grow);
     for &ch in s {
         let g = shape(ch); let mut row = 0; let mut done = 0;
         // Letter rows overlap: each row of dots is put down once, with all that falls on it.
@@ -70,7 +117,7 @@ fn glyphs(s: &str, x: i32, y: i32, sc: i32, white: bool, grow: i32) {
         px += 10 * sc;
     }
 }
-pub fn text_raw(s: &str, x: i32, y: i32, sc: i32, c: V3) { if sc > 1 && light(c) { glyphs(s, x, y, sc, false, 3); } glyphs(s, x, y, sc, light(c), 0); }
+pub fn text_raw(s: &str, x: i32, y: i32, sc: i32, c: V3) { let white = light(c); words(s, x, y, sc, white, if sc > 1 && white { 3 } else { 0 }); }
 /// Codes 1 to 4 are the arrows of the control pad: down, left, up, right.
 pub fn shape(c: u8) -> &'static [u8; 5] {
     const A: [[u8; 5]; 4] = [[0x08, 0x18, 0x3e, 0x18, 0x08], [0x08, 0x1c, 0x3e, 0x08, 0x08], [0x08, 0x0c, 0x3e, 0x0c, 0x08], [0x08, 0x08, 0x3e, 0x1c, 0x08]];
@@ -78,6 +125,10 @@ pub fn shape(c: u8) -> &'static [u8; 5] {
 }
 /// The direction arrow, white with a black edge: tip, right, notch, left, in dots.
 pub fn arrow(p: [(f32, f32); 4]) {
+    let (top, low) = p.iter().fold((1e9f32, -1e9f32), |(a, b), q| (a.min(q.1), b.max(q.1))); let b = f32::to_bits;
+    note(ARROW, floor(top) as i32 - 3, floor(low) as i32 + 4, &[b(p[0].0), b(p[0].1), b(p[1].0), b(p[1].1), b(p[2].0), b(p[2].1), b(p[3].0), b(p[3].1)]);
+}
+fn needle(p: [(f32, f32); 4]) {
     for grow in [2, 0] { for t in [[p[0], p[1], p[2]], [p[0], p[2], p[3]]] {
         let (top, low) = (t[0].1.min(t[1].1).min(t[2].1), t[0].1.max(t[1].1).max(t[2].1));
         for y in floor(top) as i32..floor(low) as i32 + 1 { let at = y as f32 + 0.5; let (mut l, mut r) = (1e9f32, -1e9f32);
@@ -86,14 +137,15 @@ pub fn arrow(p: [(f32, f32); 4]) {
     } }
 }
 /// A small picture seven across, white with a black edge.
-pub fn icon(x: i32, y: i32, rows: &[u8; 7]) {
-    let (x, y) = (mx(x), my(y)); for grow in [2, 0] { for (j, r) in rows.iter().enumerate() { let mut m = 0; for i in 0..7 { if r >> i & 1 == 1 { m |= !0u64 << (62 - 2 * grow) >> (i * 2); } }
+pub fn icon(x: i32, y: i32, r: &[u8; 7]) { let (x, y) = (mx(x), my(y)); note(ICON, y - 4, y + 17, &[pair(x, y), u32::from_le_bytes([r[0], r[1], r[2], r[3]]), u32::from_le_bytes([r[4], r[5], r[6], 0])]); }
+fn badge(x: i32, y: i32, rows: &[u8; 7]) {
+    for grow in [2, 0] { for (j, r) in rows.iter().enumerate() { let mut m = 0; for i in 0..7 { if r >> i & 1 == 1 { m |= !0u64 << (62 - 2 * grow) >> (i * 2); } }
         for k in 0..2 + 2 * grow { bits(x - grow, y + j as i32 * 2 - 1 - grow + k, m, grow == 0); } } }
 }
 /// Says the same thing with the Playdate's buttons.
 /// Some lines have words of their own; in all others only the names of keys change. A name that is just a letter is left alone.
-fn button<'a>(s: &'a str, room: &'a mut [u8; 64]) -> &'a [u8] {
-    for (a, b) in WORDS { if *a == s { return b.as_bytes(); } } let s = s.as_bytes(); if s.len() < 4 || s.len() > 56 { return s; }
+fn button<'a>(s: &'a [u8], room: &'a mut [u8; 64]) -> &'a [u8] {
+    for (a, b) in WORDS { if a.as_bytes() == s { return b.as_bytes(); } } if s.len() < 4 || s.len() > 56 { return s; }
     let word = |c: u8| c.is_ascii_alphanumeric(); let (mut i, mut n) = (0, 0);
     while i < s.len() && n < 58 {
         if i == 0 || !word(s[i - 1]) { let mut j = i; while j < s.len() && word(s[j]) { j += 1; }
@@ -133,89 +185,96 @@ static WORDS: &[(&str, &str)] = &[
     ("One more. Hold any note you like", "One more. Hold B and any note"),
 ];
 /// White letters with a black edge, readable over anything.
-pub fn text(s: &str, x: i32, y: i32, sc: i32, c: V3) { glyphs(s, x, y, sc, false, 2); glyphs(s, x, y, sc, light(c), 0); }
+pub fn text(s: &str, x: i32, y: i32, sc: i32, c: V3) { words(s, x, y, sc, light(c), 2); }
 
 /// Nine shades, from black to white, as 4 by 4 patterns of dots.
 static SHADE: [[u8; 4]; 9] = { const B: [[u8; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
     let mut t = [[0u8; 4]; 9]; let mut s = 0; while s < 9 { let mut y = 0; while y < 4 { let mut x = 0; while x < 4 { if (B[y][x] as usize) < s * 2 { t[s][y] |= 0x88 >> x; } x += 1; } y += 1; } s += 1; } t };
 /// Shades on characters stay clear of the middle ones, which are noisy.
 static FACE: [u8; 9] = [0, 1, 2, 3, 5, 7, 8, 8, 8];
-/// Two dots of the upper line in the lowest bits and two of the lower in bits 8 and 9, for every brightness, for pixels in even and odd columns.
-type Dots = [[u16; 128]; 2];
-/// What to look up for one line of pixels: land and sky, for even and odd columns, in this order (`run` counts on it), then characters.
-#[repr(C)] struct Look { land: Dots, sky: Dots, face: Dots, pat: [[u16; 9]; 2] }
-/// Turns pixels into dots, four at a time, as long as they are plain land or sky: no character near and no jump in depth. Returns how many
-/// fours it did, `n` at most. A jump is a depth well in front of the least of its four neighbours; two pixels are compared at once.
-/// Safety: `g` and `z` point into a row that is neither the first nor the last, and `to` to two lines of `STRIDE`. Beyond the ends of the row
-/// it sees the rows next to it; at worst that sends it back for a closer look.
-#[inline(always)] unsafe fn run(g: *const u8, z: *const u16, to: *mut u8, n: usize, look: &Look) -> usize {
-    #[cfg(target_arch = "arm")] unsafe { let left: usize; core::arch::asm!("2:",
-        // Characters mark the lowest bit of every byte.
-        "ldr {h}, [{g}]", "ldr {a}, [{g}, #-200]", "ldr {b}, [{g}, #200]", "ldr {c}, [{g}, #-1]", "orr {a}, {b}", "ldr {b}, [{g}, #1]", "orr {a}, {c}", "orr {b}, {h}", "orr {a}, {b}", "tst {a}, #0x01010101", "bne 5f",
-        "ldr {a}, [{z}, #400]", "ldr {b}, [{z}, #404]", "orrs {c}, {a}, {b}", "beq 4f",
-        "ldr {c}, [{z}, #398]", "ldr {d}, [{z}, #402]", "ldr {e}, [{z}]", "usub16 {f}, {c}, {d}", "sel {c}, {d}, {c}", "ldr {d}, [{z}, #800]", "usub16 {f}, {c}, {e}", "sel {c}, {e}, {c}", "usub16 {f}, {c}, {d}", "sel {c}, {d}, {c}",
+/// What to look up for one line of pixels: the shade of land, sky and characters for every brightness, and the 3 by 3 dots of every shade for
+/// each of four pixels in a row: upper line in the lowest bits, the others 16 and 32 bits up.
+#[repr(C)] struct Look { land: [[u8; 128]; 2], sky: [[u8; 128]; 2], face: [u8; 128] }
+type Pat = [[u64; 9]; 4];
+/// Whether four pixels are plain: 0 they need a closer look, 1 land, 2 sky. A jump is a depth well in front of the least of its four neighbours.
+/// Safety: `g` and `z` point into a row that is neither the first nor the last.
+#[inline(always)] unsafe fn plain(g: *const u8, z: *const u16) -> u32 {
+    #[cfg(target_arch = "arm")] unsafe { let r: u32; core::arch::asm!(
+        // Asking for the next row early lets memory work while this does.
+        "pld [{z}, #{w4}+32]", "pld [{g}, #{w}+16]", "ldr {a}, [{g}, #-{w}]", "ldr {b}, [{g}, #{w}]", "ldr {c}, [{g}, #-1]", "orr {a}, {b}", "ldr {b}, [{g}, #1]", "orr {a}, {c}", "ldr {c}, [{g}]", "orr {a}, {b}", "orr {a}, {c}", "tst {a}, #0x01010101", "mov {r}, #0", "bne 5f",
+        "ldr {a}, [{z}, #{w2}]", "ldr {b}, [{z}, #{w2}+4]", "orrs {c}, {a}, {b}", "itt eq", "moveq {r}, #2", "beq 5f",
+        "ldr {c}, [{z}, #{w2}-2]", "ldr {d}, [{z}, #{w2}+2]", "ldr {e}, [{z}]", "usub16 {f}, {c}, {d}", "sel {c}, {d}, {c}", "ldr {d}, [{z}, #{w4}]", "usub16 {f}, {c}, {e}", "sel {c}, {e}, {c}", "usub16 {f}, {c}, {d}", "sel {c}, {d}, {c}",
         "lsr {f}, {c}, #3", "bic {f}, {f}, #0xe000e000", "add {f}, {f}, #0x005a005a", "uqadd16 {c}, {c}, {f}", "uqsub16 {a}, {a}, {c}",
-        "ldr {c}, [{z}, #402]", "ldr {d}, [{z}, #406]", "ldr {e}, [{z}, #4]", "usub16 {f}, {c}, {d}", "sel {c}, {d}, {c}", "ldr {d}, [{z}, #804]", "usub16 {f}, {c}, {e}", "sel {c}, {e}, {c}", "usub16 {f}, {c}, {d}", "sel {c}, {d}, {c}",
-        "lsr {f}, {c}, #3", "bic {f}, {f}, #0xe000e000", "add {f}, {f}, #0x005a005a", "uqadd16 {c}, {c}, {f}", "uqsub16 {b}, {b}, {c}", "orrs {a}, {b}", "bne 5f",
-        // Each byte of brightness is even, just right as an offset into a table of half words.
-        "mov {e}, {t}", "3:", "add {f}, {e}, #256", "uxtb {a}, {h}", "ubfx {b}, {h}, #8, #8", "ldrh {a}, [{e}, {a}]", "ubfx {c}, {h}, #16, #8", "ldrh {b}, [{f}, {b}]", "lsr {d}, {h}, #24", "ldrh {c}, [{e}, {c}]", "orr {a}, {b}, {a}, lsl #2", "ldrh {d}, [{f}, {d}]",
-        "orr {c}, {d}, {c}, lsl #2", "add {g}, #4", "orr {a}, {c}, {a}, lsl #4", "add {z}, #8", "strb {a}, [{to}]", "lsr {a}, {a}, #8", "strb {a}, [{to}, #52]", "add {to}, #1", "subs {n}, #1", "bne 2b", "b 5f",
-        "4:", "add {e}, {t}, #512", "b 3b", "5:",
-        g = inout(reg) g => _, z = inout(reg) z.wrapping_sub(W) => _, to = inout(reg) to => _, n = inout(reg) n => left, t = in(reg) look,
-        h = out(reg) _, a = out(reg) _, b = out(reg) _, c = out(reg) _, d = out(reg) _, e = out(reg) _, f = out(reg) _, options(nostack)); return n - left; }
+        "ldr {c}, [{z}, #{w2}+2]", "ldr {d}, [{z}, #{w2}+6]", "ldr {e}, [{z}, #4]", "usub16 {f}, {c}, {d}", "sel {c}, {d}, {c}", "ldr {d}, [{z}, #{w4}+4]", "usub16 {f}, {c}, {e}", "sel {c}, {e}, {c}", "usub16 {f}, {c}, {d}", "sel {c}, {d}, {c}",
+        "lsr {f}, {c}, #3", "bic {f}, {f}, #0xe000e000", "add {f}, {f}, #0x005a005a", "uqadd16 {c}, {c}, {f}", "uqsub16 {b}, {b}, {c}", "orrs {a}, {b}", "it eq", "moveq {r}, #1", "5:",
+        g = in(reg) g, z = in(reg) z.wrapping_sub(W), w = const W, w2 = const W * 2, w4 = const W * 4, r = out(reg) r,
+        a = out(reg) _, b = out(reg) _, c = out(reg) _, d = out(reg) _, e = out(reg) _, f = out(reg) _, options(nostack, readonly)); r }
     #[cfg(not(target_arch = "arm"))] unsafe {
-        for i in 0..n {
-            let (g, z) = (g.add(i * 4), z.add(i * 4)); let mut sky = true; for x in 0..4 { sky &= *z.add(x) == 0; }
-            for x in 0..4 { let g = g.add(x); if (*g | *g.sub(W) | *g.add(W) | *g.sub(1) | *g.add(1)) & 1 != 0 { return i; }
-                let z = z.add(x); let m = (*z.sub(1)).min(*z.add(1)).min(*z.sub(W)).min(*z.add(W)); if !sky && *z > (m >> 3).saturating_add(90).saturating_add(m) { return i; } }
-            let t = if sky { &look.sky } else { &look.land }; let mut d = 0; for x in 0..4 { d = d << 2 | t[x & 1][*g.add(x) as usize >> 1]; } *to.add(i) = d as u8; *to.add(i + STRIDE) = (d >> 8) as u8;
-        } n
+        let mut sky = true; for x in 0..4 { sky &= *z.add(x) == 0; }
+        for x in 0..4 { let g = g.add(x); if (*g | *g.sub(W) | *g.add(W) | *g.sub(1) | *g.add(1)) & 1 != 0 { return 0; }
+            let z = z.add(x); let m = (*z.sub(1)).min(*z.add(1)).min(*z.sub(W)).min(*z.add(W)); if !sky && *z > (m >> 3).saturating_add(90).saturating_add(m) { return 0; } }
+        if sky { 2 } else { 1 }
     }
+}
+/// A jump in depth from `q` to the least of its neighbours is an edge only if it is one, and not a slope that is steep all the way.
+#[inline(always)] fn edge(q: u32, (l, r, u, d): (u32, u32, u32, u32)) -> bool {
+    let m = l.min(r).min(u).min(d); q > m + (m >> 3) + 90 && { let step = |p: u32, r: u32| { let m = p.min(r); q * 6 > m * 7 + 540 && ((p + r) as i32 - 2 * q as i32).unsigned_abs() * 9 > q }; step(l, r) || step(u, d) }
 }
 /// The pixels that need a closer look: characters, what is next to them, and wherever the depth jumps.
 struct Fine { night: bool, seam: u32 }
 impl Fine {
     /// Four pixels from `x` on, of the row that `g` and `z` point to. Safety: `up` and `dn` lead to rows of the same picture.
-    #[inline(never)] unsafe fn four(&self, g: *const u8, z: *const u16, up: isize, dn: isize, x: usize, look: &Look) -> u32 { unsafe {
-        let Look { land, sky, face, pat } = look; let mut d = 0; let (mut g, mut z) = (g.add(x), z.add(x)); let lt = -((x > 0) as isize); let (mut za, mut q, mut a, mut v) = (*z.offset(lt) as u32, *z as u32, *g.offset(lt) as u32, *g as u32);
+    #[inline(never)] unsafe fn four(&self, g: *const u8, z: *const u16, up: isize, dn: isize, x: usize, look: &Look, pat: &Pat) -> u64 { unsafe {
+        let Look { land, sky, face } = look; let mut d = 0u64; let (mut g, mut z) = (g.add(x), z.add(x)); let night = self.night; let lt = -((x > 0) as isize);
+        // At the top and bottom of the picture one neighbour is missing, and ground that slopes away would pass for an edge: there only the sides count.
+        let (above, below) = if up != 0 && dn != 0 { (up, dn) } else { (0, 0) }; let (mut za, mut q) = (*z.offset(lt) as u32, *z as u32);
+        // Most often nobody is near, and it is only the depth that needs a look.
+        let w = |o: isize| (g.offset(o) as *const u32).read_unaligned();
+        if x > 0 && x + 4 < W && (w(-1) | w(1) | w(up) | w(dn)) & 0x0101_0101 == 0 {
+            for k in 0..4 { let v = *g as usize >> 1; let zb = *z.add(1) as u32;
+                let s = if q == 0 { sky[k & 1][v] } else if edge(q, (za, zb, *z.offset(above) as u32, *z.offset(below) as u32)) { if night { 7 } else { 0 } } else { land[k & 1][v] };
+                d = d << 3 | pat[k][s as usize]; za = q; q = zb; g = g.add(1); z = z.add(1); }
+            return d;
+        }
+        let (mut a, mut v) = (*g.offset(lt) as u32, *g as u32);
         for x in x..x + 4 {
-            let rt = (x + 1 < W) as isize; let (zb, b, ze, zf, e, f) = (*z.offset(rt) as u32, *g.offset(rt) as u32, *z.offset(up) as u32, *z.offset(dn) as u32, *g.offset(up) as u32, *g.offset(dn) as u32); let c = x & 1; let v7 = v as usize >> 1; let night = self.night;
-            // A jump in depth is an edge only if it is one, and not a slope that is steep all the way.
-            let m = za.min(zb).min(ze).min(zf); let jump = q > m + (m >> 3) + 90 && { let step = |p: u32, r: u32| { let m = p.min(r); q * 6 > m * 7 + 540 && ((p + r) as i32 - 2 * q as i32).unsigned_abs() * 9 > q }; step(za, zb) || step(ze, zf) };
+            let rt = (x + 1 < W) as isize; let (zb, b, ze, zf, e, f) = (*z.offset(rt) as u32, *g.offset(rt) as u32, *z.offset(up) as u32, *z.offset(dn) as u32, *g.offset(up) as u32, *g.offset(dn) as u32); let c = x & 1; let v7 = v as usize >> 1;
             let s = if v & 1 == 0 {
                 // Beside a character: its outline, unless this stands in front of it.
-                if (a | b | e | f) & 1 != 0 && (a & 1 != 0 && za >= q || b & 1 != 0 && zb >= q || e & 1 != 0 && ze >= q || f & 1 != 0 && zf >= q) { pat[c][if night { 8 } else { 0 }] }
-                else if jump { pat[c][if night { 7 } else { 0 }] } else if q == 0 { sky[c][v7] } else { land[c][v7] }
+                if (a | b | e | f) & 1 != 0 && (a & 1 != 0 && za >= q || b & 1 != 0 && zb >= q || e & 1 != 0 && ze >= q || f & 1 != 0 && zf >= q) { (if night { 8 } else { 0 }) }
+                else if edge(q, (za, zb, *z.offset(above) as u32, *z.offset(below) as u32)) { (if night { 7 } else { 0 }) } else if q == 0 { sky[c][v7] } else { land[c][v7] }
             } else {
                 // Where two shades meet on a character, a thin line on the darker side.
                 let top = v + self.seam; let over = |o: u32| o > top && o & 1 != 0;
-                if night && a & b & e & f & 1 == 0 { pat[c][0] } else if over(a) || over(b) || over(e) || over(f) { pat[c][if night { 2 } else { 0 }] } else if jump { pat[c][0] } else { face[c][v7] }
+                if night && a & b & e & f & 1 == 0 { 0 } else if over(a) || over(b) || over(e) || over(f) { (if night { 2 } else { 0 }) } else if edge(q, (za, zb, *z.offset(above) as u32, *z.offset(below) as u32)) { 0 } else { face[v7] }
             };
-            d = d << 2 | s as u32; za = q; q = zb; a = v; v = b; g = g.add(1); z = z.add(1);
+            d = d << 3 | pat[x & 3][s as usize]; za = q; q = zb; a = v; v = b; g = g.add(1); z = z.add(1);
         } d
     } }
 }
 /// Turns the painted scene and its depths into dots, with outlines where something stands in front of something else.
 /// Four pixels at a time: nearly all of them are plain land or sky, and only need looking up.
+/// Writes the three lines of dots of pixel row `y`, and the letters over them. Safety: `out` holds `STRIDE * PH` bytes.
+#[inline(always)] unsafe fn lay(line: &[[u8; STRIDE]; 3], y: usize, out: *mut u8, i: &Ink) { unsafe {
+    for (r, line) in line.iter().enumerate() { let row = y * 3 + r; let to = out.add(row * STRIDE) as *mut u32; let from = line.as_ptr() as *const u32;
+        if !i.used[row] { for k in 0..STRIDE / 4 { to.add(k).write_unaligned(from.add(k).read_unaligned()); } } else { for (k, (on, white)) in i.on[row].iter().zip(&i.white[row]).enumerate() { to.add(k).write_unaligned(from.add(k).read_unaligned() & !on | white & on); } } }
+} }
+/// The scene itself must not be painted in the Playdate's own picture, though that is quick memory and has the room: while one frame begins, the last is still on
+/// its way to the glass, and half painted ground shone through (seen 2026-12-23). Only finished dots go there, all at once at the end.
 #[inline(never)] pub fn picture(fb: &[u16], zb: &[u16], out: &mut [u8]) {
-    assert!(fb.len() >= W * H / 2 && zb.len() >= W * H && out.len() >= STRIDE * PH); let (f, z) = (fb.as_ptr() as *const u8, zb.as_ptr()); let i = ink();
+    assert!(fb.len() >= W * H / 2 && zb.len() >= W * H && out.len() >= STRIDE * PH); let out = out.as_mut_ptr(); let (f, z) = (fb.as_ptr() as *const u8, zb.as_ptr()); settle(); let i = ink();
     let now = light_now(); let night = unsafe { *core::ptr::addr_of!(SKY) } < 110; let seam = ((80 << 9) / 3 / now.1) as u8;
-    // Tables on the stack, which is quick memory, even lines first. Between two shades they take turns in a pattern of two by two pixels.
-    let mut look = [const { Look { land: [[0; 128]; 2], sky: [[0; 128]; 2], face: [[0; 128]; 2], pat: [[0; 9]; 2] } }; 2];
-    for (y, k) in look.iter_mut().enumerate() { for x in 0..2 { for s in 0..9 { let q = |row: usize| (SHADE[s][row] << (x * 2) >> 6 & 3) as u16; k.pat[x][s] = q(y * 2) | q(y * 2 + 1) << 8; } } }
-    for g in 0..128 { let l = g as i32 * 2 + 1; let at = |t: i32| (t >> 8).clamp(0, 8) as usize; let t = shade(now, l); let (s, f) = (at((l - 90) * 32), FACE[at(t)] as usize);
-        for (y, k) in look.iter_mut().enumerate() { for x in 0..2 { let p = k.pat[x]; k.land[x][g] = p[at(t + [[-48, 16], [48, -16]][y][x])]; k.face[x][g] = p[f]; k.sky[x][g] = p[s]; } } }
+    let mut look = Look { land: [[0; 128]; 2], sky: [[0; 128]; 2], face: [0; 128] }; let mut pats: [Pat; 4] = [[[0; 9]; 4]; 4];
+    for (y, p) in pats.iter_mut().enumerate() { for (k, p) in p.iter_mut().enumerate() { for (s, p) in p.iter_mut().enumerate() { for r in 0..3 { let n = SHADE[s][y * 3 + r & 3] as u32 >> 4; let row = n << 8 | n << 4 | n; *p |= ((row >> (9 - 3 * k) & 7) as u64) << (16 * r); } } } }
+    for g in 0..128 { let l = g as i32 * 2 + 1; let at = |t: i32| (t >> 8).clamp(0, 8) as u8; let t = shade(now, l); look.face[g] = FACE[at(t) as usize]; for x in 0..2 { look.land[x][g] = at(t + [-32, 32][x]); look.sky[x][g] = at((l - 90) * 32); } }
     let fine = Fine { night, seam: seam as u32 }; let (mut sum, mut n, mut up_sum, mut up_n) = (0i32, 0i32, 0i32, 0i32);
     for y in 0..H { unsafe {
-        let mut line = [0u8; 2 * STRIDE]; let at = y * W; let (g, z) = (f.add(at), z.add(at)); let look = &look[y & 1]; let (up, dn) = (if y > 0 { -(W as isize) } else { 0 }, if y + 1 < H { W as isize } else { 0 });
-        let mut k = 0; loop {
-            if up != 0 && dn != 0 { k += run(g.add(k * 4), z.add(k * 4), line.as_mut_ptr().add(k), W / 4 - k, look); if k == W / 4 { break; } }
-            let d = fine.four(g, z, up, dn, k * 4, look); line[k] = d as u8; line[k + STRIDE] = (d >> 8) as u8; k += 1; if k == W / 4 { break; }
-        }
-        // How bright it all is, by a look here and there.
+        let mut line = [[0u8; STRIDE]; 3]; let at = y * W; let (g, z) = (f.add(at), z.add(at)); let pat = &pats[y & 3]; let (up, dn) = (if y > 0 { -(W as isize) } else { 0 }, if y + 1 < H { W as isize } else { 0 }); let inner = up != 0 && dn != 0;
+        let four = |k: usize| -> u64 { let what = if inner { plain(g.add(k), z.add(k)) } else { 0 }; if what == 0 { return fine.four(g, z, up, dn, k, &look, pat); }
+            let t = if what == 2 { &look.sky } else { &look.land }; let h = (g.add(k) as *const u32).read(); let s = |x: u32| pat[x as usize][t[(x as usize + y) & 1][(h >> (x * 8 + 1) & 127) as usize] as usize]; ((s(0) << 3 | s(1)) << 3 | s(2)) << 3 | s(3) };
+        for k in 0..W / 8 { let (a, b) = (four(k * 8), four(k * 8 + 4)); for (r, line) in line.iter_mut().enumerate() { let w = ((a >> (16 * r)) as u32 & 0xfff) << 12 | (b >> (16 * r)) as u32 & 0xfff; line[k * 3] = (w >> 16) as u8; line[k * 3 + 1] = (w >> 8) as u8; line[k * 3 + 2] = w as u8; } }
         if y & 3 == 0 { for x in 0..W / 4 { let l = (*g.add(x * 4 + 1) & 0xfe) as i32; if *z.add(x * 4 + 1) == 0 { up_sum += l; up_n += 1; } else { sum += l; n += 1; } } }
-        for (r, line) in line.chunks_exact(STRIDE).enumerate() { let row = y * 2 + r; let to = out.as_mut_ptr().add(row * STRIDE); let from = line.as_ptr();
-            if !i.used[row] { core::ptr::copy_nonoverlapping(from, to, PW / 8); } else { let (on, white) = (i.on[row].as_ptr() as *const u8, i.white[row].as_ptr() as *const u8); for k in 0..PW / 8 { let o = *on.add(k); *to.add(k) = *from.add(k) & !o | *white.add(k) & o; } } }
+        lay(&line, y, out, i);
     } }
     // What is seen holds the nudges for hue as well; on the whole they brighten the land by this much.
     unsafe { if n > 0 { let mean = *core::ptr::addr_of!(MEAN); *core::ptr::addr_of_mut!(MEAN) = (mean * 7 + (sum / n - EXTRA * 171 / now.1).max(0)) / 8; } if up_n > 25 { *core::ptr::addr_of_mut!(SKY) = up_sum / up_n; } }

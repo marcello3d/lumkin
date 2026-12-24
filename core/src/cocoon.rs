@@ -178,10 +178,16 @@ impl Game {
         if self.path.flick < BURN + 2.5 { self.draw_flicker(g); }
         if self.can(SUN) && self.path.shine > SHINE - 3. { self.draw_lit(g); }
         let eye = g.eye; let far = |c: V3, r: f32| flat(c, eye) < r * r;
-        if far(TOWER, 40.) { self.draw_hook(g); if self.act == Act::Cocoon { self.draw_spin(g, night); } }
+        if far(TOWER, 40.) { #[cfg(feature = "mono")] { let end = self.nest_spot() + v3(0., LOW + TALL + 0.5, 0.); if g.sees(end, 1.2) { show(g, 96, 0, 200, &M::trans(end), &mut |g| self.draw_hook(g)); } } #[cfg(not(feature = "mono"))] self.draw_hook(g); if self.act == Act::Cocoon { self.draw_spin(g, night); } }
         if self.scene == Scene::Title { return; }
-        if far(SAPLING, 55.) { self.draw_sapling(g); }
-        for k in 0..3 { if far(TUFT_AT[k], 38.) { self.draw_thistle(g, k, night); } }
+        // The Playdate films what stands here: the sapling in six poses, swaying, and the thistles now and then.
+        #[cfg(feature = "mono")] if far(SAPLING, 55.) { let c = SAPLING; let p = v3(c.x, self.world.seat(g, v3(c.x, self.world.floor(c.x, c.z), c.z)), c.z);
+            if self.stage == 3 { self.draw_sapling(g); } else if g.sees(p + v3(0., 1.4, 0.), 1.9) { let d = flat(p, g.eye); if d < 625. { shadow(g, p + v3(0., 0.05, 0.), 0.35, 0.8); }
+                let was = self.t; let (n, t) = crate::reel::to_and_fro(was, 4.488, 6); pose(g, 97, 0, n, &M::trans(p), &mut |g| { self.t = t; self.draw_sapling(g); }); self.t = was; } }
+        #[cfg(feature = "mono")] for k in 0..3 { let c = TUFT_AT[k]; if far(c, 38.) { let p = v3(c.x, self.world.floor(c.x, c.z), c.z); let p = v3(p.x, self.world.seat(g, p), p.z); if !g.sees(p + v3(0., 1., 0.), 2.2) { continue; }
+            let mine = self.wants_cocoon() && self.path.fluff < TUFTS; let here = mine && self.path.fluff as usize == k; show(g, 93 + k as u32, self.path.fluff as u32 | (mine as u32) << 4 | ((night * 8.) as u32) << 5, if here && self.path.stir > 0. { 1 } else if here { 2 } else { 8 }, &M::trans(p), &mut |g| self.draw_thistle(g, k, night)); } }
+        #[cfg(not(feature = "mono"))] { if far(SAPLING, 55.) { self.draw_sapling(g); }
+        for k in 0..3 { if far(TUFT_AT[k], 38.) { self.draw_thistle(g, k, night); } } }
         if self.wants_cocoon() && self.path.fluff > 0 && self.act == Act::Free && !self.mount && self.room == 0 { let m = back(self); for i in 0..self.path.fluff.min(3) as usize { let f = i as f32; let q = m.at(v3(0.09 * (f - 1.), 0.05 + 0.02 * sin(self.t * 3. + f), 0.1 - 0.1 * f)); fur(g, &q, v3(0.13, 0.12, 0.13), rgb(0xfff4e4), 6, 4, 0.25); } }
     }
     #[inline(never)]
@@ -230,7 +236,8 @@ impl Game {
     #[inline(never)]
     fn draw_sapling(&mut self, g: &mut Gfx) {
         let c = SAPLING; let p = v3(c.x, self.world.seat(g, v3(c.x, self.world.floor(c.x, c.z), c.z)), c.z); if !g.sees(p + v3(0., 1.4, 0.), 1.9) { return; } let d = flat(p, g.eye); let near = if d < 144. { 0 } else if d < 500. { 1 } else { 2 }; let t = self.t; let o = M::trans(p); let bark = rgb(0x8c6a50);
-        if d < 625. { shadow(g, p + v3(0., 0.05, 0.), if self.stage == 3 { 0.9 } else { 0.35 }, 0.8); }
+        let filmed = MONO && self.stage < 3;
+        if d < 625. && !filmed { shadow(g, p + v3(0., 0.05, 0.), if self.stage == 3 { 0.9 } else { 0.35 }, 0.8); }
         ell(g, &o.at(v3(0., 0.02, 0.)), v3(0.42, 0.09, 0.42), rgb(0x7a5a40), 8, 3, 0.);
         if self.stage < 3 {
             let s = 0.05 * sin(t * 1.4); let top = v3(0.05 + s, 0.98, 0.02); let green = rgb(0x86b85a);

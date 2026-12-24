@@ -94,6 +94,8 @@ pub struct Game {
     fps: f32, show_fps: bool, /** Counts steps, for what need not be done at each. */ turn: u8, pub clock: fn() -> u32, pub prof: [u32; 8],
 }
 
+/// Metres to the end of the fog on the Playdate.
+#[cfg(feature = "mono")] const FOG: f32 = match option_env!("FOG") { Some(s) => { let b = s.as_bytes(); let mut n = 0; let mut i = 0; while i < b.len() { n = n * 10 + (b[i] - b'0') as u32; i += 1; } n as f32 } None => 45. };
 impl Game {
     pub fn new(grid: &'static mut crate::land::Grid, seed: u32, save: Option<&[u8; SAVE_LEN]>) -> Game {
         let mut slot = core::mem::MaybeUninit::uninit(); Game::new_in(&mut slot, grid, seed, save);
@@ -523,8 +525,9 @@ impl Game {
     fn sleep(&mut self) { if self.room == 3 { self.pos = homes::BED + v3(0., 0.5, -0.1); self.vel = V3::default(); self.yaw = 0.3; } self.set(Act::Sleep); self.synth.play(Tone::Chime, 330., 0., 2., 0.2); }
     /// The colour of the wings, and so of the lamp, the silk and the sunrise too: "it shines in YOUR colours". It follows the season until a colour is chosen;
     /// with all seven moonseeds the season's colours all shimmer together, and a chosen colour keeps some of that shimmer.
-    fn wing(&self) -> V3 {
-        let own = self.paint(); if self.seeds == 127 { let t = self.t * 0.7; let all = v3(200. + 55. * sin(t), 200. + 55. * sin(t + 2.1), 200. + 55. * sin(t + 4.2)); own.map_or(all, |c| c.lerp(all, 0.28)) }
+    fn wing(&self) -> V3 { self.wing_at(self.t) }
+    fn wing_at(&self, t: f32) -> V3 {
+        let own = self.paint(t); if self.seeds == 127 { let t = t * 0.7; let all = v3(200. + 55. * sin(t), 200. + 55. * sin(t + 2.1), 200. + 55. * sin(t + 4.2)); own.map_or(all, |c| c.lerp(all, 0.28)) }
         else { own.unwrap_or([rgb(0xff9ec6), rgb(0xffd45c), rgb(0xff9450), rgb(0x86dcff)][self.world.season as usize]) }
     }
 
@@ -770,16 +773,20 @@ impl Game {
         g.detail = self.detail;
         g.focal = if self.act == Act::Ride { 125. * SF } else if staged && self.memory() { 128. * SF } else { 150. * SF };
         { let q = self.shake(); g.look(self.cam + q, self.cam_look + q); }
-        #[cfg(feature = "mono")] crate::reel::frame();
+        #[cfg(feature = "mono")] crate::reel::frame(self.t);
+        // The higher the eye, the farther the ground it looks down on.
+        #[cfg(feature = "mono")] if !inside && !staged && self.scene != Scene::Title { g.thick(FOG + 2. * (g.eye.y - 6.).max(0.)); }
         let ck = self.clock; let mut pr = [0u32; 8]; let mut t0 = ck();
         let mut lap = |i: usize| { let n = ck(); pr[i] = n.wrapping_sub(t0); t0 = n; };
         if matches!(self.page, 1 | 5) && self.scene == Scene::Play {
             g.sky(); self.map(&mut g); if self.kept_t > 0. { self.fps_mark(&mut g); } g.fade(self.fade, rgb(0x0c0a20)); g.finish(); self.tris = g.tris; return;
         }
         if inside { self.indoors(&mut g, night, sky); g.finish(); self.tris = g.tris; return; }
-        g.sky(); lap(0); sky_things(&mut g, self.t, self.day, night); lap(1);
+        g.sky_open(); lap(0); sky_things(&mut g, self.t, self.day, night); lap(1);
         let near = self.near();
         self.world.terrain(&mut g, self.t);
+        // Rarely, about one frame in 200 of a whole story: see `missed`.
+        #[cfg(feature = "mono")] if unsafe { crate::grey::missed() } { g.sky_open(); sky_things(&mut g, self.t, self.day, night); self.world.terrain(&mut g, self.t); }
         let late = self.fun.swim > 0.01 || wet(self.pos.x, self.pos.z, 0.6) || wet(self.steed.x, self.steed.z, 0.9); if !late && !staged { self.world.pools(&mut g, self.t, &self.fun.rings); } lap(2);
         let focus = if self.scene == Scene::Play { self.pos + v3(0., 0.6, 0.) } else { g.eye };
         self.world.scenery(&mut g, self.t, self.lamp_now(night), night, &self.fruit, self.learned, if let Near::Stone(s) = near { s as usize } else { 99 }, focus); lap(3);
@@ -799,16 +806,18 @@ impl Game {
         if self.act != Act::Cocoon && here(&g, self.steed.x, self.steed.z, 60.) && g.sees(self.steed + v3(0., 1., 0.), 1.9) {
         if let (Some(y), false) = (self.world.ground(self.steed.x, self.steed.z), self.scene == Scene::Title) { if self.steed.y > y - 0.3 { shadow(&mut g, v3(self.steed.x, y + 0.05, self.steed.z), 0.8, 0.9); } }
         let air = self.mount && !self.grounded; g.who();
-        let m = M::trans(self.steed).ry(self.steed_yaw); show(&mut g, 80, (air as u32) << 1 | self.mount as u32, if self.steed_speed > 0.02 || air { 1 } else { 3 }, &m, &mut |g| steed(g, m, self.steed_walk, self.steed_speed, air, self.mount, self.t)); g.who_end();
+        let m = M::trans(self.steed).ry(self.steed_yaw); #[cfg(feature = "mono")] self.steed_film(&mut g, &m, air); #[cfg(not(feature = "mono"))] show(&mut g, 80, (air as u32) << 1 | self.mount as u32, if self.steed_speed > 0.02 || air { 1 } else { 3 }, &m, &mut |g| steed(g, m, self.steed_walk, self.steed_speed, air, self.mount, self.t)); g.who_end();
         }
         g.who();
         if !self.keeper_out() && here(&g, KEEPER.x, KEEPER.z, 45.) && (!MONO || g.sees(v3(KEEPER.x, 1.5, KEEPER.z), 4.)) { let kp = v3(KEEPER.x, self.world.floor(KEEPER.x, KEEPER.z), KEEPER.z); let to = self.pos - kp; let close = to.dot(to) < 30.;
-        if g.sees(kp + v3(0., 0.7, 0.), 1.2) { let m = M::trans(kp).ry(if close { atan2(to.x, to.z) } else { 0.5 }); show(&mut g, 81, close as u32, 3, &m, &mut |g| keeper(g, m, self.t, if close { 1. } else { 0. }, if self.lantern() { night } else { -1. })); }
+        if g.sees(kp + v3(0., 0.7, 0.), 1.2) { let m = M::trans(kp).ry(if close { atan2(to.x, to.z) } else { 0.5 });
+            #[cfg(feature = "mono")] { let night = if self.lantern() { night } else { -1. }; folk(&mut g, 81, close, (night * 8.) as i32 as u32 & 63, 0., self.t, &m, &mut |g, t| keeper(g, m, t, close as u8 as f32, night)); }
+            #[cfg(not(feature = "mono"))] show(&mut g, 81, close as u32, 3, &m, &mut |g| keeper(g, m, self.t, if close { 1. } else { 0. }, if self.lantern() { night } else { -1. })); }
         if self.scene == Scene::Play && (self.hunting && self.done || self.quest < 6 && self.qs == 1 && QUESTS[self.quest as usize].1 == Want::Meet(3)) { g.glow(kp + v3(0., 1.95 + 0.08 * sin(self.t * 4.), 0.), 0.35, rgb(0xffd050)); } }
         for k in 0..3 {
             let c = FOLK[k]; if !here(&g, c.x, c.z, 45.) || MONO && !g.sees(v3(c.x, 1.5, c.z), 4.) { continue; } let p = v3(c.x, self.world.floor(c.x, c.z), c.z); let d = self.pos - p; let close = d.dot(d) < 25.;
             let (coat, hair, skin) = [(rgb(0x5a8a6a), rgb(0x3a2a24), rgb(0x9a6a48)), (rgb(0x6a5a8a), rgb(0xb8b0a8), rgb(0xd8a882)), (rgb(0xb06a3c), rgb(0x7a3a20), rgb(0xb88058))][k];
-            if k == 1 && (!MONO || g.sees(p + v3(0., 0.8, 0.), 1.3)) { let m = M::trans(p).ry(if close { atan2(d.x, d.z) } else { [1.2, -2.4, 0.2][k] }); show(&mut g, 82, close as u32, 3, &m, &mut |g| person(g, m, self.t + k as f32, close as u8 as f32, coat, hair, skin, k as u8)); }
+            if k == 1 && (!MONO || g.sees(p + v3(0., 0.8, 0.), 1.3)) { let m = M::trans(p).ry(if close { atan2(d.x, d.z) } else { [1.2, -2.4, 0.2][k] }); #[cfg(feature = "mono")] folk(&mut g, 82, close, k as u32, 2., self.t + k as f32, &m, &mut |g, t| person(g, m, t, close as u8 as f32, coat, hair, skin, k as u8)); #[cfg(not(feature = "mono"))] show(&mut g, 82, close as u32, 3, &m, &mut |g| person(g, m, self.t + k as f32, close as u8 as f32, coat, hair, skin, k as u8)); }
             // A star over anyone who has a mission or is waiting for you.
             if self.scene == Scene::Play && self.quest < 6 { let (from, want, ..) = QUESTS[self.quest as usize]; if (self.qs == 0 || self.qs == 2) && from == k as u8 || self.qs == 1 && want == Want::Meet(k as u8) { g.glow(p + v3(0., 1.95 + 0.08 * sin(self.t * 4.), 0.), 0.35, rgb(0xffd050)); } }
         }
@@ -829,11 +838,12 @@ impl Game {
             // A hidden spark only winks now and then.
             if out { g.speck(q, 1.6 * SF, rgb(0xfff4c8)); g.glow(q, 0.42, rgb(0xffb040) * (0.5 + 0.25 * sin(self.t * 7. + k as f32))); } else { g.dot(q, 1, rgb(0xffe0a0)); }
         } }
-        for k in 0..12 { if self.bell[k] >= 1. && self.scene != Scene::Title { let (x, z) = BELLS[k]; if !here(&g, x, z, 34.) { continue; } if MONO && !g.sees(v3(x, 1.2, z), 2.) { continue; } let q = v3(x, self.world.floor(x, z) + 0.6 + 0.07 * sin(self.t * 2.5 + k as f32), z); show(&mut g, 30 + k as u32, 0, 2, &M::trans(q), &mut |g| bell(g, q, self.t + k as f32)); } }
+        for k in 0..12 { if self.bell[k] >= 1. && self.scene != Scene::Title { let (x, z) = BELLS[k]; if !here(&g, x, z, 34.) { continue; } if MONO && !g.sees(v3(x, 1.2, z), 2.) { continue; } let q = v3(x, self.world.floor(x, z) + 0.6 + 0.07 * sin(self.t * 2.5 + k as f32), z); #[cfg(feature = "mono")] bell_film(&mut g, q, self.t + k as f32); #[cfg(not(feature = "mono"))] show(&mut g, 30 + k as u32, 0, 2, &M::trans(q), &mut |g| bell(g, q, self.t + k as f32)); } }
         g.who();
         self.draw_goods(&mut g, night); if self.scene != Scene::Title { self.draw_fun(&mut g); }
         g.who_end();
-        for q in PLACES { if q.near(g.eye, q.see - q.r) { (q.draw)(self, &mut g, night); } }
+        #[cfg(feature = "mono")] let end = g.end; #[cfg(not(feature = "mono"))] let end = 1e9;
+        for q in PLACES { if q.near(g.eye, (q.see - q.r).min(end)) { (q.draw)(self, &mut g, night); } }
         self.draw_keeps(&mut g); self.draw_rings(&mut g, night); self.draw_cocoon(&mut g, night);
         g.who();
         if self.whale_t > 0. { let m = self.whale_at(); whale(&mut g, m, self.t); }
@@ -841,11 +851,14 @@ impl Game {
         else if self.act != Act::Cocoon && (self.scene != Scene::Title || self.resume) {
             if let Some(y) = self.world.ground(self.pos.x, self.pos.z) { if self.act != Act::Ride && self.pos.y > y - 0.3 { let h = self.pos.y - y; shadow(&mut g, v3(self.pos.x, y + 0.05, self.pos.z), 0.55 * stage_scale(self.stage) * (1. + h * 0.1), 1. / (1. + h * 0.5)); } }
             let mut pose = self.pose(night);
+            #[cfg(feature = "mono")] self.pet_film(&mut g, &mut pose);
+            #[cfg(not(feature = "mono"))]
             if self.mount { let puff = smooth(0., 0.35, self.path.mane); let (w, v) = (self.walk, self.speed); let at = M::trans(self.pos).ry(self.yaw); let mut m = at; show(&mut g, 83, 9, 1, &at, &mut |g| m = rider(g, at, &pose, w, v, puff)); self.draw_coat(&mut g, m, &pose); }
             else { let at = M::trans(self.pos).ry(self.yaw); let m = self.held(at, &mut pose); let calm = self.grounded && self.speed < 0.03 && self.flap <= 0. && self.act == Act::Free && self.happy <= 0. && self.vel.y == 0.;
                 show(&mut g, 83, self.stage as u32, if calm { 2 } else { 1 }, &at, &mut |g| lumkin(g, m, &pose)); self.draw_coat(&mut g, m, &pose); }
         }
         g.who_end();
+        #[cfg(feature = "mono")] crate::reel::flush(&mut g);
         if late { self.world.pools(&mut g, self.t, &self.fun.rings); } self.draw_haze(&mut g, night);
         lap(4);
         for q in self.parts.iter().filter(|q| q.life > 0.) { let n = if (q.p - g.eye).dot(g.fw) < 6. { 2 } else { 1 }; Self::mote(&mut g, q, n + (q.life > 0.9) as i32); }
@@ -857,6 +870,39 @@ impl Game {
         self.fps_mark(&mut g);
         g.fade(self.fade, rgb(0x0c0a20)); lap(7);
         g.finish(); self.tris = g.tris; self.prof = pr;
+    }
+    /// The colt from her films: a dozen poses for a stride, at each of a few speeds, and twenty for standing about: up with the head, a look round, down to graze, and back.
+    #[cfg(feature = "mono")] #[inline(never)]
+    fn steed_film(&self, g: &mut Gfx, m: &M, air: bool) {
+        use crate::reel::*; let (m, ridden) = (*m, self.mount); let state = (air as u32) << 1 | ridden as u32; let v = self.steed_speed;
+        if v > 0.02 && !air { let (k, walk, v) = trot(self.steed_walk, v); play(g, 80, state, &Way { pose: k, own: true, ..STILL }, &m, &mut |g| steed(g, m, walk, v, false, ridden, 1.)); }
+        else if air { play(g, 80, state, &Way { every: 1, now: true, ..STILL }, &m, &mut |g| steed(g, m, self.steed_walk, v, air, ridden, self.t)); }
+        else { let (k, t) = to_and_fro(self.t, 10., 20); let shut = sin(self.t * 1.1) + sin(self.t * 2.7) > 1.93 && beady(80); play(g, 80, state, &Way { pose: 64 + k, shut, ..STILL }, &m, &mut |g| steed(g, m, 0., 0., false, ridden, t + 2.8)); }
+    }
+    /// The pet from its films. Standing about it goes back and forth through sixteen poses, some eight seconds long; walking and riding it has a dozen for a stride.
+    /// All that happens only now and then, leaps and flaps and joy, is filmed as it comes.
+    #[cfg(feature = "mono")] #[inline(never)]
+    fn pet_film(&self, g: &mut Gfx, pose: &mut Pose) {
+        use crate::reel::*; let at = M::trans(self.pos).ry(self.yaw); let quiet = self.grounded && self.flap <= 0. && self.happy <= 0. && abs(self.squash) < 0.02 && pose.sleep <= 0. && pose.chew == 0. && (pose.swim < 0.02 || pose.swim > 0.98) && pose.air < 0.02 && self.ways.cold <= 0.25;
+        // New wings are to be seen at once.
+        let dye = { let c = self.wing_at(1.); (c.x as u32 >> 3) << 18 | (c.y as u32 >> 3) << 23 | (c.z as u32 >> 4) << 28 };
+        let state = self.stage as u32 | (pose.scarf as u32) << 2 | (pose.hat as u32) << 5 | (pose.crown as u32) << 8 | ((pose.night * 8.) as u32) << 9 | (self.mount as u32) << 13 | (self.world.season as u32) << 14 | dye;
+        let shut = pose.blink > 0.5; let still = self.speed < 0.03; let quiet = quiet && (!shut || beady(83));
+        if self.mount {
+            let puff = smooth(0., 0.35, self.path.mane); let quiet = quiet && (puff <= 0. || puff >= 1.); let mut way = Way { every: 1, now: true, ..STILL }; let (mut w, mut v) = (self.walk, self.speed);
+            if quiet { let k; (k, w, v) = if still { (13, 0., 0.) } else { stride(w, v) }; way = Way { pose: k, own: !still, shut, ..STILL }; pose.t = 1.; pose.wing = self.wing_at(1.); pose.blink = 0.; pose.squash = 0.; pose.look = 0.; pose.swim = 0.; pose.air = 0.; }
+            play(g, 83, state | ((puff > 0.) as u32) << 16, &way, &at, &mut |g| { rider(g, at, pose, w, v, puff); }); let m = saddle(at, pose, w, v); self.draw_coat(g, m, pose); return;
+        }
+        let mut way = Way { every: 1, now: true, shut: false, ..STILL }; let mut idle = 0;
+        if quiet && self.act == Act::Free && self.path.climb <= 0. {
+            pose.blink = 0.; pose.squash = 0.; pose.air = 0.; pose.look = 0.; let afloat = pose.swim > 0.98; pose.swim = afloat as u8 as f32;
+            // Afloat it paddles all the time, whether it gets anywhere or not.
+            if afloat { let u = (self.walk + self.t * 5.) * (1. / TAU); let on = self.speed > 0.4; let (k, w, _) = stride((u - floor(u)) * TAU, 0.); pose.t = 1.; pose.walk = w - 5.; pose.speed = on as u8 as f32; way = Way { pose: k + if on { 96 } else { 108 }, own: true, shut, ..STILL }; }
+            else if still { let (k, t) = to_and_fro(self.t, 7.86, 16); pose.t = t; if self.idle > 4. { pose.look = 0.35 * sin(t * 0.8); idle = 1; } pose.speed = 0.; way = Way { pose: k, shut, ..STILL }; }
+            else { let (k, w, v) = stride(self.walk, self.speed); pose.t = 1.; pose.walk = w; pose.speed = v; way = Way { pose: k + 32, own: true, shut, ..STILL }; }
+            pose.wing = self.wing_at(pose.t);
+        }
+        let m = self.held(at, pose); play(g, 83, state | idle << 17, &way, &at, &mut |g| lumkin(g, m, pose)); self.draw_coat(g, m, pose);
     }
     fn pose(&self, night: f32) -> Pose { let yawn = self.pet_yawn(); Pose { stage: self.stage, walk: self.walk, speed: if self.mount { 0. } else { self.speed }, flap: self.flap, squash: self.squash - 0.1 * yawn, blink: self.blink.max((yawn * 3.).min(1.)), sleep: if self.act == Act::Sleep { smooth(0., 1., self.act_t) } else { 0. }, happy: clamp(self.happy * 2., 0., 1.), chew: (self.act == Act::Eat) as u8 as f32 - 1.3 * yawn, look: self.look, night, t: self.t, wing: self.wing(), crown: self.seeds == 127, scarf: self.scarf, hat: self.hat_on(), ride: self.mount as u8 as f32, air: if self.mount || self.grounded || self.act == Act::Swing { 0. } else { clamp((self.pos.y - self.world.floor(self.pos.x, self.pos.z)) * 3., 0., 1.) }, swim: if self.mount { 0. } else { self.fun.swim } } }
     fn fps_mark(&self, g: &mut Gfx) {
@@ -1093,3 +1139,10 @@ fn icon(g: &mut Gfx, x: i32, y: i32, k: usize, c: V3) {
     for (pass, d) in [(0, 1), (1, 0)] { for (j, r) in I[k].iter().enumerate() { for i in 0..7 { if r >> i & 1 == 1 { g.rect(x + i + d, y + j as i32 + d, 1, 1, if pass == 0 { rgb(0x181230) } else { c }); } } } }
 }
 impl<'a> Gfx<'a> { fn dot2d(&mut self, x: i32, y: i32, c: V3) { if crate::gfx::MONO { let k = rgb(0); self.rect(x + 1, y - 1, 4, 8, k); self.rect(x - 1, y + 1, 8, 4, k); self.rect(x, y, 6, 6, k); } self.rect(x + 2, y, 2, 6, c); self.rect(x, y + 2, 6, 2, c); self.rect(x + 1, y + 1, 4, 4, c); } }
+/// The Playdate's films of anyone who stands about: eight poses back and forth between two blinks, `k` being whose blinks they are, and eight for waving, one wave long.
+#[cfg(feature = "mono")]
+fn folk(g: &mut Gfx, id: u32, close: bool, state: u32, k: f32, t: f32, m: &M, draw: &mut dyn FnMut(&mut Gfx, f32)) {
+    use crate::reel::*; let mid = (0.5175 - k * 0.37) * (1. / 0.27); let shut = crate::sculpt::blink(t, k) < 0.5 && beady(id);
+    let (n, at) = if close { let u = t * (8. / TAU); let n = ((u - floor(u)) * 8.) as u32; (n + 9, mid + n as f32 * (TAU / 64.)) } else { let (n, u) = to_and_fro(t, 6.8, 8); (n, mid + u) };
+    play(g, id, state << 1 | close as u32, &Way { pose: n, shut, ..STILL }, m, &mut |g| draw(g, at));
+}

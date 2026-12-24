@@ -10,6 +10,12 @@ pub fn show(g: &mut Gfx, id: u32, state: u32, every: u32, m: &M, draw: &mut dyn 
     #[cfg(feature = "mono")] crate::reel::show(g, id, state, every, m, draw);
     #[cfg(not(feature = "mono"))] { let _ = (id, state, every, m); draw(g); }
 }
+/// The same for something that has a few numbered poses, `k` being the one it is in: each is filmed once and kept.
+#[inline(always)]
+pub fn pose(g: &mut Gfx, id: u32, state: u32, k: u32, m: &M, draw: &mut dyn FnMut(&mut Gfx)) {
+    #[cfg(feature = "mono")] crate::reel::play(g, id, state, &crate::reel::Way { pose: k, ..crate::reel::STILL }, m, draw);
+    #[cfg(not(feature = "mono"))] { let _ = (id, state, k, m); draw(g); }
+}
 /// Ellipsoid. `glow` mixes from lit (0) to fully self-lit (1).
 pub fn ell(g: &mut Gfx, m: &M, r: V3, c: V3, seg: usize, rings: usize, glow: f32) { ball(OPAQUE, g, m, r, c, seg, rings, glow, 0.0, 0) }
 /// See-through ellipsoid.
@@ -47,6 +53,7 @@ fn ball(mode: u8, g: &mut Gfx, m: &M, r: V3, c: V3, seg: usize, rings: usize, gl
         // Leaves lower down sit in the shade of those above.
         // The far side is never seen, so do not spend time lighting it. Its outermost points still blend into the outline.
         let v = g.eye - p; let q = n.dot(v);
+        #[cfg(feature = "mono")] let v = if g.film && crate::reel::whole() { v * 1e3 } else { v };
         if glow == 0.0 && q < 0.0 && q * q > 0.22 * v.dot(v) { return g.project(p, c.mulv(g.env.sky_amb) * 0.6).uv((j as f32 * us) as i16, (i as f32 * vs) as i16); }
         let base = if leafy { c * (0.62 + 0.42 * (y * 0.5 + 0.5)) } else { c };
         let s = if hairy { g.shade_rim(p, n, base) } else { g.shade(p, n, base) };
@@ -745,8 +752,10 @@ pub fn steed(g: &mut Gfx, m: M, walk: f32, speed: f32, air: bool, ridden: bool, 
     for i in 0..4 { c.leg(g, &mut l, i); }
     c.mane(g, &h, &crest); c.tail(g, &mut l, pitch);
 }
-pub fn bell(g: &mut Gfx, p: V3, t: f32) {
-    let m = M::trans(p).rz(0.25 * sin(t * 4.)).ry(t);
+pub fn bell(g: &mut Gfx, p: V3, t: f32) { bell_at(g, M::trans(p).rz(0.25 * sin(t * 4.)).ry(t)) }
+/// All bells share one film, which turns and swings as a whole.
+#[cfg(feature = "mono")] pub fn bell_film(g: &mut Gfx, p: V3, t: f32) { let m = M::trans(p).rz(0.25 * sin(t * 4.)).ry(t); let z = (p - g.eye).dot(g.fw); let far = if z < 5. { 1 } else if z < 9. { 2 } else if z < 16. { 3 } else { 4 }; if g.sees(p, 0.3) { crate::reel::play(g, 30, 0, &crate::reel::Way { pose: far, all: true, ..crate::reel::STILL }, &m, &mut |g| bell_at(g, m)); } }
+fn bell_at(g: &mut Gfx, m: M) {
     cone(g, &m.at(v3(0., -0.12, 0.)), 0.16, 0.07, 0.22, 6, rgb(0xffcb45), 0.35);
     ell(g, &m.at(v3(0., -0.14, 0.)), v3(0.05, 0.05, 0.05), rgb(0xb5772a), 4, 3, 0.2);
 }
@@ -774,10 +783,12 @@ pub fn hole(g: &mut Gfx, m: M) {
 }
 /// The Lumkin on Gale: snuggled into her mane, belly down, chin on her crest. `puff` 0 to 1 is the Cloud Mane.
 pub fn rider(g: &mut Gfx, m: M, p: &Pose, walk: f32, speed: f32, puff: f32) -> M {
+    let bob = 0.07 * abs(sin(walk)) * speed; let at = saddle(m, p, walk, speed); lumkin(g, at, p); nest(g, &m, bob, speed, puff, p.t); at
+}
+/// Where the rider lies: along the slope from her back up to her neck.
+pub fn saddle(m: M, p: &Pose, walk: f32, speed: f32) -> M {
     let bob = 0.07 * abs(sin(walk)) * speed; let small = [0.0, 0.05, 0.03, 0.0][p.stage.min(3) as usize];
-    // Lying along the slope from her back up to her neck.
-    let at = m.at(v3(0., 1.06 + bob + small, 0.10 + small)).rx(-0.30 + 0.10 * speed + 0.05 * sin(walk + 0.6) * speed);
-    let at = at.scale(v3(0.9, 0.9, 0.9)); lumkin(g, at, p); nest(g, &m, bob, speed, puff, p.t); at
+    m.at(v3(0., 1.06 + bob + small, 0.10 + small)).rx(-0.30 + 0.10 * speed + 0.05 * sin(walk + 0.6) * speed).scale(v3(0.9, 0.9, 0.9))
 }
 /// Thick locks of mane on her shoulders, tucked round the rider like a blanket. They swell into a cloud when she floats.
 #[inline(never)]

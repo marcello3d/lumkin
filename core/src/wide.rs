@@ -35,6 +35,32 @@ pub struct Place {
 pub const NOTHING: Place = Place { region: 0, r: 0., collide: |_, _| {}, stand: |_, _| None, draw: |_, _, _| {}, see: 60., update: |_, _| {}, hint: |_| None, act: |_| {}, mark: |_, _, _, _| {}, note: |_, _| false, goal: |_| None };
 /// Everyone who has something to add.
 pub static PLACES: &[Place] = &[crag::PLACE, glass::PLACE, wood::PLACE, dunes::PLACE, thistle::PLACE, fen::PLACE, shard::PLACE, ground::BRIDGE_P, ground::CLIFF_P];
+/// Whose turn it is to be filmed anew: one a frame, whoever has waited longest, so that no frame has to make several films. `made` is when each was last filmed, by its number from 120 on.
+#[cfg(feature = "mono")] struct Turns { inside: bool, busy: bool, now: u32, pick: u32, next: u32, most: u32, made: [u32; 64] }
+#[cfg(feature = "mono")] static mut TURNS: Turns = Turns { inside: false, busy: false, now: 0, pick: 0, next: 0, most: 0, made: [0; 64] };
+/// Is it number `id`'s turn, which would like a new film every `due` frames? Then 1, or else hardly ever: the `every` of `show`.
+#[cfg(feature = "mono")] pub fn turn(id: u32, due: u32) -> u32 {
+    // Safety: drawing happens on one thread, one call at a time.
+    let s = unsafe { &mut *core::ptr::addr_of_mut!(TURNS) }; let k = (id as usize - 120) & 63; let age = s.now.wrapping_sub(s.made[k]); if s.pick == id { s.made[k] = s.now; return 1; }
+    let wish = age * 12 / due; if age + 1 >= due && wish > s.most { s.most = wish; s.next = id; } 100_000
+}
+#[cfg(not(feature = "mono"))] pub fn turn(_: u32, due: u32) -> u32 { due }
+/// Once a frame.
+#[cfg(feature = "mono")] fn next_turn() { let s = unsafe { &mut *core::ptr::addr_of_mut!(TURNS) }; s.now = s.now.wrapping_add(1); s.pick = s.next; s.next = 0; s.most = 0; s.busy = false; }
+/// Making a film takes about three times as long as drawing. So when several figures come into view at once only one a frame is filmed, and this says true for the others: just draw them.
+/// `must`: this one is filmed whatever happens. `full`: its last film was too long to be of use, so there is no point in trying again from here.
+#[cfg(feature = "mono")] pub fn just_draw(must: bool, full: bool) -> bool { let s = unsafe { &mut *core::ptr::addr_of_mut!(TURNS) }; if !s.inside { return false; } if full || s.busy && !must { return true; } s.busy = true; false }
+/// Shows somebody of a place who stands at `m`, `d` metres away. On the Playdate that is from a film (see `reel.rs`), made anew every few frames, less often far away, and with the
+/// round `shade` below: spot, radius, strength. (In colour `draw` brings its own shade.) Numbers `id` from 120 on belong to the places.
+pub fn figure(g: &mut Gfx, id: u32, state: u32, m: &M, d: f32, _shade: Option<(V3, f32, f32)>, draw: &mut dyn FnMut(&mut Gfx)) {
+    #[cfg(feature = "mono")] { if let Some((c, r, k)) = _shade { shadow(g, c, r, k); } g.who(); let inside = |on: bool| unsafe { (*core::ptr::addr_of_mut!(TURNS)).inside = on; }; inside(true); show(g, id, state, turn(id, if d < 12. { 4 } else if d < 25. { 7 } else { 14 }), m, &mut |g| { draw(g); g.who(); }); inside(false); g.who_end(); }
+    #[cfg(not(feature = "mono"))] { let _ = (id, state, m, d); draw(g); }
+}
+/// How bright the day is, as part of the `state` of a thing `id` that is filmed only now and then: or after a quick dusk or dawn (asleep, or with the golden stone) it would keep
+/// the old light for seconds. Each thing takes the next step at a moment of its own. The sun also jumps once, at the end of the day.
+pub fn dusk(g: &Gfx) -> impl Fn(usize) -> u32 + Copy { let (s, east) = (g.env.sun, (g.env.sun_dir.z > 0.) as u32); let l = (s.x + s.y + s.z) * 8.; move |id| ((l + (id & 7) as f32 * 0.12) as u32 * 2 + east) << 8 }
+/// True while a figure is drawn or a film is being made: what a film cannot hold, shade and steam, is then left out and drawn beside it.
+pub fn filming(_g: &Gfx) -> bool { #[cfg(feature = "mono")] return _g.film || unsafe { (*core::ptr::addr_of!(TURNS)).inside }; #[cfg(not(feature = "mono"))] false }
 impl Place { pub fn near(&self, p: V3, more: f32) -> bool { let c = REGIONS[self.region].at; let (dx, dz, r) = (p.x - c.x, p.z - c.z, self.r + more); dx * dx + dz * dz < r * r } }
 
 /// Keeps track of where the pet is, and shows a region's name as it arrives.
@@ -162,7 +188,7 @@ pub fn landmarks(w: &mut World, g: &mut Gfx, t: f32, night: f32, pet: V3) {
 }
 /// The same for the Playdate, of simple shapes. (From inside, the hollow tree is still the full one.)
 #[cfg(feature = "mono")] #[inline(never)] pub fn marks(w: &mut World, g: &mut Gfx, l: &crate::props::Lit, t: f32, night: f32, pet: V3) {
-    use crate::props::*; let up = v3(0., 1., 0.); let far = |g: &Gfx, p: V3| { let d = p - g.eye; d.x * d.x + d.z * d.z };
+    use crate::props::*; next_turn(); let up = v3(0., 1., 0.); let far = |g: &Gfx, p: V3| { let d = p - g.eye; d.x * d.x + d.z * d.z };
     for k in [CRAG, WOOD, DUNES, THISTLE, FEN, SHARD] {
         let m = REGIONS[k].at; let (at, see, h, r) = match k { CRAG => (m, 100., 12., 6.), WOOD => (m, 95., 6.5, 8.5), DUNES => (m, 95., 2.8, 7.5), THISTLE => (MILL, 100., 4.5, 7.), FEN => (m, 85., 2., 12.), _ => (m, 95., 2., 9.5) }; let d = far(g, at); if d > see * see || !g.sees(at + up * h, r) { continue; }
         let c = v3(at.x, w.floor(at.x, at.z), at.z);

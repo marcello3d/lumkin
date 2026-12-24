@@ -116,30 +116,31 @@ fn hook(w: &World, k: usize) -> V3 { v3(POST.x - 0.05, w.floor(POST.x, POST.z) +
 fn lamp(g: &mut Gfx, p: V3, k: usize, on: f32, night: f32, t: f32, leaf: bool) {
     let q = p + v3(0., 0.2, 0.); if !g.sees(q, 0.45) { return; } let d = q - g.eye; let d = d.dot(d); let c = PAPER[k % 3]; let c = if on > 0. { c.lerp(rgb(0xffe2a0), 0.2) } else { c.lerp(rgb(0xcfc6b8), 0.45) }; let shine = on * (0.35 + 0.55 * night);
     let m = M::trans(p).ry(k as f32 + 0.2 * sin(t * 0.6 + k as f32)).rz(0.06 * sin(t * 1.5 + k as f32 * 2.));
-    if d < 100. {
+    let dusk = wide::dusk(g); show(g, k as u32 + if leaf { 165 } else { 180 }, (d < 100.) as u32 + (on > 0.) as u32 * 2 + (shine * 12.) as u32 * 4 + dusk(k), 60, &m, &mut |g| if d < 100. {
         // A folded bud of paper on a round leaf, with a flame-coloured rim.
         if leaf { ell(g, &m.at(v3(0., 0.02, 0.)), v3(0.31, 0.05, 0.31), rgb(0x5f7d48), 7, 3, 0.); }
         cone(g, &m.at(v3(0., 0.04, 0.)), 0.12, 0.23, 0.17, 6, c * 0.92, shine); cone(g, &m.at(v3(0., 0.21, 0.)), 0.23, 0.09, 0.2, 6, c, shine); ell(g, &m.at(v3(0., 0.42, 0.)), v3(0.07, 0.05, 0.07), rgb(0x8a5a3c).lerp(rgb(0xfff0b8), on * 0.8), 5, 3, on * 0.7);
-    } else { ell(g, &m.at(v3(0., 0.2, 0.)), v3(0.22, 0.22, 0.22), c, 5, 3, shine); }
+    } else { ell(g, &m.at(v3(0., 0.2, 0.)), v3(0.22, 0.22, 0.22), c, 5, 3, shine); });
     if on > 0. { g.glow(q, 0.62 + 0.45 * night, rgb(0xffa850) * (on * (0.16 + 0.24 * night + 0.03 * sin(t * 5. + k as f32 * 2.)))); }
 }
 fn draw(s: &Game, g: &mut Gfx, night: f32) {
+    let dusk = wide::dusk(g);
     let t = s.t; let flat = |g: &Gfx, p: V3| { let (x, z) = (p.x - g.eye.x, p.z - g.eye.z); x * x + z * z }; let on = |p: V3, k: usize| v3(p.x, WATER + 0.02 + 0.025 * sin(t * 1.9 + k as f32 * 2.), p.z);
     let c = v3(OLLO.x, s.world.floor(OLLO.x, OLLO.z), OLLO.z); let d = flat(g, c);
-    if d < 3600. && g.sees(c + v3(0., 0.7, 0.), 1.2) { let y = s.world.seat(g, c); ollo(s, g, v3(c.x, y, c.z), d, night); }
+    if d < 3600. && g.sees(c + v3(0., 0.7, 0.), 1.2) { let y = s.world.seat(g, c); let p = v3(c.x, y, c.z); wide::figure(g, 160, s.tales.step[K] as u32, &M::trans(p).ry(heed(s, p).0), sqrt(d), if d > 625. { None } else { Some((p + v3(0., 0.05, 0.), 0.55, 0.9)) }, &mut |g| ollo(s, g, p, d, night)); }
     let step = s.tales.step[K]; let got = s.tales.got[K];
     // The raft: five logs and two slats, with a stake to tie it to at either end.
     let r = raft(s); let d = flat(g, r); if d < 2500. && g.sees(v3(r.x, WATER, r.z), 1.3) {
         let m = M::trans(v3(r.x, WATER + 0.05 + bob(t), r.z)).ry(atan2(MOOR[1].x - MOOR[0].x, MOOR[1].z - MOOR[0].z)).rz(0.02 * sin(t * 1.3)); let near = d < 400.; let wood = rgb(0xa27c52);
-        if near {
+        show(g, 161, near as u32 + dusk(1), 60, &m, &mut |g| if near {
             for i in 0..5 { let x = (i as f32 - 2.) * 0.27; prism(g, &m.at(v3(x, 0., -0.85 - 0.06 * (i & 1) as f32)).rx(PI * 0.5), 0.14, 0.13, 1.75, 5, wood * (0.86 + 0.09 * (i * 2 % 3) as f32), 0., crate::tex::STONE); }
             for z in [-0.55f32, 0.55] { cone(g, &square(&m.at(v3(0., 0.1, z)), 0.68, 0.07), 1., 1., 0.05, 4, rgb(0x7a5a3c), 0.); }
-        } else { cone(g, &square(&m.at(v3(0., -0.08, 0.)), 0.68, 0.88), 1., 1., 0.2, 4, wood, 0.); }
+        } else { cone(g, &square(&m.at(v3(0., -0.08, 0.)), 0.68, 0.88), 1., 1., 0.2, 4, wood, 0.); });
     }
-    for (k, (x, z)) in [(36.5, 5.9), (45.7, 5.4)].into_iter().enumerate() { let p = v3(x, s.world.floor(x, z).max(WATER - 0.4) - 0.1, z); if flat(g, p) < 900. && g.sees(p, 0.9) { prism(g, &M::trans(p).rz(0.07 - 0.14 * k as f32), 0.08, 0.06, 1.0, 5, rgb(0x7d6248), 0., crate::tex::STONE); } }
+    for (k, (x, z)) in [(36.5, 5.9), (45.7, 5.4)].into_iter().enumerate() { let p = v3(x, s.world.floor(x, z).max(WATER - 0.4) - 0.1, z); if flat(g, p) < 900. && g.sees(p, 0.9) { let m = M::trans(p).rz(0.07 - 0.14 * k as f32); show(g, 162 + k as u32, dusk(2 + k), 90, &m, &mut |g| prism(g, &m, 0.08, 0.06, 1.0, 5, rgb(0x7d6248), 0., crate::tex::STONE)); } }
     // The post with its arm, bare hooks and all.
     let p = v3(POST.x, s.world.floor(POST.x, POST.z), POST.z); let d = flat(g, p); if d < 3000. && g.sees(p + v3(0., 1., 0.), 1.2) {
-        let near = d < 500.; let wood = rgb(0x7d6248); prism(g, &M::trans(p - v3(0., 0.15, 0.)), 0.1, 0.07, 2.1, if near { 6 } else { 4 }, wood, 0., crate::tex::STONE); prism(g, &M::trans(p + v3(0., 1.83, -0.8)).rx(PI * 0.5), 0.05, 0.05, 1.6, 4, wood * 1.15, 0., crate::tex::STONE);
+        let near = d < 500.; let wood = rgb(0x7d6248); show(g, 164, near as u32 + dusk(4), 90, &M::trans(p), &mut |g| { prism(g, &M::trans(p - v3(0., 0.15, 0.)), 0.1, 0.07, 2.1, if near { 6 } else { 4 }, wood, 0., crate::tex::STONE); prism(g, &M::trans(p + v3(0., 1.83, -0.8)).rx(PI * 0.5), 0.05, 0.05, 1.6, 4, wood * 1.15, 0., crate::tex::STONE); });
         for k in 0..3 { let q = hook(&s.world, k); if near { let (a, b) = (q + v3(0., 0.4, 0.), q + v3(0., 0.55, 0.)); let ink = |g: &Gfx, p: V3| { let c = g.shade(p, v3(-1., 0., 0.), rgb(0x54422f)); g.project(p, c) }; let (a, b, e) = (ink(g, a), ink(g, b - v3(0., 0., 0.025)), ink(g, b + v3(0., 0., 0.025))); g.tri::<OPAQUE>(a, b, e, false); }
             if got >> (k + 4) & 1 == 1 { lamp(g, q, k, 1., night, t, false); } }
     }
@@ -155,18 +156,20 @@ fn draw(s: &Game, g: &mut Gfx, night: f32) {
 /// Ollo's body from the neck to the tip of his tail, and his head from the nape to the snout.
 static NEWT: [[f32; 5]; 11] = [[0., 0.82, 0.05, 0.10, 0.10], [0., 0.71, 0.03, 0.135, 0.12], [0., 0.56, 0.04, 0.166, 0.152], [0., 0.40, 0.045, 0.186, 0.175], [0., 0.26, 0.0, 0.176, 0.18], [0., 0.155, -0.14, 0.13, 0.15], [-0.01, 0.105, -0.32, 0.08, 0.105], [-0.05, 0.10, -0.47, 0.052, 0.10], [-0.15, 0.145, -0.59, 0.036, 0.10], [-0.26, 0.25, -0.65, 0.024, 0.085], [-0.34, 0.39, -0.66, 0.004, 0.01]];
 static NEWT_HEAD: [[f32; 5]; 8] = [[0., 0.0, -0.2, 0.03, 0.03], [0., 0.0, -0.165, 0.12, 0.085], [0., 0.01, -0.07, 0.20, 0.125], [0., 0.01, 0.04, 0.24, 0.14], [0., 0.0, 0.14, 0.23, 0.122], [0., -0.015, 0.23, 0.175, 0.09], [0., -0.025, 0.29, 0.10, 0.055], [0., -0.03, 0.31, 0.02, 0.015]];
+/// Which way Ollo turns, and how much he heeds the pet.
+fn heed(s: &Game, p: V3) -> (f32, f32) { let to = v3(s.pos.x - p.x, 0., s.pos.z - p.z); let near = smooth(8., 5., to.len()); (1.45 + wrap_angle(atan2(to.x, to.z) - 1.45) * near, near) }
 /// Ollo: a slim old lake newt, green as a pond, who stands up straight on bent legs, his crest running down into a coral-tipped tail; with a hat of woven
 /// reeds, and an oar taller than himself.
 pub(super) fn ollo(s: &Game, g: &mut Gfx, p: V3, d: f32, night: f32) {
     g.who();
     use super::thistle::{dab, frill, grin, gaze, limb, on, spine, toes}; use crate::sculpt;
-    let t = s.t; let to = v3(s.pos.x - p.x, 0., s.pos.z - p.z); let near = smooth(8., 5., to.len()); let yaw = 1.45 + wrap_angle(atan2(to.x, to.z) - 1.45) * near; let step = s.tales.step[K];
+    let t = s.t; let (yaw, near) = heed(s, p); let step = s.tales.step[K];
     let glad = if step >= READY { abs(sin(t * 4.)) * 0.08 * near } else { 0. }; let breath = 0.02 * sin(t * 2.1); let m = M::trans(p + v3(0., glad, 0.)).ry(yaw);
     let (back, belly, reed, coral) = (rgb(0x597a58), rgb(0xd6a670), rgb(0xb89a5c), rgb(0xc4705a)); let lit = 0.06 * night;
     if d > 625. {
         ell(g, &m.at(v3(0., 0.34, 0.)), v3(0.24, 0.36, 0.24), back, 5, 3, lit); ell(g, &m.at(v3(0., 0.84, 0.08)), v3(0.25, 0.15, 0.25), back * 1.1, 5, 3, lit); cone(g, &m.at(v3(0., 0.94, 0.)), 0.34, 0.03, 0.24, 5, reed, lit); g.who_end(); return;
     }
-    shadow(g, p + v3(0., 0.05, 0.), 0.55, 0.9); let (_, lod) = sculpt::detail(g, &m);
+    if !wide::filming(g) { shadow(g, p + v3(0., 0.05, 0.), 0.55, 0.9); } let (_, lod) = sculpt::detail(g, &m);
     // Neck, belly and tail in one curve; the tail sways, and its end is coral.
     let mut r = NEWT; r[3][3] += breath * 0.6; r[3][4] += breath * 0.6; for i in 6..11 { let k = (i - 5) as f32; r[i][0] += 0.014 * k * sin(t * 1.3 - 0.4 * k); }
     let ridge = spine(g, &m, sculpt::SOFT, 10, 2, lod, &r, &|i| if i > 8 { (coral, coral) } else if i > 7 { (back.lerp(coral, 0.55), coral) } else if i > 5 { (back, back.lerp(belly, 0.4)) } else { (back, belly) });

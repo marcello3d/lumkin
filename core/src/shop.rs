@@ -114,7 +114,7 @@ impl Game {
     pub(super) fn hat_on(&self) -> u8 { let g = &self.goods; if g.trying > 0 && g.page == 1 { g.trying } else { g.hat } }
     fn trail_on(&self) -> u8 { let g = &self.goods; if g.trying > 3 && g.page == 2 { g.trying - 3 } else { g.trail } }
     /// The wing colour chosen, if any.
-    pub(super) fn paint(&self) -> Option<V3> { let g = &self.goods; match if g.trying > 0 && g.trying < 4 && g.page == 2 { g.trying } else { g.paint } { 1 => Some(WINGS[0].2), 2 => Some(WINGS[1].2), 3 => Some(rgb(0xff5a50).lerp(rgb(0xffc040), 0.5 + 0.5 * sin(self.t * 0.9))), _ => None } }
+    pub(super) fn paint(&self, t: f32) -> Option<V3> { let g = &self.goods; match if g.trying > 0 && g.trying < 4 && g.page == 2 { g.trying } else { g.paint } { 1 => Some(WINGS[0].2), 2 => Some(WINGS[1].2), 3 => Some(rgb(0xff5a50).lerp(rgb(0xffc040), 0.5 + 0.5 * sin(t * 0.9))), _ => None } }
     /// Friends notice a hat, each of them once, when there is nothing more important to say.
     pub(super) fn see_hat(&mut self, who: usize) {
         let k = self.goods.hat as usize; let bit = 1 << (if who > 9 { who - 6 } else { who } & 15); if k == 0 || who == 2 || self.goods.seen & bit != 0 || !self.quiet_after() { return; }
@@ -256,10 +256,12 @@ impl Game {
     #[inline(never)]
     pub(super) fn draw_goods(&self, g: &mut Gfx, night: f32) {
         let far = |g: &Gfx, p: V3| { let d = p - g.eye; d.x * d.x + d.z * d.z }; let put = |p: V3| v3(p.x, self.world.floor(p.x, p.z), p.z);
-        for (k, s) in SITES.iter().enumerate() { if self.built(k) || MONO && far(g, s.sign) >= 500. { continue; } let p = put(s.sign); let d = far(g, p); if d < 500. && g.sees(p + v3(0., 0.7, 0.), 0.8) { let m = M::trans(p).ry(atan2(-s.sign.x, -s.sign.z) + [0., 0.5, PI][k]); show(g, 50 + k as u32, (d > 140.) as u32, 3, &m, &mut |g| sign(g, m, k, self.goods.built[k] as f32 * recip(s.steps as f32), self.t, d > 140.)); } }
-        if !MONO || far(g, ROCKETS) < 500. { let p = put(ROCKETS); let d = far(g, p); if d < 500. && g.sees(p + v3(0., 0.6, 0.), 0.9) { let m = M::trans(p).ry(0.5); show(g, 54, (d > 140.) as u32, 3, &m, &mut |g| rockets(g, m, self.t, d > 140.)); } }
+        for (k, s) in SITES.iter().enumerate() { if self.built(k) || MONO && far(g, s.sign) >= 500. { continue; } let p = put(s.sign); let d = far(g, p); if d < 500. && g.sees(p + v3(0., 0.7, 0.), 0.8) { let m = M::trans(p).ry(atan2(-s.sign.x, -s.sign.z) + [0., 0.5, PI][k]); show(g, 50 + k as u32, (d > 140.) as u32 | (self.goods.built[k] as u32) << 1, 200, &m, &mut |g| sign(g, m, k, self.goods.built[k] as f32 * recip(s.steps as f32), self.t, d > 140.));
+            #[cfg(feature = "mono")] if d <= 140. { bell_film(g, over_sign(&m, self.t), self.t); } } }
+        if !MONO || far(g, ROCKETS) < 500. { let p = put(ROCKETS); let d = far(g, p); if d < 500. && g.sees(p + v3(0., 0.6, 0.), 0.9) { let m = M::trans(p).ry(0.5); show(g, 54, (d > 140.) as u32, 200, &m, &mut |g| rockets(g, m, self.t, d > 140.)); #[cfg(feature = "mono")] if d <= 140. { sparkler(g, &m, self.t); } } }
         if self.goods.built[0] > 0 { let p = put(SITES[0].at); if g.sees(p + v3(0., 1.4, 0.), 2.8) { let n = self.goods.built[0]; show(g, 55, n as u32, 2, &M::trans(p), &mut |g| fountain(g, p, n, self.t, night, self.goods.jet, far(g, p) > 260.)); } }
-        for (k, l) in LANTERNS.iter().enumerate().take(self.goods.built[1] as usize) { if MONO && far(g, v3(l.0, 0., l.1)) >= 650. { continue; } let p = put(v3(l.0, 0., l.1)); let d = far(g, p); /* Never right in front of the lens. */ if d < 650. && d > 9. && g.sees(p + v3(0., 0.8, 0.), 1.1) { show(g, 60 + k as u32, (d > 110.) as u32, 4, &M::trans(p), &mut |g| lantern(g, p, LAMPS[k & 3], night, self.t + k as f32, d > 110.)); } }
+        for (k, l) in LANTERNS.iter().enumerate().take(self.goods.built[1] as usize) { if MONO && far(g, v3(l.0, 0., l.1)) >= 650. { continue; } let p = put(v3(l.0, 0., l.1)); let d = far(g, p); /* Never right in front of the lens. */ if d < 650. && d > 9. && g.sees(p + v3(0., 0.8, 0.), 1.1) { #[cfg(feature = "mono")] let t = self.t + k as f32; #[cfg(feature = "mono")] { let (n, t) = crate::reel::to_and_fro(t, 3.927, 7); pose(g, 60 + k as u32, (d > 110.) as u32 | ((night * 8.) as u32) << 1, n, &M::trans(p), &mut |g| lantern(g, p, LAMPS[k & 3], night, t, d > 110.)); }
+            #[cfg(not(feature = "mono"))] show(g, 60 + k as u32, (d > 110.) as u32, 4, &M::trans(p), &mut |g| lantern(g, p, LAMPS[k & 3], night, self.t + k as f32, d > 110.)); } }
         if self.goods.built[2] > 0 { let p = put(SITES[2].at); if g.sees(p + v3(0., 1.5, 0.), 2.4) { let m = M::trans(p).ry(self.swing_yaw()); show(g, 56, self.goods.built[2] as u32, if self.act == Act::Swing { 1 } else { 4 }, &m, &mut |g| swing(g, m, self.goods.built[2], if self.act == Act::Swing { self.goods.swing * sin(self.goods.ph) } else { 0.06 * sin(self.t * 1.4) }, self.t, far(g, p) > 200.)); } }
         let t = self.goods.rocket; if t > BOOM - 0.4 && t <= BOOM { g.glow(self.goods.up, 3.4, rgb(0xfff0c8) * (0.9 * (t - BOOM + 0.4) * 2.5)); }
     }
@@ -318,12 +320,20 @@ fn sign(g: &mut Gfx, m: M, what: usize, k: f32, t: f32, far: bool) {
     // What it will be, in a colour: water, a light, a seat. Only the side one sees.
     let z = if m.z.dot(g.eye - m.t) > 0. { 0.075 } else { -0.075 }; ell(g, &m.at(v3(0., 0.7, z)), v3(0.13, 0.15, 0.03), [rgb(0x3f8fd0), rgb(0xf0a030), rgb(0xd85a50)][what], 6, 3, 0.4);
     if k > 0. { cone(g, &square(&m.at(v3(0., 0.47, 0.)), 0.43, 0.07), 1., 1., 0.46 * k, 4, rgb(0xf0b838), 0.45); }
-    bell(g, m.t + v3(0., 1.25 + 0.05 * sin(t * 2.), 0.), t);
+    #[cfg(feature = "mono")] if g.film { return; }
+    bell(g, over_sign(&m, t), t);
 }
+/// Where the bell over a sign floats.
+fn over_sign(m: &M, t: f32) -> V3 { m.t + v3(0., 1.25 + 0.05 * sin(t * 2.), 0.) }
 #[inline(never)]
 fn rockets(g: &mut Gfx, m: M, t: f32, far: bool) {
     let wood = rgb(0x9a5a3c); cone(g, &square(&m, 0.5, 0.34), 1., 1., 0.42, 4, wood, 0.); if far { return; } cone(g, &square(&m.at(v3(0., 0.36, 0.)), 0.54, 0.38), 1., 1., 0.07, 4, wood * 1.3, 0.);
     for (i, c) in [rgb(0xe85a5a), rgb(0x58a8f0), rgb(0xf0c040)].iter().enumerate() { let x = -0.3 + 0.3 * i as f32; let q = m.at(v3(x, 0.42, 0.)).rz(-0.25 * x); cone(g, &q, 0.085, 0.085, 0.42, 5, *c, 0.12); cone(g, &q.at(v3(0., 0.42, 0.)), 0.12, 0.01, 0.2, 5, rgb(0xfff0d0), 0.15); }
+    #[cfg(feature = "mono")] if g.film { return; }
+    sparkler(g, &m, t);
+}
+/// The ring of lights over the rocket box.
+fn sparkler(g: &mut Gfx, m: &M, t: f32) {
     let q = m.t + v3(0., 1.3 + 0.04 * sin(t * 2.), 0.); g.glow(q, 0.3, rgb(0xffb0dc) * 0.6); for i in 0..5 { let a = i as f32 * 1.2566 + t; g.dot(q + m.x * (0.16 * cos(a)) + v3(0., 0.16 * sin(a), 0.), 2, LAMPS[i & 3]); }
 }
 /// Basin, stem, bowl and moon rise in turn; the water comes last.

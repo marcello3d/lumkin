@@ -58,19 +58,21 @@ const SKY: i16 = i16::MAX;
 #[derive(Clone, Copy)] struct Pair { top: i16, d: i16, c: u32 }
 
 /// Safety: `plan` must have run, and both buffers hold W * H pixels that nobody else is painting.
-#[inline(never)]
+#[cfg_attr(target_arch = "arm", unsafe(link_section = ".text.turf"))] #[inline(never)]
 pub unsafe fn paint(v: &View, fb: *mut u8, zb: *mut u16) {
     let look = &v.look; let lamps = Lamps::new(look); let tint = &look.tint;
     // Blades of grass: sixteen by sixteen texels, two cells wide. The first is plain, for ground too far away to show any.
     let mut grain = [0u8; 256]; for (i, g) in grain.iter_mut().enumerate() { *g = TONE[0][GRASS[(i >> 4) * 64 + (i & 15)] as usize & 15]; } grain[0] = 26;
     let mut pairs = [Pair { top: H as i16, d: 0, c: 0 }; PAIRS]; let mut nodes = [Node { y: 0, d: 0, c: 0 }; COLS]; let mut open = [false; PAIRS];
     let level = ((WATER - LOW) * (256.0 / UNIT)) as i32; let time = (look.t * 40.) as i32; let mut low = H as i32; let mut last = 0; let (mut pu, mut pv, mut pdu, mut pdv, mut pw) = (0i32, 0i32, 0i32, 0i32, 0i32);
-    for st in &v.steps[..v.n] {
+    // Everything below fits the chip's code cache, as long as nothing else is called from it: so the water comes first, for all distances.
+    let mut water = [[0u8; 2]; crate::land::STEPS]; pools(look, v, &mut water);
+    for (st, water) in v.steps[..v.n].iter().zip(&water) {
         if st.rest as i32 >= low { break; } let w = st.w as i32;
         // Along this line, cells and 1/65536 of cells, and the step from one place to the next.
         let z = st.z as f32 * (1.0 / 1024.0); let s = W as f32 * 0.5; let (u0, v0) = (v.eye.0 + ((v.fw.0 - v.rt.0 * s) * z) as i32, v.eye.1 + ((v.fw.1 - v.rt.1 * s) * z) as i32); let (du, dv) = ((v.rt.0 * 4.0 * z) as i32, (v.rt.1 * 4.0 * z) as i32);
         if st.best as i32 >= low { pw = w; (pu, pv, pdu, pdv) = (u0, v0, du, dv); continue; }
-        let water = pool(look, v, st.fog, st.look as u32 & 63, z); let calm = if pw == 0 { water[0] } else { last }; last = water[0];
+        let water = [water[0] as u32, water[1] as u32]; let calm = if pw == 0 { water[0] } else { last }; last = water[0];
         measure(v, st, &lamps, tint, &pairs, &mut nodes, (u0, v0, du, dv), level);
         // Grain shows only close by; it is stepped along with the ground, nine bits of fraction to the cell.
         let fine = st.look < 64; let coarse = st.look < 128; let (qu, qv, qdu, qdv) = if pw == 0 { (u0, v0, du, dv) } else { (pu, pv, pdu, pdv) }; low = 0;
@@ -80,7 +82,7 @@ pub unsafe fn paint(v: &View, fb: *mut u8, zb: *mut u16) {
             let (y, d, c) = if b.y == SKY { (a.y as i32, a.d as i32, a.c) } else { ((3 * a.y as i32 + b.y as i32 + 2) >> 2, (3 * a.d as i32 + b.d as i32) >> 2, (3 * a.c + b.c + 2) >> 2) };
             let was = pairs[p]; pairs[p].d = d as i16; pairs[p].c = c;
             // Coming in from open sky there is nothing in front to fill.
-            if core::mem::take(&mut open[p]) { let y = y.clamp(0, t); pairs[p].top = y as i16; low = low.max(y); continue; }
+            if core::mem::take(&mut open[p]) { let y = y.clamp(0, t); unsafe { crate::grey::gap(p, y, t); } pairs[p].top = y as i16; low = low.max(y); continue; }
             if y >= t { low = low.max(t); continue; }
             let to = y.max(0); pairs[p].top = to as i16; low = low.max(to); let rows = t - to; let was = if pw == 0 { Pair { c, d: d as i16, ..was } } else { was };
             let fall = if pw == 0 { 0 } else { (pw - w).max(0) / rows }; let near = w + fall * rows;
@@ -99,16 +101,19 @@ pub unsafe fn paint(v: &View, fb: *mut u8, zb: *mut u16) {
         }
         pw = w; (pu, pv, pdu, pdv) = (u0, v0, du, dv);
     }
+    // Wherever no ground came at all, sky shows down to there.
+    for (p, q) in pairs.iter().enumerate() { unsafe { crate::grey::gap(p, 0, q.top as i32); } }
 }
 /// The colour of open water at one distance, plain and where a ripple catches the light. It mirrors more sky at a shallow angle, and a little of the sandy bed shows through.
-#[inline(never)] fn pool(l: &Look, v: &View, fog: u32, keep: u32, z: f32) -> [u32; 2] {
+#[inline(always)] fn pool(l: &Look, v: &View, fog: u32, keep: u32, z: f32) -> [u32; 2] {
     let h = v.eye_h as f32 * (UNIT / 256.0) + LOW - WATER; let f = 1.0 - clamp(h * inv_sqrt(h * h + z * z), 0., 1.); let c = l.deep.lerp(l.sky, 0.1 + 0.62 * f * f);
     let bed = wide(l.tint[0][crate::lay::SAND as usize][LEVEL as usize]); let on = |c: V3| {
         // Whatever is clearly blue comes out much darker on the Playdate. By night water lies just at that border, and would be cut into bright and black bands.
         let mut c = c * crate::land::BOOST; if c.x + c.y + c.z < 330. { c.z = c.z.min(c.x + 30.); } ((wide(crate::gfx::pack(c)) * 3 + bed) >> 2) * keep + fog >> 5 }; [on(c), on(if l.ice { c } else { c.lerp(l.sky, 0.45) })]
 }
+#[inline(never)] fn pools(l: &Look, v: &View, out: &mut [[u8; 2]]) { for (st, o) in v.steps[..v.n].iter().zip(out) { *o = pool(l, v, st.fog, st.look as u32 & 63, st.z as f32 * (1.0 / 1024.0)).map(|c| c as u8); } }
 /// Looks at the ground every four pixels along one line.
-#[inline(never)] fn measure(v: &View, st: &crate::land::Step, lamps: &Lamps, tint: &[[[u16; SHADES]; KINDS]; 2], pairs: &[Pair; PAIRS], nodes: &mut [Node; COLS], (mut u, mut z, du, dv): (i32, i32, i32, i32), level: i32) {
+#[cfg_attr(target_arch = "arm", unsafe(link_section = ".text.turf"))] #[inline(never)] fn measure(v: &View, st: &crate::land::Step, lamps: &Lamps, tint: &[[[u16; SHADES]; KINDS]; 2], pairs: &[Pair; PAIRS], nodes: &mut [Node; COLS], (mut u, mut z, du, dv): (i32, i32, i32, i32), level: i32) {
     let look = &v.look; let keep = st.look as u32 & 63; let far = st.far as i32; let best = st.best; let cells = crate::land::cells_ptr(); let (heights, looks) = crate::land::coarse_ptr();
     let waves = look.wave > 0.; let lamp = v.lamp != 0;
     for i in 0..COLS {
@@ -141,7 +146,7 @@ pub unsafe fn paint(v: &View, fb: *mut u8, zb: *mut u16) {
 struct Run { f: *mut u16, z: *mut u32, depth: u32, fall: u32, at: u32, by: u32, side: u32, grain: *const u8 }
 impl Run {
     /// Fills `n` rows of two pixels, upwards, from one brightness to the other. Every stored pixel of the ground passes through here.
-    #[inline(never)] unsafe fn fill(&mut self, n: i32, from: u32, to: u32) { unsafe {
+    #[cfg_attr(target_arch = "arm", unsafe(link_section = ".text.turf"))] #[inline(never)] unsafe fn fill(&mut self, n: i32, from: u32, to: u32) { unsafe {
         let (mut f, mut z, mut depth, fall, mut at, by, side, grain) = (self.f, self.z, self.depth, self.fall, self.at, self.by, self.side, self.grain);
         let step = ((to as i32 - from as i32) << 16) / n.max(1); let mut c = (from << 16) + 0x8000;
         let end = f.wrapping_sub(n as usize * (W / 2));

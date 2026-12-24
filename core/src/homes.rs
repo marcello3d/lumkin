@@ -67,10 +67,12 @@ fn bright(g: &mut Gfx, m: &M, x: f32, y: f32, z: f32, w: f32, h: f32, col: V3) {
 fn block(g: &mut Gfx, m: &M, x: f32, y: f32, z: f32, half: (f32, f32), h: f32, col: V3) { cone(g, &square(&m.at(v3(x, y, z)), half.0, half.1), 1., 1., h, 4, col, 0.0); }
 
 fn smoke(g: &mut Gfx, m: &M, t: f32) { for i in 0..3 { let q = (t * 0.22 + i as f32 * 0.333) % 1.; g.dot(m.pt(v3(0.95 + 0.5 * q, 3.25 + 1.3 * q, -0.5)), 2, rgb(0xa8a8ac).lerp(g.env.horizon, q)); } }
-/// The Playdate's way of drawing a house: from its film, unless the lens is so close that walls have to be trimmed. The smoke is always fresh.
+/// The Playdate's way of drawing a house: from its film. Close by, where one soon looks round a corner, it is filmed from all sides. The smoke is always fresh.
 #[cfg(feature = "mono")]
 pub fn stand(g: &mut Gfx, k: usize, y: f32, t: f32, night: f32) {
-    let h = &HOUSES[k]; let m = M::trans(v3(h.at.x, y, h.at.z)).ry(h.yaw); let d = m.t - g.eye; let q = d.dot(d); if d.dot(g.fw) < 3.9 { house(g, k, y, t, night); }
+    let h = &HOUSES[k]; let m = M::trans(v3(h.at.x, y, h.at.z)).ry(h.yaw); let d = m.t - g.eye; let q = d.dot(d); if d.dot(g.fw) < 3.9 {
+        if abs(d.dot(m.x)) < HX && abs(d.dot(m.z)) < HZ && d.y > -2.6 { return; } let faces = -d.dot(h.dir()) > HZ; use crate::reel::*;
+        play(g, k as u32, (night * 12.) as u32 | (faces as u32) << 8, &Way { pose: 1, every: if k == 0 { 5 } else { 90 }, all: true, ..STILL }, &m, &mut |g| house(g, k, y, t, night)); }
     else { let bell = k == 0 && q < 380. * g.detail * g.detail; crate::reel::show(g, k as u32, (night * 12.) as u32, if bell { 5 } else if night > 0.2 && q < 100. { 16 } else { 90 }, &m, &mut |g| house(g, k, y, t, night)); }
     if q < 380. { smoke(g, &m, t); }
 }

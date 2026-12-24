@@ -28,6 +28,28 @@ impl Tone {
 pub struct Paint { pub fb: *mut u8, pub zb: *mut u16, pub who: u32, pub tone: Tone,
     /// Nothing but sky so far, so depths need not be asked for.
     pub bare: bool }
+/// The sky of this frame, for the few places where it shows further down than last time, see `Paint::sky`; and the rows down to which it was painted, and seen.
+struct Sky { fb: *mut u8, zb: *mut u16, up: f32, step: f32, z: i32, h: i32, a: i32, to: i32, low: i32, deep: i32 }
+static mut SKY: Sky = Sky { fb: core::ptr::null_mut(), zb: core::ptr::null_mut(), up: 0., step: 0., z: 0, h: 0, a: 0, to: H as i32, low: H as i32, deep: H as i32 };
+impl Sky {
+    /// Two rows of four pixels: shades are eight apart, and a pattern of four pixels leads from one to the next.
+    fn row(&self, y: i32) -> u32 {
+        let mix = |a: i32, b: i32, t: f32| a + ((b - a) as f32 * t) as i32; let e = self.up + self.step * (H as f32 * 0.5 - y as f32);
+        let l = if e > 0.0 { let t = clamp(e * 1.9, 0., 1.); mix(self.h, self.z, t * (2.0 - t)) } else { mix(self.h, self.a, clamp(-e * 2.2, 0., 1.)) } >> 16;
+        let d = [[0, 4], [6, 2]][y as usize & 1]; let p = ((l + d[0]).min(254) & 0xfe | ((l + d[1]).min(254) & 0xfe) << 8) as u32; p | p << 16
+    }
+}
+/// The painter of the ground says that sky shows in pixels 2p and 2p + 1 of rows `y0` to `y1`. Nearly always it is there already, and nothing is left to do.
+/// Safety: drawing happens on one thread, one call at a time, and `sky` has set the pointers; until then there is no row to paint.
+#[inline(always)] pub unsafe fn gap(p: usize, y0: i32, y1: i32) { unsafe { let s = core::ptr::addr_of_mut!(SKY); if y1 > (*s).low { deeper(&mut *s, p, y0, y1); } } }
+/// Remembers how far down the sky was seen, and paints what is missing. `low` stops at `to`, so whatever reaches further comes by here each time.
+#[cold] #[inline(never)] unsafe fn deeper(s: &mut Sky, p: usize, y0: i32, y1: i32) {
+    s.low = y1.min(s.to); s.deep = s.deep.max(y1);
+    for y in y0.max(s.to)..y1.min(H as i32) { let c = s.row(y); let k = y as usize * W + p.min(W / 2 - 1) * 2; unsafe { *(s.fb.add(k) as *mut u16) = c as u16; *(s.zb.add(k) as *mut u32) = 0; } }
+}
+/// Whether sky showed further down than it was painted. `gap` knows nothing of clouds, stars and the moon, which would blink there, so sky and ground are then to be
+/// painted once more; the next `sky` paints every row, and this cannot be true twice in a row. Safety: as for `gap`.
+pub unsafe fn missed() -> bool { let s = unsafe { &mut *core::ptr::addr_of_mut!(SKY) }; let m = s.deep > s.to; if m { s.deep = H as i32; } m }
 /// One row of an opaque triangle: depth `w` in 18.14, brightness `v` in 8.16. Safety: `n` pixels, at least one, from `f` and `z` on are ours.
 #[inline(always)] unsafe fn span(f: *mut u8, z: *mut u16, n: usize, w: u32, dw: u32, v: u32, dv: u32, who: u32) {
     #[cfg(target_arch = "arm")] unsafe { core::arch::asm!(
@@ -107,7 +129,7 @@ impl Paint {
             let dy = y as f32 + 0.5 - cy; let half = sqrt(r * r - dy * dy); let (x0, x1) = (clamp(cx - half + 0.5, 0., W as f32) as usize, clamp(cx + half + 0.5, 0., W as f32) as usize); if x0 >= x1 { continue; }
             let n = x1 - x0; let (f, z) = unsafe { (self.fb.add(y * W + x0), self.zb.add(y * W + x0)) };
             if soft == 3 { for i in 0..n { unsafe { if *z.add(i) <= w { *z.add(i) = w; *f.add(i) = new; } } } continue; }
-            if soft == 0 { for i in 0..n { unsafe { if *z.add(i) <= w { let p = f.add(i); *p = *p & 1 | new & 0xfe; } } } continue; }
+            if soft == 0 { for i in 0..n { unsafe { if self.bare || *z.add(i) <= w { let p = f.add(i); *p = *p & 1 | new & 0xfe; } } } continue; }
             unsafe { self.haze(x0 & !1, x1 + 1 & !1, y, dy, cx, ir, l, soft == 2, w); }
         }
     }
@@ -127,16 +149,12 @@ impl Paint {
     pub unsafe fn dot(&self, x: i32, y: i32, size: i32, w: u16, c: V3) {
         let l = (plain(c) >> 16) as u8 & 0xfe; for j in y.max(0)..(y + size).min(H as i32) { for i in x.max(0)..(x + size).min(W as i32) { let k = j as usize * W + i as usize; unsafe { if *self.zb.add(k) <= w { let p = self.fb.add(k); *p = *p & 1 | l; } } } }
     }
-    /// The sky's shades from top to bottom, and depths cleared.
-    #[inline(never)] pub unsafe fn sky(&self, fwy: f32, uy: f32, zenith: V3, horizon: V3, abyss: V3) {
-        let (z, h, a) = (plain(zenith), plain(horizon), plain(abyss)); let mix = |a: i32, b: i32, t: f32| a + ((b - a) as f32 * t) as i32;
-        for y in 0..H {
-            let e = fwy + uy * (H as f32 * 0.5 - y as f32); let l = if e > 0.0 { let t = clamp(e * 1.9, 0., 1.); mix(h, z, t * (2.0 - t)) } else { mix(h, a, clamp(-e * 2.2, 0., 1.)) } >> 16;
-            // Shades are eight apart, and a pattern of four pixels leads from one to the next.
-            let d = [[0, 4], [6, 2]][y & 1]; let p = ((l + d[0]).min(254) & 0xfe | ((l + d[1]).min(254) & 0xfe) << 8) as u32;
-            unsafe { fill(self.fb.add(y * W) as *mut u32, W / 4, p | p << 16); }
-        }
-        unsafe { fill(self.zb as *mut u32, W * H / 2, 0); }
+    /// The sky's shades from top to bottom, and depths cleared. `land`: the ground comes next, and covers the lower part of all this for good. Then only as many
+    /// rows are painted as showed any sky last time, and a few more; should that not do, `gap` fills in what is missing.
+    #[inline(never)] pub unsafe fn sky(&self, up: f32, step: f32, zenith: V3, horizon: V3, abyss: V3, land: bool) {
+        let s = unsafe { &mut *core::ptr::addr_of_mut!(SKY) }; let to = if land { (s.deep + 8).min(H as i32) } else { H as i32 };
+        *s = Sky { fb: self.fb, zb: self.zb, up, step, z: plain(zenith), h: plain(horizon), a: plain(abyss), to, low: if land { 0 } else { H as i32 }, deep: if land { 0 } else { H as i32 } };
+        unsafe { for y in 0..to { fill(self.fb.add(y as usize * W) as *mut u32, W / 4, s.row(y)); } fill(self.zb as *mut u32, to as usize * W / 2, 0); }
     }
     /// Mixes `k` parts of 32 of one brightness over rows of pixels.
     pub unsafe fn wash(&self, x0: i32, y0: i32, x1: i32, y1: i32, c: V3, k: i32) {

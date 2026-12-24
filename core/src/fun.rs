@@ -289,8 +289,9 @@ impl Game {
     #[inline(never)]
     pub(super) fn draw_fun(&self, g: &mut Gfx) {
         for (k, c) in CAPS.iter().enumerate() { let d = *c - g.eye; if d.x * d.x + d.z * d.z > 700. { continue; } let p = v3(c.x, self.world.floor(c.x, c.z), c.z); if !g.sees(p + v3(0., 0.5, 0.), 1.) { continue; }
-            let s = if self.fun.cap == k { self.fun.cap_t * sin(self.fun.cap_t * 14.) * 0.35 } else { 0.02 * sin(self.t * 2. + k as f32) };
-            show(g, 70 + k as u32, 0, if self.fun.cap == k && self.fun.cap_t > 0. { 1 } else { 5 }, &M::trans(p), &mut |g| {
+            let s = if self.fun.cap == k { self.fun.cap_t * sin(self.fun.cap_t * 14.) * 0.35 } else { 0.02 * sin(self.t * 2. + k as f32) }; let hop = self.fun.cap == k && self.fun.cap_t > 0.;
+            // On the Playdate they sway too little to be worth a film each time.
+            show(g, 70 + k as u32, hop as u32, if hop { 1 } else { 200 }, &M::trans(p), &mut |g| {
             cone(g, &M::trans(p), 0.2, 0.15, 0.42, 6, rgb(0xe8dcc0), 0.); let col = [rgb(0xf08a5c), rgb(0x58b8b0), rgb(0xe8b04a)][k % 3];
             let top = p + v3(0., 0.46 * (1. - s), 0.); ell(g, &M::trans(top), v3(0.78 * (1. + s * 0.5), 0.24 * (1. - s), 0.78 * (1. + s * 0.5)), col, 10, 5, 0.08);
             ell(g, &M::trans(top + v3(0., 0.15, 0.)), v3(0.34, 0.14, 0.34), col.lerp(rgb(0xffffff), 0.55), 7, 4, 0.15); }); }
@@ -298,7 +299,8 @@ impl Game {
         if self.whale_t > 0. { for k in 0..12 { if self.fun.puffs >> k & 1 == 0 { let p = self.puff_at(k); if g.sees(p, 1.6) { g.glow(p, 1.7, rgb(0xbfe4ff) * 0.45); for z in 0..3 { let a = z as f32 * 2.1 + self.t; g.speck(p + v3(0.55 * cos(a), 0.3 * sin(a * 1.3), 0.55 * sin(a)), 3.4, rgb(0xf4fbff)); } } } } }
         // The starting posts, and the gates while a race is on.
         let p = v3(RIDE[0].x, self.world.floor(RIDE[0].x, RIDE[0].z), RIDE[0].z);
-        if g.sees(p + v3(0., 1.4, 0.), 2.6) { show(g, 77, 0, 3, &M::trans(p), &mut |g| for s in [-1.7f32, 1.7] { let q = p + v3(s * 0.5, 0., s * 0.866); cone(g, &M::trans(q), 0.1, 0.07, 2.5, 5, rgb(0xb98a5a), 0.); cone(g, &M::trans(q + v3(0., 2.5, 0.)).rz(0.25 * sin(self.t * 3. + s)), 0.24, 0.02, 0.55, 5, if s < 0. { rgb(0x4aa8c8) } else { rgb(0xf0b040) }, 0.2); }); }
+        if g.sees(p + v3(0., 1.4, 0.), 2.6) { #[cfg(feature = "mono")] let (k, t) = { let u = self.t * (3. / TAU); let k = ((u - floor(u)) * 8.) as u32; (k + 1, k as f32 * (TAU / 24.)) }; #[cfg(not(feature = "mono"))] let (k, t) = (0, self.t);
+            pose(g, 77, 0, k, &M::trans(p), &mut |g| for s in [-1.7f32, 1.7] { let q = p + v3(s * 0.5, 0., s * 0.866); cone(g, &M::trans(q), 0.1, 0.07, 2.5, 5, rgb(0xb98a5a), 0.); cone(g, &M::trans(q + v3(0., 2.5, 0.)).rz(0.25 * sin(t * 3. + s)), 0.24, 0.02, 0.55, 5, if s < 0. { rgb(0x4aa8c8) } else { rgb(0xf0b040) }, 0.2); }); }
         if self.fun.run > 0 { let last = if self.fun.run == 1 { 2 * RIDE.len() } else { SKY.len() - 1 }; let from = self.fun.gate as usize;
             for k in from..=(from + 1).min(last) { self.ring(g, self.gate_at(k), if k > 0 { self.gate_at(k - 1) } else { self.pos }, k == from); } }
         else if let Near::Race(2) = self.race_near() { for k in 0..2 { self.ring(g, SKY[k], TOWER, k == 0); } }

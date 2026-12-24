@@ -113,12 +113,13 @@ fn cloth(g: &mut Gfx, a: V3, dir: V3, len: f32, (w, e): (f32, f32), n: usize, t:
     }
 }
 fn draw(s: &Game, g: &mut Gfx, night: f32) {
+    let dusk = wide::dusk(g);
     let w = &s.world; let step = s.tale(K); let got = s.tales.got[K]; let t = s.t; let far = |g: &Gfx, p: V3| flat(p, g.eye);
     let c = on(TOP, w); let d = far(g, c);
     // The streamer, on a taller mast above the pennant.
     let grow = if step == DONE { smooth(-2.4, -0.4, s.tales.t[K]) } else { 0. }; let m = c + UP * 3.8; let near = d < 28.;
     if g.sees(m + LEE * 2.5, 3.2) {
-        prism(g, &M::trans(c + UP * 3.), 0.035, 0.022, 1.1, 3, rgb(0x6a5442), 0., crate::tex::STONE); if near { ell(g, &M::trans(c + UP * 4.15), v3(0.08, 0.1, 0.08), rgb(0xd8a840), 5, 3, 0.1); }
+        show(g, 131, near as u32 + dusk(3), 90, &M::trans(c), &mut |g| { prism(g, &M::trans(c + UP * 3.), 0.035, 0.022, 1.1, 3, rgb(0x6a5442), 0., crate::tex::STONE); if near { ell(g, &M::trans(c + UP * 4.15), v3(0.08, 0.1, 0.08), rgb(0xd8a840), 5, 3, 0.1); } });
         let body = |i: usize| if i & 1 == 0 { rgb(0xd6c6a2) } else { rgb(0x7d93b4) }; let (bl, bn) = (1.9, if near { 5 } else { 2 });
         cloth(g, m, LEE, bl, (0.62, 0.5), bn, t, false, &body);
         // The tails follow on from the rippling end of the body.
@@ -128,8 +129,8 @@ fn draw(s: &Game, g: &mut Gfx, night: f32) {
     // The waymarks, each with its tail until that is caught, and a pinwheel once all is well.
     for (k, p) in POSTS.into_iter().enumerate() {
         let d = far(g, p); if d > 55. { continue; } let y = w.seat(g, on(p, w)); let p = v3(p.x, y, p.z); if !g.sees(p + UP * 1.6, 2.6) { continue; }
-        prism(g, &M::trans(p - UP * 0.2), 0.07, 0.045, 3., 4, rgb(0x7a624c), 0., crate::tex::STONE);
-        if d < 26. { rough(g, &M::trans(p + UP * 0.05), v3(0.36, 0.22, 0.32), rgb(0x9a9894), 6, 3, 0.15, 820 + k as u32, crate::tex::STONE); }
+        show(g, 126 + k as u32, (d < 26.) as u32 + dusk(k), 90, &M::trans(p), &mut |g| { prism(g, &M::trans(p - UP * 0.2), 0.07, 0.045, 3., 4, rgb(0x7a624c), 0., crate::tex::STONE);
+        if d < 26. { rough(g, &M::trans(p + UP * 0.05), v3(0.36, 0.22, 0.32), rgb(0x9a9894), 6, 3, 0.15, 820 + k as u32, crate::tex::STONE); } });
         let a = p + UP * 2.45; let col = TAILS[k];
         if step == DONE { let (f, r) = (v3(LEE.z, 0., -LEE.x), t * (2.6 + 0.5 * k as f32)); let a = a + UP * 0.2 + LEE * 0.12; for j in 0..4 { let q = r + j as f32 * PI * 0.5; let tip = |q: f32, l: f32| a + f * (l * cos(q)) + UP * (l * sin(q)); let v = |g: &Gfx, p: V3, c: V3| { let s = g.shade(p, UP, c); g.project(p, s) }; let (x, y, z) = (v(g, a, col * 0.7), v(g, tip(q, 0.42), col), v(g, tip(q + 0.6, 0.26), col * 1.15)); g.tri::<OPAQUE>(x, y, z, false); } }
         else if got >> k & 1 == 0 { cloth(g, a, LEE, 1.9, (0.34, 0.44), if d < 30. { 5 } else { 2 }, t + k as f32, true, &|_| col); if step == ASKED { g.glow(a + LEE * 0.9, 1.1, col.lerp(rgb(0xfff0c0), 0.5) * (0.1 + 0.05 * sin(t * 4.) + 0.12 * night)); } }
@@ -141,12 +142,12 @@ fn draw(s: &Game, g: &mut Gfx, night: f32) {
         for k in 0..3 { if got >> k & 1 == 1 { let q = k as f32 - 1.; cloth(g, s.pos + UP * (0.86 * z + lift) + r * (0.07 * q) + f * (0.1 * z), (dir + r * (0.3 * q)).norm(), 1.35, (0.11, 0.17), 4, t * 1.4 + q, true, &|_| TAILS[k]); } }
     }
     // White stones ring the wind at the foot of the path; they lie there, still, before it wakes.
-    if far(g, WINDS[0]) < 30. { for j in 0..8 { let a = j as f32 * TAU * 0.125; let q = on(WINDS[0] + v3(1.6 * cos(a), 0., 1.6 * sin(a)), w); ell(g, &M::trans(v3(q.x, w.seat(g, q) + 0.06, q.z)).ry(a), v3(0.2, 0.17, 0.25), rgb(0xe2ded4), 5, 3, 0.); } }
+    if far(g, WINDS[0]) < 30. && (!MONO || g.sees(on(WINDS[0], w), 2.)) { show(g, 125, dusk(4), 60, &M::trans(on(WINDS[0], w)), &mut |g| for j in 0..8 { let a = j as f32 * TAU * 0.125; let q = on(WINDS[0] + v3(1.6 * cos(a), 0., 1.6 * sin(a)), w); ell(g, &M::trans(v3(q.x, w.seat(g, q) + 0.06, q.z)).ry(a), v3(0.2, 0.17, 0.25), rgb(0xe2ded4), 5, 3, 0.); }); }
     for k in 0..2 { if blows(s, k) { wind(g, root(w, k), REACH[k], t, night); } }
     // Wick.
     let p = on(WICK, w); let d = far(g, p); if d > 60. { return; } let p = v3(p.x, w.seat(g, p), p.z); if !g.sees(p + UP * 0.55, 0.9) { return; }
     let to = s.pos - p; let close = smooth(9., 6., sqrt(to.dot(to))); let rest = 2.4 + 0.25 * sin(t * 0.4); let yaw = rest + wrap_angle(atan2(to.x, to.z) - rest) * close;
-    if d < 25. { shadow(g, p + UP * 0.04, 0.52, 0.8); } wick(g, M::trans(p).ry(yaw).scale(v3(1.22, 1.22, 1.22)), t, close, d);
+    if d < 25. { shadow(g, p + UP * 0.04, 0.52, 0.8); } let at = M::trans(p).ry(yaw); wide::figure(g, 124, 0, &at, d, None, &mut |g| wick(g, at.scale(v3(1.22, 1.22, 1.22)), t, close, d));
     // The cord, from Wick's paw to the mast.
     if d < 14. { let a = p + v3(0.55 * cos(yaw), 0.52, -0.55 * sin(yaw)); let b = c + UP * 3.3; let e = v3(0.012, 0.012, 0.); let i = |g: &Gfx, p: V3| { let s = g.shade(p, UP, rgb(0xd8c8a0)); g.project(p, s) }; let (x, y, z) = (i(g, a - e), i(g, a + e), i(g, b)); g.tri::<OPAQUE>(x, y, z, false); }
 }

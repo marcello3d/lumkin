@@ -61,7 +61,7 @@ impl World {
         // A tree standing between us and the pet turns see-through.
         let o = pet - g.eye; let dp = o.dot(g.fw); let aside = abs(side - o.dot(g.rt) * d * recip(dp.max(0.5))); let fade = (11. * clamp((dp - d) * 1.6, 0., 1.) * clamp((2.1 * s - aside) * 1.6, 0., 1.)) as u8;
         let v = g.env.lamp_pos - p; let q = v.dot(v); let lamp = if q < 30. { g.env.lamp * (recip(1. + q * 0.55) - 0.057).max(0.) } else { V3::default() };
-        Some(Pic { x, y, wide, tall, sway: 0.05 * sin(t * 1.1 + i as f32) * tall, w: (65000. * NEAR * recip(d)) as u16, art, level, flip, old: self.mix(p.x, p.z) < 0.5, fade, hue: h(4), fog: clamp((d - g.env.fog0) * recip(g.env.fog1 - g.env.fog0), 0., 0.85), lamp })
+        Some(Pic { x, y, wide, tall, sway: 0.05 * sin(t * 1.1 + i as f32) * tall, w: (65000. * NEAR * recip(d)) as u16, art, level, flip, old: self.mix(p.x, p.z) < 0.5, fade, hue: h(4), fog: clamp((d - g.env.fog0) * recip(g.env.fog1 - g.env.fog0), 0., THICK), lamp })
     }
     #[inline(never)] fn grove(&self, g: &mut Gfx, pics: &[Pic]) {
         let inks = [Inks::new(g, self.season), Inks::new(g, self.prev)]; let see = g.fw * -1.; let sun = g.env.sun_dir; let light = (sun.dot(g.rt) * 1100., sun.dot(see) * 300. + 90. - 220. * clamp(sun.dot(see), 0., 1.));
@@ -77,7 +77,7 @@ impl World {
         const NONE: Pic = Pic { x: 0., y: 0., wide: 0., tall: 0., sway: 0., w: 0, art: 0, level: 0, flip: false, old: false, fade: 0, hue: 0., fog: 0., lamp: v3(0., 0., 0.) };
         let mut pics = [NONE; GROVE]; let mut many = 0;
         for &q in list.iter() {
-            let i = (q & 0xffff) as usize; let k = thing(i); let far = (q >> 16) as f32 * (1. / 512.); let p = v3(k.p.x, self.seat(g, k.p), k.p.z); let most = if k.what == 0 { self.reach } else { 45f32.min(self.reach) }; let s = k.s * smooth(most, most - 9., far); if s < 0.1 { continue; } let look = k.look as u32;
+            let i = (q & 0xffff) as usize; let k = thing(i); let far = (q >> 16) as f32 * (1. / 512.); let p = v3(k.p.x, self.seat(g, k.p), k.p.z); let most = if k.what == 0 { self.reach } else { 45f32.min(self.reach) }.min(g.end + 5.); let s = k.s * smooth(most, most - 9., far); if s < 0.1 { continue; } let look = k.look as u32;
             match k.what {
                 // A bush is a small round tree that has sunk into the ground up to its leaves.
                 0 | 1 => { let (p, s) = if k.what == 0 { (p - v3(0., 0.1, 0.), s) } else { (p - v3(0., 0.62 * s, 0.), s * 0.46) }; if many < GROVE { if let Some(q) = self.pic(g, look as usize, p, s, t, pet) { pics[many] = q; many += 1; } } }
@@ -89,7 +89,7 @@ impl World {
     }
     /// Finds them block by block: distance in 1/512 m above the number. Returns how many there were, even if there was no room for all.
     #[inline(never)] fn find(&self, g: &Gfx, list: &mut [u32; MOST]) -> usize {
-        let reach = self.reach; let half = W as f32 * 0.5 * recip(g.focal); let w = reach * half; let mut b = [g.eye.x, g.eye.x, g.eye.z, g.eye.z]; let slant = sqrt(1. + half * half);
+        let reach = self.reach.min(g.end); let half = W as f32 * 0.5 * recip(g.focal); let w = reach * half; let mut b = [g.eye.x, g.eye.x, g.eye.z, g.eye.z]; let slant = sqrt(1. + half * half);
         for s in [-w, w] { let p = g.eye + g.fw * reach + g.rt * s; b = [b[0].min(p.x), b[1].max(p.x), b[2].min(p.z), b[3].max(p.z)]; }
         let cell = |v: f32| clamp((v + 72.) * 0.125, 0., (BLOCKS - 1) as f32) as usize; let mut n = 0; let r2 = reach * reach;
         for q in cell(b[2] - 2.)..=cell(b[3] + 2.) { for k in cell(b[0] - 2.)..=cell(b[1] + 2.) {
@@ -154,7 +154,7 @@ impl World {
         if here(g, ISLET - up * 1.5, 3.2, 80.) { post(g, l, ISLET - up * 3.4, ISLET, 0.2, ISLET_R, rgb(0x74645a), 0., STONY, false); post(g, l, ISLET - up * 0.02, ISLET, ISLET_R, ISLET_R + 0.05, self.grass(ISLET), 0., SMOOTH, true); }
     }
     /// Grass, reeds, barley and flowers bend with the wind. They grow on a grid that follows the camera, so the meadow is equally thick everywhere.
-    #[inline(never)] fn tufts(&self, g: &mut Gfx, l: &Lit, t: f32) {
+    #[cfg_attr(target_arch = "arm", unsafe(link_section = ".text.yard"))] #[inline(never)] fn tufts(&self, g: &mut Gfx, l: &Lit, t: f32) {
         // For each kind of ground: how many spots in 16 have a tuft, how tall it is in sixteenths, and which colours it has.
         static KIND: [(u8, u8, u8); KINDS] = [(12, 16, 0), (14, 22, 0), (12, 16, 0), (2, 11, 0), (0, 0, 0), (2, 13, 0), (1, 16, 1), (11, 18, 2), (16, 37, 3), (11, 34, 4), (2, 13, 5), (16, 18, 0), (0, 0, 0)];
         static INK: [[u32; 4]; 6] = [[0x748f48, 0x5c7a38, 0x9c8244, 0xc4ced8], [0xb09a58; 4], [0x4c6e38, 0x3c5c2e, 0x86683a, 0xa8b8bc], [0xa8b04e, 0xdcb850, 0xbe9450, 0xd8dce0], [0x62784a, 0x566e40, 0x7c6e44, 0xa8b4b4], [0x7a88a0; 4]];
@@ -173,7 +173,7 @@ impl World {
         let l = Lit::new(g); let glass = REGIONS[GLASS].at; let lift = 1.0 + 0.7 * (1.0 - g.env.sun.x.min(1.0));
         // First number and how many, the middle, from how far one sees it, how deep it goes, how far in its foot lies, and whether it faces the middle.
         for (from, many, c, far, deep, foot, inward) in [(RIMS + WELLS, GAPS, glass, 60f32, 9f32, 0.6f32, false), (RIMS + WELLS + GAPS, GAPS, glass, 60., 9., 0.6, true), (RIMS, WELLS, ISLET, 60., 7., -0.6, true), (0, RIMS, V3::default(), 60., 16., -9., false)] {
-            let (ex, ez) = (g.eye.x - c.x, g.eye.z - c.z); let r = sqrt(ex * ex + ez * ez); let q = rim(from); let size = if from == 0 { 66. } else { sqrt((q.x - c.x) * (q.x - c.x) + (q.z - c.z) * (q.z - c.z)).min(27.) }; if r > size + far || from == 0 && r < 60. && g.eye.y > -1.5 || !inward && from > 0 && r < size { continue; }
+            let far = far.min(g.end); let (ex, ez) = (g.eye.x - c.x, g.eye.z - c.z); let r = sqrt(ex * ex + ez * ez); let q = rim(from); let size = if from == 0 { 66. } else { sqrt((q.x - c.x) * (q.x - c.x) + (q.z - c.z) * (q.z - c.z)).min(27.) }; if r > size + far || from == 0 && r < 60. && g.eye.y > -1.5 || !inward && from > 0 && r < size { continue; }
             let mut j = 0; let mut last: Option<(usize, [Sv; 2])> = None; while j < many {
                 let i = j; let a = rim(from + i); let d = g.eye - a; let dd = d.x * d.x + d.z * d.z; let step = if i & 1 == 0 && dd > 14. * 14. && rim(from + i + 1).y > -50. { 2 } else { 1 }; j += step; let k = (i + step) % many;
                 let s = (d.x * (a.x - c.x) + d.z * (a.z - c.z)) * if inward { -1. } else { 1. }; if s < 0. || dd > far * far || a.y < -50. { continue; } let b = rim(from + k); if b.y < -50. || !g.sees((a + b) * 0.5 - v3(0., 3., 0.), 5.4) { continue; }
