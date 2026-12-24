@@ -80,7 +80,7 @@ def land(l):
 home=f'<details class="region" id="land-isle"><summary>Homelea, the home isle</summary><div class="in2">{pic("land-isle","The home isle from above")}<p>Your house, the school, the shop and the lamp tower stand here, and nearly everything small is hidden here: songs, moonseeds and treasure chests.</p></div></details>'
 # --- the walkthrough ---------------------------------------------------------
 import re
-KEYS=dict(use=('E','B'),jump=('Z','A'),menu=('Tab','Menu, then Map &amp; songs'),walk=('the arrow keys','the D-pad'),look=('[ and ]','the crank')); PAD=dict(A='↓',S='←',D='↑',F='→',G='A')
+KEYS=dict(use=('E','B'),jump=('Z','A'),menu=('Tab','Menu, then Map &amp; songs'),walk=('the arrow keys','the D-pad'),look=('[ and ]','the crank'),take=('E','A'),list=('the arrow keys','the D-pad or the crank')); PAD=dict(A='↓',S='←',D='↑',F='→',G='A')
 both=lambda c,p:f'<kbd class="c">{c}</kbd><kbd class="p">{p}</kbd>'
 def keys(t):
     def one(m):
@@ -94,7 +94,7 @@ walk=''.join(f'<details class="chapter"{" open" if not n else ""}><summary>{e(c[
 keysrow=lambda what,c,p:f'<tr><td>{what}</td><td>{both(c,p)}</td></tr>'
 controls=''.join([keysrow('Walk and swim','Arrow keys','D-pad'),keysrow('Jump. Later, hold it to glide and fly','Z','A'),keysrow('Use, talk, eat, listen','E','B'),keysrow('Tiptoe or shine, once you have learned how','Hold E','Hold B'),
  '<tr><td>Play the five notes</td><td><span class="c notes">'+''.join(f'<kbd>{x}</kbd>' for x in 'ASDFG')+'</span><span class="p">Hold <kbd>B</kbd> and press <span class="notes">'+''.join(f'<kbd>{PAD[x]}</kbd>' for x in 'ASDFG')+'</span></span></td></tr>',
- keysrow('Map, songs and missions','Tab','Menu, then Map &amp; songs'),keysrow('Look around','[ and ]','Crank'),'<tr class="c"><td>Sound on or off, and volume</td><td><kbd>M</kbd> <kbd>-</kbd> <kbd>=</kbd></td></tr><tr class="c"><td>Save before you switch off</td><td><kbd>K</kbd></td></tr>'])
+ keysrow('Map, songs and missions','Tab','Menu, then Map &amp; songs'),keysrow('Look around','[ and ]','Crank'),keysrow('Choose and buy in the shop','up and down, then E','D-pad or crank, then A'),'<tr class="c"><td>Sound on or off, and volume</td><td><kbd>M</kbd> <kbd>-</kbd> <kbd>=</kbd></td></tr><tr class="c"><td>Save before you switch off</td><td><kbd>K</kbd></td></tr>'])
 # --- the maps: x grows to the east, z to the north; the picture has two dots to a metre -----
 MAP=Image.open('wip/design/walk/map.png').convert('RGBA').resize((288,288),Image.BOX)
 def chart_of(name,x0,z0,w,pins,alt):
