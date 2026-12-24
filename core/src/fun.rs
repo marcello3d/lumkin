@@ -124,13 +124,13 @@ impl Game {
     fn mopes(&mut self, dt: f32) {
         let night = self.day > 0.54 && self.day < 0.95; let calm = self.act != Act::Free || self.fun.run > 0 || self.whale_t > 0. || self.evolve > 0.;
         let out = self.fun.mopes.iter().filter(|m| m.on).count();
-        if !calm && !self.mount && self.fun.away < 20. && self.scene_t > 24. && out < if night { 3 } else if self.stage == 3 && !self.lit { 2 } else { 1 } { self.fun.wait -= dt; }
+        if !calm && !self.mount && self.fun.away < 20. && self.scene_t > 24. && out < if night { 2 } else { 1 } { self.fun.wait -= dt; }
         if self.fun.wait <= 0. {
-            self.fun.wait = if night { 12. } else { 24. } + self.rng.f() * 10.;
+            self.fun.wait = if night { 50. } else { 80. } + self.rng.f() * 40.;
             let a = self.cam_yaw + self.rng.range(-0.7, 0.7); let q = self.pos + v3(sin(a) * 8.5, 0., cos(a) * 8.5);
             let hid = HOUSES.iter().any(|h| { let (d, o) = (q - self.pos, h.at - self.pos); let t = clamp((o.x * d.x + o.z * d.z) * (1. / 72.25), 0., 1.); let (x, z) = (o.x - d.x * t, o.z - d.z * t); x * x + z * z < 3.2 }) || abs(self.world.floor(q.x, q.z) - self.pos.y) > 3.5;
             if let (Some(y), false) = (self.world.ground(q.x, q.z), wet(q.x, q.z, 0.4) || hid) { if let Some(i) = self.fun.mopes.iter().position(|m| !m.on) {
-                let know = self.learned.count_ones(); let n = if know < 2 || self.can(ENDED) { 1 } else if know < 4 { 2 } else { 3 }; let r = self.rng.next();
+                let know = self.learned.count_ones(); /* Never more than two notes: that is what the player asked for. */ let n = if know < 2 || self.can(ENDED) { 1 } else { 2 }; let r = self.rng.next();
                 self.fun.mopes[i] = Mope { p: v3(q.x, y, q.z), tune: [(r >> 4) as u8 % 5, (r >> 12) as u8 % 5, (r >> 20) as u8 % 5], n, on: true, ..NO };
                 let c = v3(q.x, y + 0.5, q.z); self.burst(c, 10, rgb(0x6a5a88), 1.); self.synth.play(Tone::Blip, 240., -140., 0.4, 0.2);
                 if self.fun.cheered == 0 { self.then("A Mope! Play its note to cheer it up"); }
@@ -167,7 +167,7 @@ impl Game {
         if m.tune[m.at as usize] as usize == n { m.at += 1; } else { m.at = if m.at == 2 && m.tune[0] == m.tune[1] && m.tune[1] as usize == n { 2 } else { (m.tune[0] as usize == n) as u8 }; }
         let c = m.p + v3(0., 0.7, 0.);
         if m.at >= m.n {
-            m.at = 0; m.glad = 1.3; self.fun.cheered = (self.fun.cheered + 1).min(63); let won = if self.can(ENDED) { 2 } else { 1 + m.n }; self.earn(won);
+            m.at = 0; m.glad = 1.3; /* A good long rest after each one that has been cheered up. */ self.fun.wait = self.fun.wait.max(60.); self.fun.cheered = (self.fun.cheered + 1).min(63); let won = if self.can(ENDED) { 2 } else { 1 + m.n }; self.earn(won);
             self.love(0.06, 1.); self.burst(c, 22, rgb(0xffe08a), 2.); self.chord(&[1, 2, 4], 2.);
             let k = self.fun.cheered; if self.can(ENDED) { self.say_n("Good night to you too! ", won as u32, " bells"); } else if k == 5 || k == 15 || k == 30 { self.earn(10); self.say_n("", k as u32, " Mopes cheered! 10 extra bells"); } else { self.say_n("Cheered up! It gave you ", won as u32, if won == 1 { " bell" } else { " bells" }); } self.wish(0);
         } else if m.at > 0 { self.burst(c, 5, NOTE_COL[n], 1.); }
@@ -181,7 +181,7 @@ impl Game {
         self.set(Act::Duel); self.fun.round = 0; self.duel_tune(); self.day = 0.62; self.fade = 0.8; self.say("The Great Mope wakes! Copy its tune", ""); self.msg_t = 4.; self.synth.play(Tone::Whale, 110., -40., 2.4, 0.4);
         let d = TOWER - self.pos; self.yaw = atan2(d.x, d.z); self.cam_yaw = self.yaw;
     }
-    pub(super) fn duel_len(&self) -> usize { 3 + self.fun.round.min(2) as usize }
+    pub(super) fn duel_len(&self) -> usize { 2 }
     /// When the tune has been hummed and it is the player's turn.
     pub(super) fn duel_turn(&self) -> f32 { 1.6 + self.duel_len() as f32 * 0.55 }
     fn duel_tune(&mut self) { let mut p = 9; for k in 0..5 { let mut n = (self.rng.next() >> 9) as u8 % 5; if n == p { n = (n + 2) % 5; } self.fun.duel[k] = n; p = n; } self.act_t = 0.; self.learn_i = 0; }
@@ -196,7 +196,7 @@ impl Game {
         if self.fun.duel[self.learn_i] as usize != n { self.duel_again(); return; }
         self.learn_i += 1; self.burst(c, 6, NOTE_COL[n], 1.6); if self.learn_i < self.duel_len() { return; }
         self.fun.round += 1; self.burst(c, 34, rgb(0xffe08a), 3.); self.chord(&[1, 2, 4], 1.);
-        if self.fun.round >= 3 { self.relight(); } else { self.say(["It smiled! Now a longer tune", "It is giggling! One more tune"][(self.fun.round - 1) as usize], ""); self.duel_tune(); }
+        if self.fun.round >= 3 { self.relight(); } else { self.say(["It smiled! Now another tune", "It is giggling! One more tune"][(self.fun.round - 1) as usize], ""); self.duel_tune(); }
     }
     fn duel_again(&mut self) { self.act_t = 0.4; self.learn_i = 0; self.say("Nearly! Listen once more", ""); self.synth.play(Tone::Blip, 220., -120., 0.25, 0.2); }
     // ---- what next ----

@@ -1,6 +1,7 @@
 		/* What runs together lies together. The chip keeps 4 KB of code close by, and two places 2 KB apart push each other out: a loop spread over
 		   the program takes up to twice as long, differently in every build. Each group here is a loop; it fits as long as it stays under 4 KB. */
-		. = ALIGN(32); *(.text.*4mono*7picture*) *(.text.*4mono*4Fine4four*)
+		. = ALIGN(32); *(.text.*4mono*5scene*) *(.text.*4mono4fine*)
+		. = ALIGN(32); *(.text.*5crisp4Over3row*) *(.text.*5crisp4Over5fetch*) *(.text.*5crisp4Over5shade*)
 		. = ALIGN(32); *(.text.*4reel5paint*) *(.text.*4reel4mend*)
 		. = ALIGN(32); *(.text.*3gfx*3Gfx8tri_mode*) *(.text.*4grey*5Paint3tri*) *(.text.*4grey*4Tone2of*) *(.text.*4grey*3Row4mend*) *(.text.*4grey*5Paint4thin*) *(.text.*4grey*5Paint5glaze*) *(.text.*4grey*5Grain*)
 		. = ALIGN(32); *(.text.*4reel7project*) *(.text.*4reel4pick*)

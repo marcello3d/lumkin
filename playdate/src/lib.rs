@@ -126,7 +126,10 @@ extern "C" { fn lk_fail(msg: *const u8, line: u32) -> !; }
 #[cfg(feature = "bench")] static mut MOVES: bool = false;
 /// Gets scene `k` ready; false when there are no more. Then `lk_bench_frame` draws it, always the same way.
 #[cfg(feature = "bench")] #[no_mangle] pub unsafe extern "C" fn lk_bench(k: u32) -> i32 {
-    let Some((hour, at, to)) = SCENES.get(k as usize) else { return 0 }; MOVES = k > 4; let g = (*addr_of_mut!(GAME)).assume_init_mut();
+    let g = (*addr_of_mut!(GAME)).assume_init_mut();
+    // After those outdoors the three rooms: the school, the shop and home.
+    if (7..10).contains(&k) { MOVES = false; g.setup(3, 31, 5, 0.3, 0., 0.); g.setup_room(k as u8 - 7); g.setup_detail(0.55); for _ in 0..40 { g.update(1. / 30., &lumkin_core::Input::default()); } return 1; }
+    let Some((hour, at, to)) = SCENES.get(k as usize) else { return 0 }; MOVES = k > 4;
     if k > 0 { g.setup(3, 31, 5, *hour, at[0], at[1]); g.setup_look(to[0], to[1]); } g.setup_detail(0.55);
     for _ in 0..40 { g.update(1. / 30., &lumkin_core::Input::default()); } 1
 }

@@ -1,5 +1,6 @@
 //! Game rules: hatching, caring for the Lumkin, songs, moonseeds and the whale ride.
 use crate::finds::{self, CHESTS, COINS, CURIOS, FAVOURS, FIND_THEM, FOLK, FOODS, GIFTS, GIFT_IS, HABITS, HOLES, QUESTS, SPARKS, Want};
+use crate::icons::{put, Icon, COIN, EMBLEM, FAINT, FOUND, GAP, PLAIN};
 use crate::homes::{self, HOUSES};
 use crate::audio::*;
 use crate::gfx::*;
@@ -914,14 +915,19 @@ impl Game {
     }
     #[inline(never)]
     fn indoors(&mut self, g: &mut Gfx, night: f32, sky: V3) {
-        g.sky(); g.share(); homes::room(g, self.room, self.t, night, sky, self.curios, self.quest, self.pos); if self.room == 3 { homes::pieces(g, &self.goods.cosy, self.t); }
+        let ck = self.clock; let mut pr = [0u32; 8]; let mut t0 = ck(); let mut lap = |i: usize| { let n = ck(); pr[i] = n.wrapping_sub(t0); t0 = n; };
+        g.sky(); g.share(); lap(0); homes::room(g, self.room, self.t, night, sky, self.curios, self.quest, self.pos); if self.room == 3 { homes::pieces(g, &self.goods.cosy, self.t); } lap(3);
         if self.quest < 6 { let (from, want, ..) = QUESTS[self.quest as usize]; for (r, k) in [(1u8, 0u8), (2, 2)] { if self.room == r && ((self.qs == 0 || self.qs == 2) && from == k || self.qs == 1 && want == Want::Meet(k)) { g.glow(self.folk_at(k) + v3(0., 1.95 + 0.08 * sin(self.t * 4.), 0.), 0.35, rgb(0xffd050)); } } }
+        #[cfg(feature = "mono")] crate::reel::flush(g);
         self.draw_visitor(g);
         if self.week() == 1 && self.gift == 2 { pal(g, M::trans(self.pal).ry(self.yaw), self.t); }
         shadow(g, v3(self.pos.x, homes::floor_at(self.room, self.pos) + 0.04, self.pos.z), 0.5 * stage_scale(self.stage), recip(1. + self.pos.y));
-        g.who(); lumkin(g, M::trans(self.pos).ry(self.yaw), &self.pose(0.)); g.who_end();
-        for q in self.parts.iter().filter(|q| q.life > 0.) { Self::mote(g, q, 2); }
-        self.hud(g, self.near()); self.fps_mark(g); g.fade(self.fade, rgb(0x0c0a20));
+        g.who();
+        #[cfg(feature = "mono")] { let mut pose = self.pose(0.); self.pet_film(g, &mut pose); }
+        #[cfg(not(feature = "mono"))] lumkin(g, M::trans(self.pos).ry(self.yaw), &self.pose(0.));
+        g.who_end();
+        lap(4); for q in self.parts.iter().filter(|q| q.life > 0.) { Self::mote(g, q, 2); }
+        self.hud(g, self.near()); self.fps_mark(g); lap(6); g.fade(self.fade, rgb(0x0c0a20)); self.prof = pr;
     }
     /// Hungry or sleepy: said now and then, never all the time, and never in place of something to do.
     fn wants(&self) -> &'static str { let k = self.t * 0.03; if self.act != Act::Free || k - floor(k) > 0.2 { "" } else if self.tummy < 0.2 { "hungry! find a berry bush" } else if self.energy < 0.2 { "sleepy... find the nest" } else { "" } }
@@ -954,11 +960,11 @@ impl Game {
             Scene::Play => {
                 for (k, (v, c)) in [(self.tummy, rgb(0xff7a5c)), (self.joy, rgb(0xffd35c)), (self.energy, rgb(0x86b8ff))].iter().enumerate() {
                     let x = 5 + k as i32 * 31; let low = *v < 0.25 && self.t * 2.5 - floor(self.t * 2.5) < 0.5;
-                    icon(g, x, 4, k, if low { white } else { *c });
+                    if !put(g, x + 1, 7, [Icon::APPLE, Icon::HEART, Icon::MOON][k], if low { FAINT } else { PLAIN }) { icon(g, x, 4, k, if low { white } else { *c }); }
                     g.rect(x + 9, 5, 18, 5, rgb(0x241c40)); g.rect(x + 10, 6, (16. * *v) as i32 + 1, 3, *c);
                 }
-                if self.seeds > 0 { let b = [b'0' + self.seeds.count_ones() as u8, b'/', b'7']; g.dot2d(209, 5, gold); g.text(core::str::from_utf8(&b).unwrap_or(""), 218, 4, 1, gold); }
-                if self.bells > 0 { if crate::gfx::MONO { let k = rgb(0); g.rect(106, 4, 6, 3, k); g.rect(105, 6, 8, 3, k); g.rect(104, 9, 10, 4, k); } g.rect(107, 5, 4, 2, gold); g.rect(106, 7, 6, 3, gold); g.rect(105, 10, 8, 1, gold); g.rect(108, 11, 2, 1, gold); Self::num(g, self.bells, if self.bells > 99 { 133 } else { 127 }, 4, gold); }
+                if self.seeds > 0 { let b = [b'0' + self.seeds.count_ones() as u8, b'/', b'7']; if !put(g, 211, 7, Icon::SEED, PLAIN) { g.dot2d(209, 5, gold); } g.text(core::str::from_utf8(&b).unwrap_or(""), 218, 4, 1, gold); }
+                if self.bells > 0 { if !put(g, 110, 7, Icon::BELL, PLAIN) { g.rect(107, 5, 4, 2, gold); g.rect(106, 7, 6, 3, gold); g.rect(105, 10, 8, 1, gold); g.rect(108, 11, 2, 1, gold); } Self::num(g, self.bells, if self.bells > 99 { 133 } else { 127 }, 4, gold); }
                 if !crate::gfx::MONO { self.cell(g, 167, 4); }
                 if self.page == 2 { self.songbook(g); return; } if self.page == 3 { self.shelf(g); return; } if self.page == 4 { self.missions(g); return; } if self.page == 6 { self.tale_page(g); return; } if self.act == Act::Shop { self.shop(g); self.message(g); return; }
                 if let Act::Learn(s) = self.act { self.lesson(g, &SONGS[s as usize], self.act_t < 3.4, (self.act_t - 0.4) / 0.5, SONG_COL[s as usize]); return; }
@@ -1010,27 +1016,28 @@ impl Game {
         let at = |x: f32, z: f32| ((cx + (x - mx) * sc) as i32, (cy - (z - mz) * sc) as i32);
         let ink = rgb(0x241c40); let white = rgb(0xfffaf0); let gold = rgb(0xffd878); let blink = self.t * 1.6 - floor(self.t * 1.6) < 0.65;
         if all { self.map_small(g, &at, blink); } else {
-        let (x, y) = at(TOWER.x, TOWER.z); g.rect(x - 3, y - 6, 7, 9, ink); g.rect(x - 2, y - 2, 5, 4, rgb(0xd8cdb8)); g.rect(x - 1, y - 5, 3, 3, if self.lit { rgb(0xffe07a) } else { rgb(0x77708a) });
-        let (x, y) = at(NEST.x, NEST.z); g.rect(x - 3, y - 2, 7, 5, ink); g.rect(x - 2, y - 1, 5, 3, rgb(0xb08a58));
-        let (x, y) = at(HILL.x, HILL.z); g.rect(x - 1, y - 3, 3, 3, rgb(0xc0564a)); g.rect(x, y, 1, 3, rgb(0xd8c08a));
-        let (x, y) = at(KEEPER.x, KEEPER.z); g.rect(x - 2, y - 2, 4, 4, ink); g.rect(x - 1, y - 1, 2, 2, rgb(0xf0c040));
-        let (x, y) = at(self.steed.x, self.steed.z); g.rect(x - 2, y - 2, 4, 4, ink); g.rect(x - 1, y - 1, 2, 2, rgb(0x9cc4e8));
+        let (x, y) = at(TOWER.x, TOWER.z); if !put(g, x, y - 2, if self.lit { Icon::LIT } else { Icon::TOWER }, PLAIN) { g.rect(x - 3, y - 6, 7, 9, ink); g.rect(x - 2, y - 2, 5, 4, rgb(0xd8cdb8)); g.rect(x - 1, y - 5, 3, 3, if self.lit { rgb(0xffe07a) } else { rgb(0x77708a) }); }
+        let (x, y) = at(NEST.x, NEST.z); if !put(g, x, y, Icon::NEST, PLAIN) { g.rect(x - 3, y - 2, 7, 5, ink); g.rect(x - 2, y - 1, 5, 3, rgb(0xb08a58)); }
+        let (x, y) = at(HILL.x, HILL.z); if !put(g, x, y - 1, Icon::KITE, PLAIN) { g.rect(x - 1, y - 3, 3, 3, rgb(0xc0564a)); g.rect(x, y, 1, 3, rgb(0xd8c08a)); }
+        let (x, y) = at(KEEPER.x, KEEPER.z); if !put(g, x, y, Icon::LANTERN, PLAIN) { g.rect(x - 2, y - 2, 4, 4, ink); g.rect(x - 1, y - 1, 2, 2, rgb(0xf0c040)); }
+        let (x, y) = at(self.steed.x, self.steed.z); if !put(g, x, y, Icon::HORSE, PLAIN) { g.rect(x - 2, y - 2, 4, 4, ink); g.rect(x - 1, y - 1, 2, 2, rgb(0x9cc4e8)); }
         for i in 0..5 {
             let (x, y) = at(STONES[i].x, STONES[i].z);
-            if self.learned >> i & 1 == 1 { g.rect(x - 2, y - 3, 5, 7, ink); g.rect(x - 1, y - 2, 3, 5, SONG_COL[i]); }
+            if put(g, x, y, if self.learned >> i & 1 == 1 { Icon::STONE } else { Icon::WHICH }, if self.learned >> i & 1 == 1 || blink { PLAIN } else { FAINT }) {}
+            else if self.learned >> i & 1 == 1 { g.rect(x - 2, y - 3, 5, 7, ink); g.rect(x - 1, y - 2, 3, 5, SONG_COL[i]); }
             else { g.rect(x - 4, y - 5, 9, 11, ink); g.text_raw("?", x - 2, y - 3, 1, if blink { white } else { rgb(0x9a8fc0) }); }
         }
         // Search ring for the next curio.
         if self.hunting && self.curios < 8 { let (rx, rz) = finds::ring(self.curios as usize); let (x, y) = (cx + (rx - mx) * sc, cy - (rz - mz) * sc); for i in 0..14 { let a = i as f32 * TAU / 14. + self.t * 0.4; g.rect((x + 9. * cos(a)) as i32, (y + 9. * sin(a)) as i32, 2, 2, rgb(0xff9a4a)); } }
-        for h in &HOUSES { let (x, y) = at(h.at.x, h.at.z); g.rect(x - 4, y - 1, 9, 6, ink); g.rect(x - 3, y, 7, 4, h.wall); for i in 0..4 { g.rect(x - 4 + i, y - 1 - i, 9 - 2 * i, 1, h.roof); } }
+        for h in &HOUSES { let (x, y) = at(h.at.x, h.at.z); if put(g, x, y, Icon::HOUSE, PLAIN) { continue; } g.rect(x - 4, y - 1, 9, 6, ink); g.rect(x - 3, y, 7, 4, h.wall); for i in 0..4 { g.rect(x - 4 + i, y - 1 - i, 9 - 2 * i, 1, h.roof); } }
         // Signs that ask for bells, or what has been built there, and the rocket box.
-        for (k, s) in SITES.iter().enumerate() { let c = if self.built(k) { [rgb(0x8fd8f4), rgb(0xffe27a), rgb(0xe8806a)][k] } else if blink { gold } else { white }; let p = if self.built(k) { s.at } else { s.sign }; let (x, y) = at(p.x, p.z); g.rect(x - 3, y - 3, 6, 6, ink); g.rect(x - 1, y - 2, 2, 4, c); g.rect(x - 2, y - 1, 4, 2, c); }
-        let (x, y) = at(ROCKETS.x, ROCKETS.z); g.rect(x - 2, y - 3, 4, 6, ink); g.rect(x - 1, y - 2, 2, 4, rgb(0xff8fb4));
-        for (k, f) in FOLK.iter().enumerate() { let (x, y) = at(f.x, f.z); g.rect(x - 2, y - 2, 4, 4, ink); g.rect(x - 1, y - 1, 2, 2, [rgb(0x8fe0a0), rgb(0xc0a0f0), rgb(0xf0a060)][k]); }
-        if self.gift == 0 { let c = GIFTS[self.week()]; let (x, y) = at(c.x, c.z); g.rect(x - 3, y - 4, 7, 9, ink); g.text_raw("!", x - 2, y - 3, 1, rgb(0xd0a0ff)); }
-        if self.quest < 6 && self.qs == 3 { let c = self.chest_at(self.quest as usize); let (x, y) = at(c.x, c.z); g.rect(x - 4, y - 5, 9, 11, ink); g.text_raw("X", x - 2, y - 3, 1, if blink { rgb(0xff6a5a) } else { gold }); }
+        for (k, s) in SITES.iter().enumerate() { let c = if self.built(k) { [rgb(0x8fd8f4), rgb(0xffe27a), rgb(0xe8806a)][k] } else if blink { gold } else { white }; let p = if self.built(k) { s.at } else { s.sign }; let (x, y) = at(p.x, p.z); if put(g, x, y, if self.built(k) { Icon::SPARKLE } else { Icon::SIGN }, if self.built(k) || blink { PLAIN } else { FAINT }) { continue; } g.rect(x - 3, y - 3, 6, 6, ink); g.rect(x - 1, y - 2, 2, 4, c); g.rect(x - 2, y - 1, 4, 2, c); }
+        let (x, y) = at(ROCKETS.x, ROCKETS.z); if !put(g, x, y, Icon::ROCKET, PLAIN) { g.rect(x - 2, y - 3, 4, 6, ink); g.rect(x - 1, y - 2, 2, 4, rgb(0xff8fb4)); }
+        for (k, f) in FOLK.iter().enumerate() { let (x, y) = at(f.x, f.z); if put(g, x, y, Icon::PERSON, PLAIN) { continue; } g.rect(x - 2, y - 2, 4, 4, ink); g.rect(x - 1, y - 1, 2, 2, [rgb(0x8fe0a0), rgb(0xc0a0f0), rgb(0xf0a060)][k]); }
+        if self.gift == 0 { let c = GIFTS[self.week()]; let (x, y) = at(c.x, c.z); if !put(g, x, y, Icon::GIFT, PLAIN) { g.rect(x - 3, y - 4, 7, 9, ink); g.text_raw("!", x - 2, y - 3, 1, rgb(0xd0a0ff)); } }
+        if self.quest < 6 && self.qs == 3 { let c = self.chest_at(self.quest as usize); let (x, y) = at(c.x, c.z); if put(g, x, y, Icon::CROSS, if blink { PLAIN } else { FAINT }) { } else { g.rect(x - 4, y - 5, 9, 11, ink); } if !MONO { g.text_raw("X", x - 2, y - 3, 1, if blink { rgb(0xff6a5a) } else { gold }); } }
         // Moonseeds show themselves once every song is known.
-        if self.learned == 31 { for k in 0..7 { if self.seeds >> k & 1 == 0 && (self.t * 2. + k as f32 * 0.9) % 2. < 1.3 { let (x, y) = at(SEEDS[k].x, SEEDS[k].z); g.dot2d(x - 3, y - 3, rgb(0xfff2b8)); } } }
+        if self.learned == 31 { for k in 0..7 { if self.seeds >> k & 1 == 0 && (self.t * 2. + k as f32 * 0.9) % 2. < 1.3 { let (x, y) = at(SEEDS[k].x, SEEDS[k].z); if !put(g, x, y, Icon::DROP, PLAIN) { g.dot2d(x - 3, y - 3, rgb(0xfff2b8)); } } } }
         }
         for q in PLACES { (q.mark)(self, g, &at, all); }
         // A ring around the place to go next.
@@ -1059,21 +1066,24 @@ impl Game {
     #[inline(never)]
     fn map_small(&self, g: &mut Gfx, at: &dyn Fn(f32, f32) -> (i32, i32), blink: bool) {
         let ink = rgb(0x241c40); let pin = |g: &mut Gfx, p: V3, w: i32, h: i32, c: V3| { let (x, y) = at(p.x, p.z); if x < 137 { g.rect(x - w / 2 - 1, y - h / 2 - 1, w + 2, h + 2, ink); g.rect(x - w / 2, y - h / 2, w, h, c); } };
+        if MONO { let mut set = |p: V3, i: Icon, how: u32| { let (x, y) = at(p.x, p.z); put(g, x, y, i, how); }; for h in &HOUSES { set(h.at, Icon::HOUSE, PLAIN); } set(TOWER, if self.lit { Icon::LIT } else { Icon::TOWER }, PLAIN); set(self.steed, Icon::HORSE, PLAIN); for i in 0..5 { if self.learned >> i & 1 == 0 { set(STONES[i], Icon::DROP, if blink { PLAIN } else { FAINT }); } } if self.gift == 0 { set(GIFTS[self.week()], Icon::GIFT, PLAIN); } if self.quest < 6 && self.qs == 3 { set(self.chest_at(self.quest as usize), Icon::CROSS, if blink { PLAIN } else { FAINT }); } }
+        else {
         for h in &HOUSES { pin(g, h.at, 3, 2, h.roof * 1.15); } pin(g, NEST, 2, 2, rgb(0xb08a58)); pin(g, HILL, 1, 2, rgb(0xe0705a)); pin(g, TOWER, 2, 4, if self.lit { rgb(0xffe07a) } else { rgb(0xd8cdb8) });
         for i in 0..5 { let on = self.learned >> i & 1 == 1; if on || blink { pin(g, STONES[i], 1, 2, if on { SONG_COL[i] } else { rgb(0xffffff) }); } }
         for (k, f) in FOLK.iter().enumerate() { let (x, y) = at(f.x, f.z); g.rect(x, y, 1, 1, [rgb(0x8fe0a0), rgb(0xc0a0f0), rgb(0xf0a060)][k]); } { let (x, y) = at(KEEPER.x, KEEPER.z); g.rect(x, y, 1, 1, rgb(0xf0c040)); }
+        }
         if self.hunting && self.curios < 8 { let (rx, rz) = finds::ring(self.curios as usize); let (x, y) = at(rx, rz); for i in 0..10 { let a = i as f32 * TAU / 10. + self.t * 0.4; g.rect(x + (4.4 * cos(a)) as i32, y + (4.4 * sin(a)) as i32, 1, 1, rgb(0xff9a4a)); } }
-        if self.gift == 0 { pin(g, GIFTS[self.week()], 2, 2, rgb(0xd0a0ff)); }
-        if self.quest < 6 && self.qs == 3 { pin(g, self.chest_at(self.quest as usize), 3, 3, if blink { rgb(0xff6a5a) } else { rgb(0xffd878) }); }
+        if !MONO && self.gift == 0 { pin(g, GIFTS[self.week()], 2, 2, rgb(0xd0a0ff)); }
+        if !MONO && self.quest < 6 && self.qs == 3 { pin(g, self.chest_at(self.quest as usize), 3, 3, if blink { rgb(0xff6a5a) } else { rgb(0xffd878) }); }
         if self.learned == 31 { for k in 0..7 { if self.seeds >> k & 1 == 0 && (self.t * 2. + k as f32 * 0.9) % 2. < 1.3 { let (x, y) = at(SEEDS[k].x, SEEDS[k].z); g.rect(x - 1, y, 3, 1, rgb(0xfff2b8)); g.rect(x, y - 1, 1, 3, rgb(0xfff2b8)); } } }
-        pin(g, self.steed, 2, 2, rgb(0x9cc4e8));
+        if !MONO { pin(g, self.steed, 2, 2, rgb(0x9cc4e8)); }
     }
     /// Special coins, the current mission and this week's surprise.
     fn missions(&self, g: &mut Gfx) {
         let dim = rgb(0x8884a8); let gold = rgb(0xffd878); let white = rgb(0xfffaf0); let ink = rgb(0x3a3258);
         g.panel(6, 13, 228, 120); g.text_c("SPECIAL COINS", 17, 1, gold); save_hint(g, 17);
         for (k, c) in COINS.iter().enumerate() {
-            let x = 20 + k as i32 * 36; let has = k < self.quest as usize; let (a, b) = if has { (gold, c.2) } else { (ink, rgb(0x2a2444)) };
+            let x = 20 + k as i32 * 36; let has = k < self.quest as usize; if put(g, x + 10, 40, EMBLEM[k], if has { COIN } else { GAP }) { continue; } let (a, b) = if has { (gold, c.2) } else { (ink, rgb(0x2a2444)) };
             g.rect(x + 4, 30, 12, 20, a); g.rect(x, 34, 20, 12, a); g.rect(x + 2, 32, 16, 16, a); g.rect(x + 7, 35, 6, 10, b); g.rect(x + 5, 37, 10, 6, b); if has { g.rect(x + 8, 36, 2, 3, white); }
         }
         g.text("Mission:", 14, 60, 1, gold);
@@ -1089,7 +1099,8 @@ impl Game {
         g.panel(6, 13, 228, 120); g.text_c("TREASURES", 16, 1, gold); save_hint(g, 16);
         for (k, c) in CURIOS.iter().enumerate() {
             let (x, y) = (12 + (k as i32 / 4) * 110, 28 + (k as i32 % 4) * 13);
-            if k < self.curios as usize { g.rect(x, y, 9, 9, c.2 * 0.5); g.rect(x + 1, y + 1, 7, 7, c.2); g.rect(x + 3, y + 2, 3, 4, c.3); g.text(c.1, x + 14, y + 1, 1, white); }
+            if k < self.curios as usize && put(g, x + 4, y + 4, FOUND[k], PLAIN) { g.text(c.1, x + 14, y + 1, 1, white); }
+            else if k < self.curios as usize { g.rect(x, y, 9, 9, c.2 * 0.5); g.rect(x + 1, y + 1, 7, 7, c.2); g.rect(x + 3, y + 2, 3, 4, c.3); g.text(c.1, x + 14, y + 1, 1, white); }
             else { g.rect(x, y, 9, 9, rgb(0x3a3258)); g.text(if k == self.curios as usize && self.hunting { "on your map" } else { "? ? ?" }, x + 14, y + 1, 1, dim); }
         }
         let n = self.sparks.count_ones() as u8; let b = [b'0' + n / 10, b'0' + n % 10]; g.text("Lost sparks:", 12, 83, 1, gold); g.text(core::str::from_utf8(&b[(n < 10) as usize..]).unwrap_or(""), 90, 83, 1, white); g.text("of 20", 108, 83, 1, dim);
@@ -1116,6 +1127,7 @@ impl Game {
 pub(crate) fn save_hint(g: &mut Gfx, y: i32) { if !crate::gfx::MONO { g.text("K: save", 187, y, 1, rgb(0xa8a4c8)); } }
 /// Five staff lines `gap` pixels apart, with a small clef curled around the G line.
 fn staff(g: &mut Gfx, x: i32, y: i32, w: i32, gap: i32) {
+    #[cfg(feature = "mono")] if MONO { return crate::mono::staff(x, y, w, gap > 3); }
     let ink = rgb(0xb9b2cf);
     for k in 0..5 { g.rect(x, y + k * gap, w, 1, ink * 0.7); }
     if gap < 4 { g.rect(x + 4, y - 1, 1, 4 * gap + 3, ink); g.rect(x + 2, y + 2 * gap, 5, 1, ink); g.rect(x + 2, y + 2 * gap, 1, gap + 1, ink); g.rect(x + 2, y + 3 * gap + 1, 5, 1, ink); return; }
@@ -1126,6 +1138,7 @@ fn staff(g: &mut Gfx, x: i32, y: i32, w: i32, gap: i32) {
 fn score_note(g: &mut Gfx, x: i32, y: i32, gap: i32, n: usize, b: f32) {
     let c = rgb(0x3a3258).lerp(NOTE_COL[TONE[n]], clamp(b, 0., 1.)); let cy = y + 4 * gap - STEP[n] * gap / 2;
     let k = [KEYS[n]]; let k = core::str::from_utf8(&k).unwrap_or("");
+    #[cfg(feature = "mono")] if MONO { crate::mono::head(x, y, STEP[n], gap > 3, b > 0.4); if gap < 4 { g.text_raw(k, x, y + 4 * gap + 3, 1, rgb(0xffffff)); } else { g.text(k, x + 2, y + 4 * gap + 9, 1, rgb(0xffffff)); } return; }
     if gap < 4 { g.rect(x + 1, cy - 1, 3, 3, c); g.rect(x, cy, 5, 1, c); g.text_raw(k, x, y + 4 * gap + 3, 1, c); return; }
     g.rect(x + 2, cy - 2, 5, 5, c); g.rect(x + 1, cy - 1, 7, 3, c); g.rect(x + 3, cy - 1, 2, 1, c.lerp(rgb(0xffffff), 0.6 * b));
     // Stems point down once a note reaches the middle line.
@@ -1134,14 +1147,12 @@ fn score_note(g: &mut Gfx, x: i32, y: i32, gap: i32, n: usize, b: f32) {
 }
 fn icon(g: &mut Gfx, x: i32, y: i32, k: usize, c: V3) {
     const I: [[u8; 7]; 3] = [[0x08, 0x36, 0x7f, 0x7f, 0x3e, 0x3e, 0x1c], [0x36, 0x7f, 0x7f, 0x7f, 0x3e, 0x1c, 0x08], [0x1c, 0x0e, 0x07, 0x07, 0x47, 0x7e, 0x3c]];
-    #[cfg(feature = "mono")] { let _ = (g, c); return crate::mono::icon(x, y, &I[k]); }
-    #[cfg(not(feature = "mono"))]
     for (pass, d) in [(0, 1), (1, 0)] { for (j, r) in I[k].iter().enumerate() { for i in 0..7 { if r >> i & 1 == 1 { g.rect(x + i + d, y + j as i32 + d, 1, 1, if pass == 0 { rgb(0x181230) } else { c }); } } } }
 }
-impl<'a> Gfx<'a> { fn dot2d(&mut self, x: i32, y: i32, c: V3) { if crate::gfx::MONO { let k = rgb(0); self.rect(x + 1, y - 1, 4, 8, k); self.rect(x - 1, y + 1, 8, 4, k); self.rect(x, y, 6, 6, k); } self.rect(x + 2, y, 2, 6, c); self.rect(x, y + 2, 6, 2, c); self.rect(x + 1, y + 1, 4, 4, c); } }
+impl<'a> Gfx<'a> { fn dot2d(&mut self, x: i32, y: i32, c: V3) { self.rect(x + 2, y, 2, 6, c); self.rect(x, y + 2, 6, 2, c); self.rect(x + 1, y + 1, 4, 4, c); } }
 /// The Playdate's films of anyone who stands about: eight poses back and forth between two blinks, `k` being whose blinks they are, and eight for waving, one wave long.
 #[cfg(feature = "mono")]
-fn folk(g: &mut Gfx, id: u32, close: bool, state: u32, k: f32, t: f32, m: &M, draw: &mut dyn FnMut(&mut Gfx, f32)) {
+pub(crate) fn folk(g: &mut Gfx, id: u32, close: bool, state: u32, k: f32, t: f32, m: &M, draw: &mut dyn FnMut(&mut Gfx, f32)) {
     use crate::reel::*; let mid = (0.5175 - k * 0.37) * (1. / 0.27); let shut = crate::sculpt::blink(t, k) < 0.5 && beady(id);
     let (n, at) = if close { let u = t * (8. / TAU); let n = ((u - floor(u)) * 8.) as u32; (n + 9, mid + n as f32 * (TAU / 64.)) } else { let (n, u) = to_and_fro(t, 6.8, 8); (n, mid + u) };
     play(g, id, state << 1 | close as u32, &Way { pose: n, shut, ..STILL }, m, &mut |g| draw(g, at));

@@ -35,6 +35,8 @@ pub const TALL: f32 = 4.5;
 pub use crate::lay::MOAT;
 /// Boom-nuts grow here, beside the rockfall. How near to the rocks one has to go off.
 pub const NUTS: V3 = v3(2.4, 0., -26.6); pub const BLAST: f32 = 3.4; pub const FUSE: f32 = 2.4;
+/// From how far away a nut finds its own way to the rockfall.
+const ROLL: f32 = 8.;
 /// Seconds a Little Sunrise lasts, and how long E is held for it.
 pub const SHINE: f32 = 30.; pub const CHARGE: f32 = 1.;
 /// Tufts of fluff for the cocoon.
@@ -267,7 +269,7 @@ impl Game {
     pub(super) fn back(&mut self, k: usize) {
         if self.path.back != k as u8 || self.path.back_t > 6. {
             let soft = k == THISTLE || k == FEN;
-            self.tell(match k { CRAG if self.pos.y > crate::lay::LEDGE - 0.8 && !self.can(COAT) => "Brrr! Too cold up there without a coat", CRAG if self.pos.y > crate::lay::LEDGE - 0.8 && !self.can(CLIMB) => "Whoosh! Only claws hold on up here", CRAG if self.mount && self.can(CLIMB) => "Gale waits below. E: hop off", CRAG if self.can(CLIMB) && self.stage < 3 => "Puff! These cliffs need bigger paws", CRAG if self.can(CLIMB) => "Brrr! Too cold up there without a coat", DUNES if self.can(BOOM) => "Roll a boom-nut here, then stand back!", _ => BACK[k] });
+            self.tell(match k { CRAG if self.pos.y > crate::lay::LEDGE - 0.8 && !self.can(COAT) => "Brrr! Too cold up there without a coat", CRAG if self.pos.y > crate::lay::LEDGE - 0.8 && !self.can(CLIMB) => "Whoosh! Only claws hold on up here", CRAG if self.mount && self.can(CLIMB) => "Gale waits below. E: hop off", CRAG if self.can(CLIMB) && self.stage < 3 => "Puff! These cliffs need bigger paws", CRAG if self.can(CLIMB) => "Brrr! Too cold up there without a coat", DUNES if self.can(BOOM) => "Roll a boom-nut here, then stand back!", SHARD if !self.lit => "This gate opens last. Light the lamp!", SHARD if !self.can(HUM) => "Ask the Great Mope for the Long Hum", _ => BACK[k] });
             if soft { self.squash = 0.25; self.synth.play(Tone::Blip, 260., -120., 0.3, 0.2); let q = self.pos + v3(0., 0.6, 0.); self.burst(q, 10, rgb(REGIONS[k].ink), 1.4); }
             if k == SHARD { let n = self.shard_note() as usize; self.note_flash[n] = 1.; self.synth.play(Tone::Chime, SCALE[n], 0., 1.8, 0.25); }
         }
@@ -293,7 +295,9 @@ impl Game {
         self.path.nut = 1; self.path.fuse = FUSE; self.happy = 1.; self.synth.play(Tone::Blip, 400., 600., 0.12, 0.2);
     }
     fn roll_nut(&mut self) {
-        let f = v3(sin(self.yaw), 0., cos(self.yaw)); self.path.nut = 2; self.path.nut_at = self.pos + f * 0.8 + v3(0., 0.7, 0.); self.path.nut_v = f * 5.6 + v3(0., 2., 0.); self.path.fuse = FUSE; self.synth.play(Tone::Blip, 300., 300., 0.2, 0.2);
+        // Anywhere near the rockfall it rolls straight there and stops against the rocks, wherever the paws point: children look at the rocks, not at their aim.
+        let d = v3(GATE[DUNES].x - self.pos.x, 0., GATE[DUNES].z - self.pos.z); let far = sqrt(d.dot(d)); let aimed = self.closed(DUNES) && far > 0.5 && far < ROLL; if aimed { self.yaw = atan2(d.x, d.z); }
+        let f = v3(sin(self.yaw), 0., cos(self.yaw)); self.path.nut = 2; self.path.nut_at = self.pos + f * 0.8 + v3(0., 0.7, 0.); self.path.nut_v = f * if aimed { (far * 1.9).max(5.6) } else { 5.6 } + v3(0., 2., 0.); self.path.fuse = FUSE; self.synth.play(Tone::Blip, 300., 300., 0.2, 0.2);
     }
     fn nut_step(&mut self, dt: f32) {
         self.path.boom_t += dt;
@@ -409,19 +413,22 @@ impl Game {
         if self.path.lesson == 1 { return Some("hold E and walk softly"); } if self.path.lesson == 2 { return Some("stand still, hold E: shine!"); }
         if self.act != Act::Free || self.room > 0 { return None; }
         let by = |c: V3, r: f32| { let (dx, dz) = (self.pos.x - c.x, self.pos.z - c.z); dx * dx + dz * dz < r * r };
-        if self.path.nut == 1 { return Some(if self.closed(DUNES) && !by(GATE[DUNES], 8.) { "carry it to the rockfall" } else { "E: roll it, then stand back!" }); }
+        if self.path.nut == 1 { return Some(if self.closed(DUNES) && !by(GATE[DUNES], ROLL) { "carry it to the rockfall" } else { "E: roll it, then stand back!" }); }
         // What the cocoon still needs, for whoever comes to the lamp too soon; and how to pick a tuft.
         if self.wants_cocoon() {
             if by(TOWER, 2.7) && self.grounded && !self.cocoon_ready() { return Some(if self.path.fluff < TUFTS { "a cocoon needs 3 tufts of fluff" } else if self.tummy <= 0.5 { "eat a little before you spin" } else if self.energy <= 0.5 { "nap a little before you spin" } else { "play a little before you spin" }); }
             if self.path.fluff < TUFTS && by(self.tuft_next(), 4.) { return Some(if self.mount { "E: hop off, then tiptoe" } else { "hold E: tiptoe to the tuft" }); }
         }
         // By a closed way in with the right skill: what to press.
+        if self.closed(SHARD) && !self.way_known(SHARD) && by(GATE[SHARD], 6.) { return Some(if self.lit { "go to the tower: learn the Long Hum" } else { "opens last: light the lamp first" }); }
+        if self.closed(DUNES) && by(GATE[DUNES], 6.) { return Some(if self.can(BOOM) { "fetch a boom-nut from the bush!" } else if self.stage < 3 { "rocks! something for grown paws" } else { "ask Mr Moss about boom-nuts" }); }
         for k in 1..LANDS { if !self.closed(k) || !self.way_known(k) || !by(if k == GLASS { GATE[k] } else { REGIONS[k].at }, if k == GLASS { 15. } else { REGIONS[k].r + RIM + 3.5 }) { continue; }
             return match k {
                 CRAG if self.stage < 3 => None, CRAG => Some(if self.mount { "E: hop off, then climb" } else { "walk up the cliff to climb" }),
                 GLASS => if Self::within(k, self.pos) { Some("the crank lets the bridge down") } else { Some(if self.mount { "gallop, then Z: leap the gap!" } else { "Gale could leap this gap" }) },
                 WOOD => Some(if self.path.shine > 0. { "walk to the ferns, all aglow" } else if self.mount { "E: hop off, then shine" } else { "stand still, hold E: shine!" }), THISTLE => Some(if self.mount { "E: hop off, then tiptoe" } else { "hold E: tiptoe through" }),
                 FEN | SHARD if self.path.echo > 0. && self.path.hum <= 0. && self.passing(k) => Some("now walk in, quick!"),
+                SHARD if !MONO && self.path.hum > 0.2 && self.passing(k) => Some("keep holding it, and walk in!"),
                 SHARD if by(GATE[k], 6.) => Some(SINGS[self.shard_note() as usize]), DUNES | SHARD => None, _ => Some("hold A to hum, and walk in") }; }
         None
     }

@@ -2,6 +2,7 @@
 //! each region's own file (`crag.rs`, `glass.rs`, ...) holds its people, its things and its rules.
 //! Nothing here is saved yet: a restart begins the stories again.
 use super::*;
+use crate::icons::{put, Icon, FAINT, PLAIN};
 
 pub const LANDS: usize = 8;
 /// How a story stands: nobody met, asked and under way, ready to be told, finished.
@@ -74,7 +75,7 @@ impl Game {
         for k in 1..LANDS { let y = 18 + k as i32 * 13; let been = self.tales.step[k] > NEW || self.tales.chests >> k & 1 == 1 || self.wide.here as usize == k;
             g.text(if been { REGIONS[k].name } else { "? ? ?" }, 14, y, 1, if been { rgb(REGIONS[k].ink) } else { dim });
             g.text(["not met yet", "under way", "go and tell!", "all done"][self.tales.step[k] as usize & 3], 104, y, 1, if self.tales.step[k] == DONE { gold } else { white });
-            let open = self.tales.chests >> k & 1 == 1; let c = if open { KEEPS[k].2 } else { rgb(0x3a3258) }; g.rect(212, y, 6, 6, c); g.rect(213, y - 1, 4, 8, c); }
+            let open = self.tales.chests >> k & 1 == 1; let c = if open { KEEPS[k].2 } else { rgb(0x3a3258) }; if !put(g, 215, y + 3, if open { Icon::OPEN } else { Icon::CHEST }, if open { PLAIN } else { FAINT }) { g.rect(212, y, 6, 6, c); g.rect(213, y - 1, 4, 8, c); } }
     }
     /// Test hook: puts a grown pet on foot in a region, with everything else out of the way.
     pub fn setup_tale(&mut self, k: usize, x: f32, z: f32) { self.setup(3, 31, 127, 0.3, x, z); self.mount = false; let t = &mut self.tales; (t.step[k], t.got[k], t.n[k], t.t[k], t.u[k], t.at[k]) = (NEW, 0, 0, 0., 0., V3::default()); t.chests &= !(1 << k); self.fun.wait = 1e6; self.wide.settle(self.pos); }

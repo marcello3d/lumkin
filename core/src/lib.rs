@@ -4,6 +4,7 @@
 #[cfg(target_arch = "xtensa")] mod column;
 pub mod audio;
 pub mod font;
+pub mod icons;
 pub mod game;
 pub mod gfx;
 #[cfg(feature = "mono")] pub mod crisp;

@@ -2,6 +2,7 @@
 //! text, panels and icons go on a layer of their own at the full 400 by 240, always solid.
 use crate::{gfx::{H, W}, grey::Tone, math::*};
 pub const PW: usize = 400; pub const PH: usize = 240; pub const STRIDE: usize = 52;
+use crate::icons::{Icon, Pic, BARE, COIN, FAINT, GAP, PICS};
 const LINE: usize = STRIDE / 4;
 /// Which dots the top layer covers, which of those are white, and which rows have any: only those cost time. The leftmost dot is the
 /// highest bit of the first byte, so a word read from here is turned round before use.
@@ -72,7 +73,7 @@ fn draw(kind: u32, a: &[u32]) { match (kind, a) {
     (TEXT, &[p, how, ref s @ ..]) => { let (x, y) = both(p); let mut b = [0u8; LONG]; for (b, w) in b.chunks_exact_mut(4).zip(s) { b.copy_from_slice(&w.to_le_bytes()); }
         let mut room = [0; 64]; let s = button(&b[..((how & 255) as usize).min(LONG)], &mut room); let (sc, grow, white) = ((how >> 8 & 255) as i32, (how >> 16 & 255) as i32, how >> 24 != 0); if grow > 0 { glyphs(s, x, y, sc, false, grow); } glyphs(s, x, y, sc, white, 0); }
     (ARROW, &[a, b, c, d, e, f, g, h]) => { let v = |x, y| (f32::from_bits(x), f32::from_bits(y)); needle([v(a, b), v(c, d), v(e, f), v(g, h)]) }
-    (ICON, &[p, a, b]) => { let (x, y) = both(p); let (a, b) = (a.to_le_bytes(), b.to_le_bytes()); badge(x, y, &[a[0], a[1], a[2], a[3], b[0], b[1], b[2]]) }
+    (ICON, &[p, what]) => { let (x, y) = both(p); badge(x, y, &PICS[(what & 255) as usize % PICS.len()], what >> 8) }
     _ => {} } }
 /// Layout is in Cardputer pixels, 240 by 135; five dots here for three there.
 fn mx(x: i32) -> i32 { (x * 5).div_euclid(3) }
@@ -136,11 +137,32 @@ fn needle(p: [(f32, f32); 4]) {
             if l < r { let (a, b) = (floor(l + 0.5) as i32, floor(r + 0.5) as i32); if a < b { block(a - grow, y - grow, b + grow, y + 1 + grow, grow == 0); } } }
     } }
 }
-/// A small picture seven across, white with a black edge.
-pub fn icon(x: i32, y: i32, r: &[u8; 7]) { let (x, y) = (mx(x), my(y)); note(ICON, y - 4, y + 17, &[pair(x, y), u32::from_le_bytes([r[0], r[1], r[2], r[3]]), u32::from_le_bytes([r[4], r[5], r[6], 0])]); }
-fn badge(x: i32, y: i32, rows: &[u8; 7]) {
-    for grow in [2, 0] { for (j, r) in rows.iter().enumerate() { let mut m = 0; for i in 0..7 { if r >> i & 1 == 1 { m |= !0u64 << (62 - 2 * grow) >> (i * 2); } }
-        for k in 0..2 + 2 * grow { bits(x - grow, y + j as i32 * 2 - 1 - grow + k, m, grow == 0); } } }
+/// A small picture with its middle at x, y, see `icons.rs`.
+pub fn stamp(x: i32, y: i32, i: u32, how: u32) { stamp_at(mx(x), my(y), i, how) }
+fn stamp_at(x: i32, y: i32, i: u32, how: u32) { let h = if how == COIN || how == GAP { 21 } else { PICS[i as usize % PICS.len()].rows.len() as i32 / 2 + 4 }; note(ICON, y - h, y + h, &[pair(x, y), i & 255 | how << 8]); }
+/// Dots from x0, y0 up to x1, y1.
+fn plain_bar(x0: i32, y0: i32, x1: i32, y1: i32) { note(RECT, y0, y1, &[pair(x0, y0), pair(x1, y1), 1]); }
+/// Half the width of a disc of radius `r`, in halves of a dot, at `y` dots from its middle.
+fn half(r: i32, y: i32) -> i32 { let q = r * r - 4 * y * y; if q <= 0 { return -1; } let mut k = 0; while (2 * k + 2) * (2 * k + 2) <= q { k += 1; } k }
+fn badge(x: i32, y: i32, p: &Pic, how: u32) {
+    // A coin is a white disc with a groove, and its emblem is pressed into it; one still to be found is only a ring.
+    if how == COIN || how == GAP { let row = |k: i32, y0: i32, white: bool| if k >= 0 { bits(x - k, y0, !0u64 << (63 - 2 * k), white); };
+        for v in -19..20 { row(half(38, v), y + v, false); row(half(34, v), y + v, true); row(half(28, v), y + v, false); if how == COIN { row(half(26, v), y + v, true); } } if how == GAP { return; } }
+    let (w, h) = (p.w as i32, p.rows.len() as i32); let (x, y) = (x - w / 2, y - h / 2);
+    // First its black edge, two dots thick with the corners cut, then the white dots.
+    if how != BARE && how != COIN { for v in -2..h + 2 { let mut m = 0u64; for d in -2i32..3 { let Some(r) = p.rows.get((v + d) as usize) else { continue }; let q = ((r[0] | r[1]) as u64) << 30; let wide = if d.abs() == 2 { 1 } else { 2 }; for k in -wide..=wide { m |= if k < 0 { q << -k } else { q >> k }; } } bits(x - 2, y + v, m, false); } }
+    for (v, r) in p.rows.iter().enumerate() { let v = y + v as i32; let thin = if how == FAINT { if v & 1 == 0 { 0xaaaa_aaaa } else { 0x5555_5555 } } else { !0 }; bits(x, v, ((r[0] & thin) as u64) << 32, true); bits(x, v, (r[1] as u64) << 32, false); }
+}
+/// The five lines and the clef: large, or small for the songbook. Its lines lie on whole dots, eight or four apart.
+pub fn staff(x: i32, y: i32, w: i32, large: bool) {
+    let (x0, y0, x1, gap) = (mx(x), my(y), mx(x + w), if large { 8 } else { 4 }); for k in 0..5 { plain_bar(x0, y0 + k * gap, x1, y0 + k * gap + 1); }
+    if large { stamp_at(x0 + 17, y0 + 18, Icon::CLEF as u32, BARE); } else { stamp_at(x0 + 9, y0 + 9, Icon::CLEFLET as u32, BARE); }
+}
+/// A note `step` half spaces above the lowest line: a full head when it is `lit`, a hollow one when its turn is still to come.
+pub fn head(x: i32, y: i32, step: i32, large: bool, lit: bool) {
+    let (cx, y0) = (mx(x), my(y)); if !large { let (cx, cy) = (cx + 4, y0 + 16 - step * 2); stamp_at(cx, cy, Icon::SMALL as u32, BARE); if step < 4 { plain_bar(cx + 2, cy - 12, cx + 3, cy); } else { plain_bar(cx - 3, cy, cx - 2, cy + 12); } return; }
+    // Stems point down once a note reaches the middle line.
+    let (cx, cy, t) = (cx + 8, y0 + 32 - step * 4, 1 + lit as i32); stamp_at(cx, cy, if lit { Icon::HEAD } else { Icon::HOLLOW } as u32, BARE); if step < 4 { plain_bar(cx + 6 - t, cy - 25, cx + 6, cy - 1); } else { plain_bar(cx - 5, cy + 1, cx - 5 + t, cy + 25); }
 }
 /// Says the same thing with the Playdate's buttons.
 /// Some lines have words of their own; in all others only the names of keys change. A name that is just a letter is left alone.

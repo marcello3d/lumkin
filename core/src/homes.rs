@@ -142,10 +142,25 @@ pub fn furniture(room: u8) -> &'static [(f32, f32, f32)] {
 pub const FERN: V3 = v3(-0.5, 0., -1.7); pub const PIP: V3 = v3(1.7, 0., -1.8); pub const BED: V3 = v3(-3.4, 0., -1.5); pub const CASE: V3 = v3(3.4, 0., -2.2);
 pub fn floor_at(room: u8, p: V3) -> f32 { if room == 3 && abs(p.x - BED.x) < 0.95 && abs(p.z - BED.z) < 0.95 { 0.5 } else { 0. } }
 
+/// Something in a room that stands still. The Playdate films it once, from all sides, and shows the film from then on, see `reel.rs`: a room drawn anew for every
+/// picture took twice as long as the land outside. `at` is about its middle, and a new `state` makes a new film.
+#[cfg(feature = "mono")] fn set(g: &mut Gfx, id: u32, at: V3, state: u32, draw: &mut dyn FnMut(&mut Gfx)) { spin(g, id, &M::trans(at), state, draw) }
+#[cfg(feature = "mono")] fn spin(g: &mut Gfx, id: u32, m: &M, state: u32, draw: &mut dyn FnMut(&mut Gfx)) { use crate::reel::*; play(g, id, state, &Way { every: 9000, all: true, ..STILL }, m, draw) }
+#[cfg(not(feature = "mono"))] #[inline] fn set(g: &mut Gfx, _: u32, _: V3, _: u32, draw: &mut dyn FnMut(&mut Gfx)) { draw(g) }
+#[cfg(not(feature = "mono"))] #[inline] fn spin(g: &mut Gfx, _: u32, _: &M, _: u32, draw: &mut dyn FnMut(&mut Gfx)) { draw(g) }
+/// Someone at home in a room, `small` as pupils are. `hat` says who, as in `person`.
+fn dweller(g: &mut Gfx, id: u32, m: M, small: f32, t: f32, [coat, hair, skin]: [V3; 3], hat: u8) {
+    g.who(); let one = v3(small, small, small);
+    #[cfg(feature = "mono")] crate::game::folk(g, id, false, 0, crate::people::blinks(hat), t, &m, &mut |g, t| person(g, m.scale(one), t, 0., coat, hair, skin, hat));
+    #[cfg(not(feature = "mono"))] { let _ = id; person(g, if small == 1. { m } else { m.scale(one) }, t, 0., coat, hair, skin, hat); }
+    g.who_end();
+}
 /// Everything in a room but the Lumkin. `sky` is the colour outside the window.
 #[inline(never)]
 pub fn room(g: &mut Gfx, room: u8, t: f32, night: f32, sky: V3, curios: u8, coins: u8, to: V3) {
     let m = M::ID; let (wood, dark) = (rgb(0x8c6844), rgb(0x553c2a)); let wall = [rgb(0xb8b498), rgb(0xc4aa80), rgb(0xb49a80)][room as usize - 1]; let lower = [rgb(0x6c7c74), rgb(0x8a5c44), rgb(0x7a5a48)][room as usize - 1];
+    let lit = (night * 12.) as u32 | (((sky.x + sky.y + sky.z) * (1. / 40.)) as u32) << 4 | (room as u32) << 12;
+    set(g, 220, v3(0., 1., 0.), lit, &mut |g| {
     // Floorboards, cut across so lamplight can fall off along them.
     for i in 0..11 { let x = -4.4 + i as f32 * 0.8; let c = wood * (0.86 + 0.07 * (i * 5 % 4) as f32); for j in 0..2 { let z = -2.6 + j as f32 * 2.6; pane(g, &m, GRAIN, [v3(x, 0., z), v3(x, 0., z + 2.6), v3(x + 0.8, 0., z + 2.6), v3(x + 0.8, 0., z)], v3(0., 1., 0.), c); } }
     for i in 0..6 { let x = -4.4 + i as f32 * 1.4667; let w = 1.4667;
@@ -155,49 +170,58 @@ pub fn room(g: &mut Gfx, room: u8, t: f32, night: f32, sky: V3, curios: u8, coin
     front(g, &m, -4.4, 0.97, -2.57, 8.8, 0.08, dark); front(g, &m, -4.4, 0., -2.57, 8.8, 0.1, dark);
     for x in [-2.93f32, 0., 2.93] { block(g, &m, x, 3.0, 0., (0.09, 2.6), 0.2, dark); }
     // Hanging lamp and the door mat.
-    block(g, &m, 0., 2.5, 0.4, (0.015, 0.015), 0.6, dark); ell(g, &m.at(v3(0., 2.4, 0.4)), v3(0.13, 0.16, 0.13), rgb(0xffdc98), 6, 4, 0.9); g.glow(v3(0., 2.4, 0.4), 0.9, rgb(0xffb050) * 0.45);
+    block(g, &m, 0., 2.5, 0.4, (0.015, 0.015), 0.6, dark); ell(g, &m.at(v3(0., 2.4, 0.4)), v3(0.13, 0.16, 0.13), rgb(0xffdc98), 6, 4, 0.9); /* On the Playdate lights come last and lie over all that is behind them, so they are small there: a wide one would wipe out the blackboard. */ g.glow(v3(0., 2.4, 0.4), if MONO { 0.4 } else { 0.9 }, rgb(0xffb050) * 0.45);
     pane(g, &m, OPAQUE, [v3(-0.7, 0.02, 1.8), v3(-0.7, 0.02, 2.55), v3(0.7, 0.02, 2.55), v3(0.7, 0.02, 1.8)], v3(0., 1., 0.), rgb(0x7a5a3a));
+    });
     let window = |g: &mut Gfx, x: f32| { front(g, &m, x - 0.56, 1.3, -2.56, 1.12, 1.12, dark); bright(g, &m, x - 0.48, 1.38, -2.54, 0.96, 0.96, sky); front(g, &m, x - 0.03, 1.38, -2.52, 0.06, 0.96, dark); front(g, &m, x - 0.48, 1.83, -2.52, 0.96, 0.06, dark); };
     let turn = |p: V3| M::trans(p).ry({ let d = to - p; if d.dot(d) < 9. { atan2(d.x, d.z) } else { 0. } });
     match room {
         1 => {
             // Classroom: a blackboard with the five notes on it, desks, two pupils, books and a globe.
+            set(g, 221, v3(0., 1.9, -2.5), lit, &mut |g| {
             front(g, &m, -1.75, 1.2, -2.55, 3.5, 1.4, wood); front(g, &m, -1.67, 1.28, -2.53, 3.34, 1.24, rgb(0x2c4038));
             for l in 0..5 { bright(g, &m, -1.4, 1.5 + 0.16 * l as f32, -2.51, 2.8, 0.02, rgb(0x8fa49a)); }
             for (i, s) in [2, 3, 4, 6, 7].iter().enumerate() { bright(g, &m, 1.0 - 0.5 * i as f32, 1.45 + 0.08 * *s as f32, -2.50, 0.13, 0.11, [rgb(0xe89090), rgb(0xe8b480), rgb(0xe8d888), rgb(0xa8d898), rgb(0x90d0c8)][i]); }
-            window(g, 2.9);
-            for x in [-2.3f32, 2.3] { block(g, &m, x, 0.62, 0.2, (0.55, 0.32), 0.07, wood * 1.1); for q in [-0.45f32, 0.45] { block(g, &m, x + q, 0., 0.2, (0.05, 0.26), 0.62, dark); } bright(g, &m, x - 0.14, 0.7, 0.12, 0.28, 0.02, rgb(0xd8d0b8)); }
-            for (i, x) in [-2.3f32, 2.3].iter().enumerate() { g.who(); person(g, M::trans(v3(*x, 0., 0.95)).ry(PI + 0.15 * sin(t * 0.7 + i as f32)).scale(v3(0.62, 0.62, 0.62)), t + i as f32 * 2., 0., [rgb(0x8a5a4a), rgb(0x4a6a8a)][i], [rgb(0x2c221e), rgb(0xa8743c)][i], [rgb(0xb88460), rgb(0x7a5238)][i], 3 + i as u8); g.who_end(); }
-            case(g, &m, -3.7, |g, m, x, y, i| { let h = 0.26 + 0.03 * (i * 7 % 4) as f32; block(g, m, x, y, -2.3, (0.055, 0.12), h, [rgb(0x8a3c34), rgb(0x3c5a7a), rgb(0x5a7a48), rgb(0xa8843c), rgb(0x6a4a7a)][i % 5]); });
-            block(g, &m, 3.5, 0., -1.7, (0.24, 0.24), 0.7, dark); ell(g, &m.at(v3(3.5, 0.98, -1.7)).rz(0.4).ry(t * 0.3), v3(0.27, 0.27, 0.27), rgb(0x4a7a9a), 9, 6, 0.0); ell(g, &m.at(v3(3.5, 0.98, -1.7)).rz(0.4).ry(t * 0.3).at(v3(0.1, 0.05, 0.12)), v3(0.15, 0.16, 0.14), rgb(0x6a8a4a), 6, 4, 0.0);
-            g.who(); person(g, turn(FERN), t, 0., rgb(0x5a8a6a), rgb(0x3a2a24), rgb(0x9a6a48), 0); g.who_end();
+            window(g, 2.9); });
+            set(g, 222, v3(0., 0.4, 0.2), lit, &mut |g| for x in [-2.3f32, 2.3] { block(g, &m, x, 0.62, 0.2, (0.55, 0.32), 0.07, wood * 1.1); for q in [-0.45f32, 0.45] { block(g, &m, x + q, 0., 0.2, (0.05, 0.26), 0.62, dark); } bright(g, &m, x - 0.14, 0.7, 0.12, 0.28, 0.02, rgb(0xd8d0b8)); });
+            for (i, x) in [-2.3f32, 2.3].iter().enumerate() { dweller(g, 226 + i as u32, M::trans(v3(*x, 0., 0.95)).ry(PI + 0.15 * sin(t * 0.7 + i as f32)), 0.62, t + i as f32 * 2., [[rgb(0x8a5a4a), rgb(0x4a6a8a)][i], [rgb(0x2c221e), rgb(0xa8743c)][i], [rgb(0xb88460), rgb(0x7a5238)][i]], 3 + i as u8); }
+            set(g, 223, v3(-3.7, 1., -2.3), lit, &mut |g| case(g, &m, -3.7, |g, m, x, y, i| { let h = 0.26 + 0.03 * (i * 7 % 4) as f32; block(g, m, x, y, -2.3, (0.055, 0.12), h, [rgb(0x8a3c34), rgb(0x3c5a7a), rgb(0x5a7a48), rgb(0xa8843c), rgb(0x6a4a7a)][i % 5]); }));
+            set(g, 224, v3(3.5, 0.3, -1.7), lit, &mut |g| block(g, &m, 3.5, 0., -1.7, (0.24, 0.24), 0.7, dark));
+            let globe = m.at(v3(3.5, 0.98, -1.7)).rz(0.4).ry(t * 0.3); spin(g, 225, &globe, lit, &mut |g| { ell(g, &globe, v3(0.27, 0.27, 0.27), rgb(0x4a7a9a), 9, 6, 0.0); ell(g, &globe.at(v3(0.1, 0.05, 0.12)), v3(0.15, 0.16, 0.14), rgb(0x6a8a4a), 6, 4, 0.0); });
+            dweller(g, 228, turn(FERN), 1., t, [rgb(0x5a8a6a), rgb(0x3a2a24), rgb(0x9a6a48)], 0);
         }
         2 => {
             // Grocery: a long counter, shelves of jars, sacks and barrels.
-            window(g, -1.2); g.who(); person(g, turn(PIP), t, 0., rgb(0xb06a3c), rgb(0x7a3a20), rgb(0xb88058), 2); g.who_end();
+            dweller(g, 229, turn(PIP), 1., t, [rgb(0xb06a3c), rgb(0x7a3a20), rgb(0xb88058)], 2);
+            set(g, 230, v3(2.3, 0.6, -0.9), lit, &mut |g| { window(g, -1.2);
             block(g, &m, 2.3, 0., -0.9, (2.05, 0.36), 0.78, wood * 0.9); block(g, &m, 2.3, 0.78, -0.9, (2.12, 0.42), 0.07, wood * 1.2);
-            for (i, f) in FOODS.iter().enumerate() { for j in 0..2 { ell(g, &m.at(v3(0.65 + i as f32 * 0.78 + 0.2 * j as f32, 0.94, -0.85 - 0.14 * j as f32)), v3(0.13, 0.11, 0.12), f.2, 6, 4, 0.0); } }
+            for (i, f) in FOODS.iter().enumerate() { for j in 0..2 { ell(g, &m.at(v3(0.65 + i as f32 * 0.78 + 0.2 * j as f32, 0.94, -0.85 - 0.14 * j as f32)), v3(0.13, 0.11, 0.12), f.2, 6, 4, 0.0); } } });
+            set(g, 231, v3(2.3, 1.7, -2.3), lit, &mut |g| {
             for y in [1.35f32, 1.95] { block(g, &m, 2.3, y, -2.4, (1.9, 0.17), 0.05, dark); for i in 0..9 { let c = FOODS[(i * 3 + (y * 2.) as usize) % 5].2; cone(g, &m.at(v3(0.65 + i as f32 * 0.41, y + 0.05, -2.38)), 0.11, 0.1, 0.24, 6, c.lerp(rgb(0x6a6058), 0.35), 0.0); } }
+            });
+            set(g, 232, v3(-3.4, 0.4, -0.6), lit, &mut |g| {
             for (x, z) in [(-3.8f32, -1.9f32), (-3.0, -2.0)] { cone(g, &m.at(v3(x, 0., z)), 0.3, 0.34, 0.45, 8, wood * 0.8, 0.0); cone(g, &m.at(v3(x, 0.45, z)), 0.34, 0.29, 0.42, 8, wood * 0.8, 0.0); }
-            ell(g, &m.at(v3(-3.5, 0.3, 0.8)), v3(0.42, 0.42, 0.36), rgb(0xb09a70), 8, 5, 0.0); ell(g, &m.at(v3(-3.0, 0.24, 1.15)), v3(0.34, 0.32, 0.3), rgb(0xa08a62), 7, 5, 0.0);
+            ell(g, &m.at(v3(-3.5, 0.3, 0.8)), v3(0.42, 0.42, 0.36), rgb(0xb09a70), 8, 5, 0.0); ell(g, &m.at(v3(-3.0, 0.24, 1.15)), v3(0.34, 0.32, 0.3), rgb(0xa08a62), 7, 5, 0.0); });
         }
         _ => {
             // Home: a fire, a soft bed, and everything you have found on show.
+            set(g, 233, v3(0., 1., -2.3), lit, &mut |g| {
             block(g, &m, 0., 0., -2.35, (0.95, 0.3), 1.35, rgb(0x7c746c)); block(g, &m, 0., 1.35, -2.3, (1.08, 0.38), 0.1, dark); block(g, &m, 0., 1.45, -2.45, (0.6, 0.2), 1.85, rgb(0x7c746c));
-            front(g, &m, -0.55, 0.05, -2.03, 1.1, 0.85, rgb(0x1a1210));
+            front(g, &m, -0.55, 0.05, -2.03, 1.1, 0.85, rgb(0x1a1210)); block(g, &m, 0., 0.05, -1.95, (0.42, 0.08), 0.1, dark); });
             for i in 0..5 { let x = -0.32 + 0.16 * i as f32; let h = 0.34 + 0.16 * sin(t * (7. + i as f32) + i as f32 * 2.); let q = [v3(x - 0.11, 0.12, -1.98), v3(x + 0.11, 0.12, -1.98), v3(x + 0.03 * sin(t * 9. + i as f32), 0.12 + h, -1.98)]; let (a, b, c) = (g.project(q[0], rgb(0xf08030)), g.project(q[1], rgb(0xf08030)), g.project(q[2], rgb(0xffe080))); g.tri::<OPAQUE>(a, b, c, false); }
-            block(g, &m, 0., 0.05, -1.95, (0.42, 0.08), 0.1, dark); g.glow(v3(0., 0.4, -1.8), 1.7, rgb(0xff8030) * (0.42 + 0.06 * sin(t * 8.)));
+            g.glow(v3(0., 0.4, -1.8), if MONO { 0.6 } else { 1.7 }, rgb(0xff8030) * (0.42 + 0.06 * sin(t * 8.)));
+            set(g, 234, v3(0., 0.4, 0.), lit, &mut |g| {
             pane(g, &m, OPAQUE, [v3(-1.3, 0.015, -1.3), v3(-1.3, 0.015, 0.9), v3(1.3, 0.015, 0.9), v3(1.3, 0.015, -1.3)], v3(0., 1., 0.), rgb(0x8a4a44)); pane(g, &m, OPAQUE, [v3(-1.1, 0.025, -1.1), v3(-1.1, 0.025, 0.7), v3(1.1, 0.025, 0.7), v3(1.1, 0.025, -1.1)], v3(0., 1., 0.), rgb(0xb09060));
             block(g, &m, BED.x, 0., BED.z, (0.92, 0.92), 0.32, dark); block(g, &m, BED.x, 0.32, BED.z, (0.86, 0.88), 0.16, rgb(0xd8d0bc)); block(g, &m, BED.x, 0.36, BED.z + 0.3, (0.9, 0.62), 0.15, rgb(0x5a7a94)); ell(g, &m.at(v3(BED.x, 0.55, BED.z - 0.66)), v3(0.5, 0.13, 0.22), rgb(0xe8e2d2), 8, 5, 0.0); block(g, &m, BED.x, 0., BED.z - 1.0, (0.95, 0.06), 0.95, dark);
             window(g, -3.4);
-            block(g, &m, 2.3, 0.6, 0.7, (0.55, 0.42), 0.07, wood); block(g, &m, 2.3, 0., 0.7, (0.1, 0.1), 0.6, dark); ell(g, &m.at(v3(2.3, 0.76, 0.7)), v3(0.2, 0.09, 0.2), rgb(0xd0c8b8), 7, 4, 0.0); for (x, c) in [(2.22f32, FOODS[1].2), (2.38, FOODS[2].2)] { ell(g, &m.at(v3(x, 0.84, 0.7)), v3(0.09, 0.09, 0.09), c, 5, 3, 0.0); }
+            block(g, &m, 2.3, 0.6, 0.7, (0.55, 0.42), 0.07, wood); block(g, &m, 2.3, 0., 0.7, (0.1, 0.1), 0.6, dark); ell(g, &m.at(v3(2.3, 0.76, 0.7)), v3(0.2, 0.09, 0.2), rgb(0xd0c8b8), 7, 4, 0.0); for (x, c) in [(2.22f32, FOODS[1].2), (2.38, FOODS[2].2)] { ell(g, &m.at(v3(x, 0.84, 0.7)), v3(0.09, 0.09, 0.09), c, 5, 3, 0.0); } });
             // Special coins hang over the fire.
-            for (i, c) in COINS.iter().enumerate() { let q = m.at(v3(-0.95 + 0.38 * i as f32, 1.78, -2.2)); if (i as u8) < coins { ell(g, &q, v3(0.15, 0.15, 0.04), rgb(0xe0b048), 8, 5, 0.25); ell(g, &q.at(v3(0., 0., 0.035)), v3(0.07, 0.07, 0.03), c.2, 6, 4, 0.5); } else { ell(g, &q, v3(0.13, 0.13, 0.02), dark, 7, 3, 0.0); } }
-            case(g, &m, CASE.x, |_, _, _, _, _| {});
-            for (i, c) in CURIOS.iter().enumerate() { if (i as u8) < curios { let q = m.at(v3(CASE.x - 0.42 + 0.28 * (i % 4) as f32, 0.98 + 0.62 * (i / 4) as f32, -2.2)).ry(t * 0.6 + i as f32); ell(g, &q, v3(0.12, 0.14, 0.12), c.2, 7, 5, 0.1); ell(g, &q.at(v3(0., 0.05, 0.07)), v3(0.07, 0.07, 0.07), c.3, 5, 4, 0.2); } }
+            set(g, 235, v3(0., 1.8, -2.2), lit | (coins as u32) << 16, &mut |g| for (i, c) in COINS.iter().enumerate() { let q = m.at(v3(-0.95 + 0.38 * i as f32, 1.78, -2.2)); if (i as u8) < coins { ell(g, &q, v3(0.15, 0.15, 0.04), rgb(0xe0b048), 8, 5, 0.25); ell(g, &q.at(v3(0., 0., 0.035)), v3(0.07, 0.07, 0.03), c.2, 6, 4, 0.5); } else { ell(g, &q, v3(0.13, 0.13, 0.02), dark, 7, 3, 0.0); } });
+            set(g, 236, v3(CASE.x, 1., -2.3), lit, &mut |g| case(g, &m, CASE.x, |_, _, _, _, _| {}));
+            for (i, c) in CURIOS.iter().enumerate() { if (i as u8) < curios { let q = m.at(v3(CASE.x - 0.42 + 0.28 * (i % 4) as f32, 0.98 + 0.62 * (i / 4) as f32, -2.2)).ry(t * 0.6 + i as f32); spin(g, 240 + i as u32, &q, lit, &mut |g| { ell(g, &q, v3(0.12, 0.14, 0.12), c.2, 7, 5, 0.1); ell(g, &q.at(v3(0., 0.05, 0.07)), v3(0.07, 0.07, 0.07), c.3, 5, 4, 0.2); }); } }
         }
     }
-    if night > 0.5 { g.glow(v3(0., 2.4, 0.4), 1.6, rgb(0xff9040) * 0.14); }
+    if night > 0.5 && !MONO { g.glow(v3(0., 2.4, 0.4), 1.6, rgb(0xff9040) * 0.14); }
 }
 /// Things to buy for the house: name, price, what the hint says before and after, where it is, where to stand to use it, how far it
 /// keeps a walker out, and a colour for its picture.

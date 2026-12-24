@@ -103,6 +103,8 @@ fn human(g: &mut Gfx, m: M, t: f32, wave: f32, night: f32, k: Wear, coat: V3, ha
 }
 /// The Keeper: a kid in a yellow raincoat who minds the lamp tower.
 pub fn keeper(g: &mut Gfx, m: M, t: f32, wave: f32, night: f32) { human(g, m.scale(v3(1.08, 1.08, 1.08)), t, wave, night, Wear::Keeper, rgb(0xc9a03c), rgb(0x4a2c22), rgb(0xc98d62)) }
+/// Whose blinks `person` number `hat` has, see `blink`.
+#[cfg(feature = "mono")] pub fn blinks(hat: u8) -> f32 { [1., 2., 3., 5., 4.][hat.min(4) as usize] }
 /// Someone who lives on the island. `hat`: 0 Miss Fern, 1 Mr Moss, 2 Pip, 3 and 4 the pupils.
 pub fn person(g: &mut Gfx, m: M, t: f32, wave: f32, coat: V3, hair: V3, skin: V3, hat: u8) {
     human(g, m.scale(v3(1.12, 1.12, 1.12)), t, wave, 0., match hat { 0 => Wear::Fern, 1 => Wear::Moss, 2 => Wear::Pip, 3 => Wear::Girl, _ => Wear::Boy }, coat, hair, skin)

@@ -1,6 +1,7 @@
 //! What golden bells are good for: hats, wing colours and trails, cosy things for the house, sky rockets, and three
 //! gifts for the whole isle that are paid for a few bells at a time. Nothing here is ever lost again, and nothing the story needs is sold here but food.
 use super::*;
+use crate::icons::{put, Icon, GOODS, PLAIN};
 use crate::homes::{Cosy, MIRROR, PIECES};
 
 /// The most bells a purse holds; the save keeps them in one byte.
@@ -279,7 +280,7 @@ impl Game {
         let dots = |g: &mut Gfx, x: i32, y: i32| for i in 0..3 { g.rect(x + i * 7, y, 4, 4, if i == p as i32 { gold } else { dim * 0.6 }); };
         if p == 0 {
             g.panel(40, 38, 160, 94); g.text_c("PIP'S GROCERY SHOP", 43, 1, gold);
-            for (k, (name, price, c)) in FOODS.iter().enumerate() { let y = 55 + k as i32 * 11; key(g, k, 50, y); g.rect(63, y, 7, 7, *c); g.text(name, 76, y, 1, if self.bells >= *price { white } else { dim }); Self::num(g, *price, 156, y, gold); g.text("bells", 162, y, 1, dim); }
+            for (k, (name, price, c)) in FOODS.iter().enumerate() { let y = 55 + k as i32 * 11; key(g, k, 50, y); if !put(g, 66, y + 3, GOODS[0][k], PLAIN) { g.rect(63, y, 7, 7, *c); } g.text(name, 76, y, 1, if self.bells >= *price { white } else { dim }); Self::num(g, *price, 156, y, gold); g.text("bells", 162, y, 1, dim); }
             g.text("right: hats", 50, 111, 1, white); dots(g, 172, 112); g.text_c("E or down: leave", 121, 1, dim); return;
         }
         g.panel(3, 36, 142, 95);
@@ -291,8 +292,8 @@ impl Game {
         let (list, own) = if p == 1 { (&HATS, self.goods.hats) } else { (&WINGS, self.goods.wings) }; g.text(if p == 1 { "HATS AND SPECS" } else { "WINGS AND TRAILS" }, if p == 1 { 32 } else { 26 }, 41, 1, gold);
         for (k, (name, price, c)) in list.iter().enumerate() {
             let y = 55 + k as i32 * 11; let has = own >> k & 1 == 1; let trying = self.goods.trying as usize == k + 1; let on = if p == 1 { self.goods.hat as usize == k + 1 } else if k < 3 { self.goods.paint as usize == k + 1 } else { self.goods.trail as usize == k - 2 };
-            key(g, k, 9, y); g.rect(19, y, 7, 7, *c); g.text(name, 31, y, 1, if trying { gold } else if has || self.bells >= *price { white } else { dim });
-            if has { g.text(if on { "on" } else { "off" }, 119, y, 1, if on { rgb(0x9fe07a) } else { dim }); } else { Self::num(g, *price, 131, y, gold); g.rect(134, y + 1, 3, 1, gold); g.rect(133, y + 2, 5, 3, gold); g.rect(132, y + 5, 7, 1, gold); }
+            key(g, k, 9, y); if !put(g, 24, y + 3, GOODS[(p as usize).min(2)][k], PLAIN) { g.rect(19, y, 7, 7, *c); } g.text(name, 31, y, 1, if trying { gold } else if has || self.bells >= *price { white } else { dim });
+            if has { g.text(if on { "on" } else { "off" }, 119, y, 1, if on { rgb(0x9fe07a) } else { dim }); } else { Self::num(g, *price, 131, y, gold); if !put(g, 137, y + 3, Icon::CHIME, PLAIN) { g.rect(134, y + 1, 3, 1, gold); g.rect(133, y + 2, 5, 3, gold); g.rect(132, y + 5, 7, 1, gold); } }
         }
         // Trying something on: what one more press of the same key does.
         if let Some((_, price, _)) = list.get((self.goods.trying as usize).wrapping_sub(1)) { let k = self.goods.trying as usize - 1; if self.bells >= *price { key(g, k, 9, 111); g.text("again: buy it!", 19, 111, 1, gold); } else { let n = price - self.bells; g.text(if n > 1 { "more bells to go" } else { "more bell to go" }, 27, 111, 1, white); Self::num(g, n, 21, 111, gold); } }
