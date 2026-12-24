@@ -27,17 +27,17 @@ pub fn pillar(k: usize) -> V3 { let a = k as f32 * TAU / PILLARS as f32 + 0.35; 
 
 // ---- the regions ----
 /// Cells of half a metre along one side of the whole land, and metres from the middle to that side. Everything else that depends on the size of the land is worked out from these.
-pub const SIDE: usize = 288; pub const MIDDLE: f32 = SIDE as f32 * 0.25;
+pub const SIDE: usize = 512; pub const MIDDLE: f32 = SIDE as f32 * 0.25;
 /// Blocks of 8 m along one side.
 pub const BLOCKS: usize = SIDE / 16;
 /// How far each land has moved from its place on the old plan, by region number. Whole blocks of 8 m, so that its cells can be compared one by one. To bring a land nearer or farther, change its row here: everything in it comes along.
-pub const SHIFT: [(f32, f32); 8] = [(0., 0.); 8];
+pub const SHIFT: [(f32, f32); 8] = [(0., 0.), (0., 48.), (40., 0.), (-40., 0.), (0., -48.), (-16., 16.), (-32., -32.), (32., -32.)];
 /// From the old plan, on which every place in the lands is written down, to where it lies now.
 pub const fn go(k: usize, x: f32, y: f32, z: f32) -> V3 { v3(x + SHIFT[k].0, y, z + SHIFT[k].1) }
 /// Where a place on the old plan lies now, if it is on the home isle or in one of the lands; None for the meadows between them, which are new country.
 /// Old saves are read with this, and the tests that name places.
 pub fn now(x: f32, z: f32) -> Option<(f32, f32)> {
-    if x * x + z * z < 27. * 27. { return Some((x, z)); }
+    if x * x + z * z < 29. * 29. { return Some((x, z)); }
     (1..REGIONS.len()).find(|k| { let (a, s) = (REGIONS[*k].at, SHIFT[*k]); let (dx, dz) = (x - a.x + s.0, z - a.z + s.1); let r = REGIONS[*k].r + 1.5; dx * dx + dz * dz < r * r }).map(|k| to(k, x, z))
 }
 const fn to(k: usize, x: f32, z: f32) -> (f32, f32) { (x + SHIFT[k].0, z + SHIFT[k].1) }
@@ -107,26 +107,52 @@ pub fn wet(x: f32, z: f32, edge: f32) -> bool {
 /// Kinds of ground. The first four are the old isle's. The ground's flash words leave room for three more.
 pub const GRASS: u32 = 0; pub const HIGH: u32 = 1; pub const SAND: u32 = 2; pub const PATH: u32 = 3; pub const SNOW: u32 = 4; pub const ROCK: u32 = 5; pub const DUNE: u32 = 6;
 pub const MOSS: u32 = 7; pub const BARLEY: u32 = 8; pub const MUD: u32 = 9; pub const GEMS: u32 = 10; pub const BLOOM: u32 = 11; pub const COBBLE: u32 = 12; pub const KINDS: usize = 13;
+/// A winding road from `a` to `b` in `N` points: the first and the second third of the way swing aside by these shares of its length (to the right, seen on the map, if positive).
+const fn bend<const N: usize>(a: (f32, f32), b: (f32, f32), one: f32, two: f32) -> [(f32, f32); N] {
+    let (dx, dz) = (b.0 - a.0, b.1 - a.1); let p = (a.0 + dx / 3. - dz * one, a.1 + dz / 3. + dx * one); let q = (a.0 + dx * 2. / 3. - dz * two, a.1 + dz * 2. / 3. + dx * two);
+    let mut out = [a; N]; let mut n = 1; while n < N { let t = n as f32 / (N - 1) as f32; let u = 1. - t; let (w0, w1, w2, w3) = (u * u * u, 3. * u * u * t, 3. * u * t * t, t * t * t); out[n] = (a.0 * w0 + p.0 * w1 + q.0 * w2 + b.0 * w3, a.1 * w0 + p.1 * w1 + q.1 * w2 + b.1 * w3); n += 1; } out
+}
+// Through the open country. Both ends lie on roads that were there before, which cross the rims where they always did.
+const TO_CRAG: [(f32, f32); 8] = bend((8.6, 25.4), to(CRAG, 8.6, 25.4), 0.20, -0.16);
+const TO_GLASS: [(f32, f32); 7] = bend((22.2, 4.3), to(GLASS, 22.2, 4.3), 0.14, -0.10);
+const TO_WOOD: [(f32, f32); 7] = bend((-21.6, 1.5), to(WOOD, -28., 0.), -0.18, 0.14);
+const TO_DUNES: [(f32, f32); 8] = bend((3.4, -21.4), to(DUNES, 5., -28.), -0.17, 0.17);
+const TO_THISTLE: [(f32, f32); 6] = bend((-12.3, 17.9), to(THISTLE, -20.5, 28.), 0.15, -0.10);
+const TO_FEN: [(f32, f32); 9] = bend((-14.8, -15.8), to(FEN, -24.25, -23.5), 0.17, -0.18);
+const TO_SHARD: [(f32, f32); 9] = bend((13.6, -16.9), to(SHARD, 23.4, -29.), -0.16, 0.15);
+const CRAG_THISTLE: [(f32, f32); 7] = bend(to(CRAG, 8.2, 26.2), to(THISTLE, -15.2, 39.05), 0.10, -0.10);
+const THISTLE_WOOD: [(f32, f32); 6] = bend(to(THISTLE, -42., 24.), to(WOOD, -43., 22.), -0.16, 0.10);
+const WOOD_FEN: [(f32, f32); 6] = bend(to(WOOD, -45.6, -15.), to(FEN, -45., -18.), 0.12, -0.12);
+const FEN_DUNES: [(f32, f32); 7] = bend(to(FEN, -19.5, -41.4), to(DUNES, -3., -29.2), 0.14, -0.08);
+const DUNES_SHARD: [(f32, f32); 7] = bend(to(DUNES, 11.5, -26.), to(SHARD, 23.4, -29.), -0.12, 0.12);
+const SHARD_GLASS: [(f32, f32); 6] = bend(to(SHARD, 47.5, -19.4), (68., -19.), 0.16, -0.05);
+const CRAG_GLASS: [(f32, f32); 10] = bend(to(CRAG, 17., 27.2), to(GLASS, 19.8, 14.), -0.10, 0.12);
 /// From the old isle to every region, and one great ring that joins the regions.
 pub const PATHS: &[&[(f32, f32)]] = &[
-    &[(6.8, 20.6), (8.6, 25.4), (7.2, 29.8), (8.0, 33.4)],
-    &[(20.6, 3.4), (22.2, 4.3), (29.9, 5.4), (33.4, 5.2)],
-    &[(-21.6, 1.5), (-28.0, 0.0), (-34.0, 3.5), (-40.0, 1.5), (-43.6, 3.0)],
-    &[(3.4, -21.4), (5.0, -28.0), (10.0, -35.0), (8.0, -45.0)],
-    &[(-12.3, 17.9), (-17.0, 25.0), (-24.0, 31.0), (-29.0, 37.5), (-34.0, 42.0)],
-    &[(-14.8, -15.8), (-21.0, -22.0), (-27.5, -25.0), (-29.0, -32.0), (-34.2, -33.2)],
-    &[(13.6, -16.9), (18.0, -26.0), (27.0, -31.0), (34.0, -32.5), (42.0, -36.0)],
+    &[to(CRAG, 8.6, 25.4), to(CRAG, 7.2, 29.8), to(CRAG, 8.0, 33.4)], &[(6.8, 20.6), (8.6, 25.4)], &TO_CRAG,
+    &[to(GLASS, 22.2, 4.3), to(GLASS, 29.9, 5.4), to(GLASS, 33.4, 5.2)], &[(20.6, 3.4), (22.2, 4.3)], &TO_GLASS,
+    &TO_WOOD, &[to(WOOD, -28.0, 0.0), to(WOOD, -34.0, 3.5), to(WOOD, -40.0, 1.5), to(WOOD, -43.6, 3.0)],
+    &TO_DUNES, &[to(DUNES, 5.0, -28.0), to(DUNES, 10.0, -35.0), to(DUNES, 8.0, -45.0)],
+    &TO_THISTLE, &[to(THISTLE, -20.5, 28.0), to(THISTLE, -24.0, 31.0), to(THISTLE, -29.0, 37.5), to(THISTLE, -34.0, 42.0)],
+    &TO_FEN, &[to(FEN, -24.25, -23.5), to(FEN, -27.5, -25.0), to(FEN, -29.0, -32.0), to(FEN, -34.2, -33.2)],
+    &TO_SHARD, &[to(SHARD, 23.4, -29.0), to(SHARD, 27.0, -31.0), to(SHARD, 34.0, -32.5), to(SHARD, 42.0, -36.0)],
     // The great ring. It goes round the foot of Highcrag, along the gap, and past the gates of the canyon and the crystals, which only open there.
-    &[(8.2, 26.2), (0.0, 27.2), (-7.4, 31.6), (-13.6, 38.4), (-20.0, 41.0), (-34.0, 42.0)],
-    &[(-34.0, 42.0), (-38.0, 32.0), (-43.0, 22.0), (-46.5, 12.0), (-43.6, 3.0)],
-    &[(-43.6, 3.0), (-47.0, -8.0), (-45.0, -18.0), (-37.0, -24.5), (-27.5, -25.0)],
-    &[(-29.0, -32.0), (-24.0, -40.0), (-17.5, -42.0), (-13.6, -38.5), (-9.4, -33.4), (-3.0, -29.2), (5.0, -28.0)],
-    &[(5.0, -28.0), (11.5, -26.0), (18.0, -26.0)],
-    &[(18.0, -26.0), (26.5, -25.4), (33.2, -20.8), (40.5, -19.3), (47.5, -19.4), (53.5, -22.0)],
-    &[(8.2, 26.2), (17.0, 27.2), (24.0, 29.6), (22.6, 22.0), (19.8, 14.0), (20.6, 7.4), (20.9, 3.6)],
+    &CRAG_THISTLE, &[to(THISTLE, -15.2, 39.05), to(THISTLE, -20.0, 41.0), to(THISTLE, -34.0, 42.0)],
+    &[to(THISTLE, -34.0, 42.0), to(THISTLE, -38.0, 32.0), to(THISTLE, -42.0, 24.0)], &THISTLE_WOOD, &[to(WOOD, -43.0, 22.0), to(WOOD, -46.5, 12.0), to(WOOD, -43.6, 3.0)],
+    &[to(WOOD, -43.6, 3.0), to(WOOD, -47.0, -8.0), to(WOOD, -45.6, -15.0)], &WOOD_FEN, &[to(FEN, -45.0, -18.0), to(FEN, -37.0, -24.5), to(FEN, -27.5, -25.0)],
+    &[to(FEN, -29.0, -32.0), to(FEN, -24.0, -40.0), to(FEN, -19.5, -41.4)], &FEN_DUNES, &[to(DUNES, -3.0, -29.2), to(DUNES, 5.0, -28.0)],
+    &[to(DUNES, 5.0, -28.0), to(DUNES, 11.5, -26.0)], &DUNES_SHARD,
+    &[to(SHARD, 23.4, -29.0), to(SHARD, 26.5, -25.4), to(SHARD, 33.2, -20.8), to(SHARD, 40.5, -19.3), to(SHARD, 47.5, -19.4)], &SHARD_GLASS, &[(68., -19.), (61.5, -9.), (59.3, -1.), to(GLASS, 20.9, 3.6)],
+    &[to(CRAG, 8.2, 26.2), to(CRAG, 17.0, 27.2)], &CRAG_GLASS, &[to(GLASS, 19.8, 14.0), to(GLASS, 20.6, 7.4), to(GLASS, 20.9, 3.6)],
     // Round the shore of Glassmere.
-    &[(33.4, 5.2), (34.4, 0.6), (37.8, -4.2), (43.0, -7.2), (49.0, -7.8), (55.4, -5.6), (60.6, -1.4), (63.4, 5.0), (63.2, 12.0), (60.2, 18.2), (54.6, 22.4), (47.6, 23.8), (40.4, 21.8), (35.4, 17.2), (32.8, 11.2), (33.4, 5.2)],
+    &[to(GLASS, 33.4, 5.2), to(GLASS, 34.4, 0.6), to(GLASS, 37.8, -4.2), to(GLASS, 43.0, -7.2), to(GLASS, 49.0, -7.8), to(GLASS, 55.4, -5.6), to(GLASS, 60.6, -1.4), to(GLASS, 63.4, 5.0), to(GLASS, 63.2, 12.0), to(GLASS, 60.2, 18.2), to(GLASS, 54.6, 22.4), to(GLASS, 47.6, 23.8), to(GLASS, 40.4, 21.8), to(GLASS, 35.4, 17.2), to(GLASS, 32.8, 11.2), to(GLASS, 33.4, 5.2)],
 ];
+/// The open country on the way to each land has a name and a character of its own.
+pub const COUNTRY: [&str; 8] = ["The meadows", "Kite Heath", "Skyglass Meadows", "Fernfold", "The Warm Mile", "Hushgrass Down", "Lowmist", "The Chime Barrows"];
+/// How a place lies to the road to land `k`: metres along the straight line from the middle of the isle, and metres aside from it.
+pub fn along(k: usize, x: f32, z: f32) -> (f32, f32) { let a = REGIONS[k].at; let i = inv_sqrt(a.x * a.x + a.z * a.z); ((x * a.x + z * a.z) * i, (z * a.x - x * a.z) * i) }
+/// Which country a place on the meadows belongs to: the one whose land lies most nearly in that direction.
+pub fn country(x: f32, z: f32) -> usize { let mut best = (-1e9f32, 0); for k in 1..REGIONS.len() { let (t, _) = along(k, x, z); if t > best.0 { best = (t, k); } } best.1 }
 /// Contact shade under the landmarks in `wide.rs`: x, z, radius, strength.
 pub const SHADE: &[(f32, f32, f32, f32)] = &[shade(WOOD, -48., 4., 3.2, 0.55), shade(THISTLE, -27., 48., 1.9, 0.5), shade(SHARD, 45.6, -39.6, 2.0, 0.5), shade(DUNES, 8., -48., 1.8, 0.3)];
 const fn shade(k: usize, x: f32, z: f32, r: f32, strength: f32) -> (f32, f32, f32, f32) { (x + SHIFT[k].0, z + SHIFT[k].1, r, strength) }

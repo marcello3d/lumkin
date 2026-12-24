@@ -80,7 +80,7 @@ impl Game {
     }
     /// Test hook: puts a grown pet on foot in a region, with everything else out of the way.
     /// (The place is one on the old plan.)
-    pub fn setup_tale(&mut self, k: usize, x: f32, z: f32) { let V3 { x, z, .. } = go(k, x, 0., z); self.setup(3, 31, 127, 0.3, x, z); self.mount = false; let t = &mut self.tales; (t.step[k], t.got[k], t.n[k], t.t[k], t.u[k], t.at[k]) = (NEW, 0, 0, 0., 0., V3::default()); t.chests &= !(1 << k); self.fun.wait = 1e6; self.wide.settle(self.pos); }
+    pub fn setup_tale(&mut self, k: usize, x: f32, z: f32) { let V3 { x, z, .. } = go(k, x, 0., z); self.whale_t = 0.; if self.act == Act::Ride { self.set(Act::Free); } self.setup(3, 31, 127, 0.3, x, z); self.mount = false; let t = &mut self.tales; (t.step[k], t.got[k], t.n[k], t.t[k], t.u[k], t.at[k]) = (NEW, 0, 0, 0., 0., V3::default()); t.chests &= !(1 << k); self.fun.wait = 1e6; self.wide.settle(self.pos); }
     /// Test hook: everything in a land has been done, and only its neighbor has not heard of it yet.
     pub fn setup_ready(&mut self, k: usize) { self.tales.step[k] = READY; self.tales.got[k] = if k == DUNES { 0 } else { 7 }; self.fun.wait = 1e6; }
     pub fn drop_off(&mut self, x: f32, z: f32) { self.pos = v3(x, self.world.floor(x, z) + 0.1, z); self.vel = V3::default(); self.mount = false; self.wide.settle(self.pos); }

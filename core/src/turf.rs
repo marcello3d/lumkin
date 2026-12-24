@@ -3,7 +3,7 @@
 //! There, fetching 32 bytes from memory takes as long as 250 instructions, and a stored word as long as 32. So everything the loops
 //! need again lies on the stack, neighbours in the picture are neighbours in memory, nothing is baked beforehand, and each pixel is stored once.
 use crate::gfx::{Env, H, W};
-use crate::land::{View, CELL, F, GLOW, GRASS, LOW, N, TONE, TOP, UNIT, wide};
+use crate::land::{View, CELL, F, FR, GLOW, GRASS, LOW, N, TONE, TOP, UNIT, wide};
 use crate::lay::{KINDS, WATER};
 use crate::math::*;
 
@@ -121,13 +121,13 @@ pub unsafe fn paint(v: &View, fb: *mut u8, zb: *mut u16) {
     let at = |a: i32, b: i32, n: i32, get: &dyn Fn(usize, usize) -> u32| { let (i, j) = (a >> 16, b >> 16); if i < 0 || j < 0 || i >= n || j >= n { return 0; } let (i, j) = (i as usize, j as usize); blend([get(i, j), get(i + 1, j), get(i, j + 1), get(i + 1, j + 1)], (a >> 8 & 255) as u32, (b >> 8 & 255) as u32) };
     let h = if far < 32 { at(a, b, N as i32 - 1, &|i, j| crate::land::word(i as i32, j as i32).high()) } else { 0 }; if far == 0 { return h as i32; }
     // Safety: below TOP all four are inside the map.
-    let c = at(a >> 2, b >> 2, (TOP as i32 + 0xffff) >> 16, &|i, j| if i < F && j < F { unsafe { *crate::land::coarse_ptr().0.add(j * F + i) as u32 } } else { 0 }) * 5 >> 1;
+    let c = at(a >> 2, b >> 2, (TOP as i32 + 0xffff) >> 16, &|i, j| if i < F && j < F { unsafe { *crate::land::coarse_ptr().0.add(j * FR + i) as u32 } } else { 0 }) * 5 >> 1;
     (if far == 32 { c } else if h == 0 || c == 0 { if far < 16 { h } else { c } } else { (h as i32 + ((c as i32 - h as i32) * far >> 5)) as u32 }) as i32
 }
 /// Whether a place lies under water, as `measure` finds it.
 fn under(a: i32, b: i32, far: i32, level: i32) -> bool {
     let h = high(a, b, far); if h == 0 || h >= level { return false; }
-    if far > 15 { let (i, j) = ((a >> 17) + 1 >> 1, (b >> 17) + 1 >> 1); return i >= 0 && j >= 0 && (i as usize) < F && (j as usize) < F && unsafe { *crate::land::coarse_ptr().1.add(j as usize * F + i as usize) } & 15 == WET; }
+    if far > 15 { let (i, j) = ((a >> 17) + 1 >> 1, (b >> 17) + 1 >> 1); return i >= 0 && j >= 0 && (i as usize) < F && (j as usize) < F && unsafe { *crate::land::coarse_ptr().1.add(j as usize * FR + i as usize) } & 15 == WET; }
     let (i, j) = (a >> 16, b >> 16); [(i, j), (i + 1, j), (i, j + 1), (i + 1, j + 1)].iter().any(|&(i, j)| crate::land::word(i, j).0 >> 10 & 15 == WET)
 }
 /// Where the land ends (0: beyond the nearer distance, 1: before the further one) or a shore lies (2: the nearer place is dry, 3: it is wet), between distance `ring`
@@ -182,10 +182,10 @@ impl Jobs { #[inline(always)] fn add(&mut self, j: Job) { if self.n < MOST { uns
             wet = q.iter().any(|w| w >> 10 & 15 == WET); h = blend(q.map(|w| w & 1023), fu, fv); word = q[(fu >> 7 | fv >> 7 << 1) as usize]; tone = lamps.tone[(word >> 14 & 63) as usize] as u32; word = word & !0x3ff | word >> 10 & 15;
         } }
         if far > 0 { let (a, b) = (a >> 2, b >> 2); let mut c = 0; if (a as u32) < TOP as u32 && (b as u32) < TOP as u32 {
-            let (k, fu, fv) = ((b >> 16) as usize * F + (a >> 16) as usize, (a >> 8 & 255) as u32, (b >> 8 & 255) as u32);
+            let (k, fu, fv) = ((b >> 16) as usize * FR + (a >> 16) as usize, (a >> 8 & 255) as u32, (b >> 8 & 255) as u32);
             // Safety: below TOP all four are inside the map.
-            unsafe { c = blend([*heights.add(k) as u32, *heights.add(k + 1) as u32, *heights.add(k + F) as u32, *heights.add(k + F + 1) as u32], fu, fv) * 5 >> 1;
-                if far > 15 { word = *looks.add(k + (fu >> 7) as usize + F * (fv >> 7) as usize); tone = (word >> 12 & 255) >> 1; } }
+            unsafe { c = blend([*heights.add(k) as u32, *heights.add(k + 1) as u32, *heights.add(k + FR) as u32, *heights.add(k + FR + 1) as u32], fu, fv) * 5 >> 1;
+                if far > 15 { word = *looks.add(k + (fu >> 7) as usize + FR * (fv >> 7) as usize); tone = (word >> 12 & 255) >> 1; } }
         } h = if far == 32 { c } else if h == 0 || c == 0 { if far < 16 { h } else { c } } else { (h as i32 + ((c as i32 - h as i32) * far >> 5)) as u32 }; }
         if h == 0 { nodes[i] = Node { y: SKY, d: 0, c: 0 }; continue; }
         let mut h = h as i32; let kind = word & 15; let mut d = (h - level).min(30000); if wet || kind == WET { d = d.max(-30000); h = h.max(level); } else { d = d.max(1); }

@@ -160,7 +160,7 @@ impl World {
         static INK: [[u32; 4]; 6] = [[0x748f48, 0x5c7a38, 0x9c8244, 0xc4ced8], [0xb09a58; 4], [0x4c6e38, 0x3c5c2e, 0x86683a, 0xa8b8bc], [0xa8b04e, 0xdcb850, 0xbe9450, 0xd8dce0], [0x62784a, 0x566e40, 0x7c6e44, 0xa8b4b4], [0x7a88a0; 4]];
         let half = W as f32 * 0.5 * recip(g.focal); let (cx, cz) = (floor((g.eye.x + g.fw.x * 7.5) * (1.0 / 1.5)) as i32, floor((g.eye.z + g.fw.z * 7.5) * (1.0 / 1.5)) as i32);
         for k in 0..121i32 {
-            let (gx, gz) = (cx + k % 11 - 5, cz + k / 11 - 5); let i = (gx + 64) as u32 * 131 + (gz + 64) as u32; let (x, z) = ((gx as f32 + hash(i + 7)) * 1.5, (gz as f32 + hash(i + 13)) * 1.5);
+            let (gx, gz) = (cx + k % 11 - 5, cz + k / 11 - 5); let i = ((gx + 64) * 131 + gz + 64) as u32; let (x, z) = ((gx as f32 + hash(i + 7)) * 1.5, (gz as f32 + hash(i + 13)) * 1.5);
             let (dx, dz) = (x - g.eye.x, z - g.eye.z); let d = dx * dx + dz * dz; let ahead = dx * g.fw.x + dz * g.fw.z; if d > 185. || ahead < 0.8 || abs(dx * g.rt.x + dz * g.rt.z) > ahead * half + 0.1 { continue; }
             let kind = KIND[if x * x + z * z < 400. { 0 } else { self.kind(x, z) as usize }]; if hash(i) * 16. < 16. - kind.0 as f32 || wet(x, z, 0.3) { continue; } let Some(y) = self.grid.height(x, z) else { continue };
             let c = rgb(INK[kind.2 as usize][if self.mix(x, z) < 0.5 { self.prev } else { self.season } as usize & 3]); let p = v3(x, y, z); let c = l.flat(g, p, c); let tall = kind.1 as f32 * (1. / 16.);
@@ -173,7 +173,7 @@ impl World {
         let l = Lit::new(g); let glass = REGIONS[GLASS].at; let lift = 1.0 + 0.7 * (1.0 - g.env.sun.x.min(1.0));
         // First number and how many, the middle, from how far one sees it, how deep it goes, how far in its foot lies, and whether it faces the middle.
         for (from, many, c, far, deep, foot, inward) in [(RIMS + WELLS, GAPS, glass, 60f32, 9f32, 0.6f32, false), (RIMS + WELLS + GAPS, GAPS, glass, 60., 9., 0.6, true), (RIMS, WELLS, ISLET, 60., 7., -0.6, true), (0, RIMS, V3::default(), 60., 16., -9., false)] {
-            let far = far.min(g.end); let (ex, ez) = (g.eye.x - c.x, g.eye.z - c.z); let r = sqrt(ex * ex + ez * ez); let q = rim(from); let size = if from == 0 { 66. } else { sqrt((q.x - c.x) * (q.x - c.x) + (q.z - c.z) * (q.z - c.z)).min(27.) }; if r > size + far || from == 0 && r < 60. && g.eye.y > -1.5 || !inward && from > 0 && r < size { continue; }
+            let far = far.min(g.end); let (ex, ez) = (g.eye.x - c.x, g.eye.z - c.z); let r = sqrt(ex * ex + ez * ez); let q = rim(from); let size = if from == 0 { 124. } else { sqrt((q.x - c.x) * (q.x - c.x) + (q.z - c.z) * (q.z - c.z)).min(27.) }; if r > size + far || from == 0 && r < COAST_MIN - 7. && g.eye.y > -1.5 || !inward && from > 0 && r < size { continue; }
             let mut j = 0; let mut last: Option<(usize, [Sv; 2])> = None; while j < many {
                 let i = j; let a = rim(from + i); let d = g.eye - a; let dd = d.x * d.x + d.z * d.z; let step = if i & 1 == 0 && dd > 14. * 14. && rim(from + i + 1).y > -50. { 2 } else { 1 }; j += step; let k = (i + step) % many;
                 let s = (d.x * (a.x - c.x) + d.z * (a.z - c.z)) * if inward { -1. } else { 1. }; if s < 0. || dd > far * far || a.y < -50. { continue; } let b = rim(from + k); if b.y < -50. || !g.sees((a + b) * 0.5 - v3(0., 3., 0.), 5.4) { continue; }
@@ -191,13 +191,13 @@ impl World {
     // A slow sea of clouds around the land and below its rim, some high in the sky, and a few drifting under the Sky Well.
     let light = g.env.sun + g.env.sky_amb; let lit = v3(212., 210., 206.).mulv(light).lerp(g.env.horizon, 0.35); let dim = lit.lerp(g.env.abyss, 0.75);
     for i in 0..20u32 {
-        let under = i >= 18; let a = i as f32 * TAU / 18.0 + t * 0.004 + hash(i) * 0.3; let (cs, sn) = (cos(a), sin(a)); let r = 86.0 + 24.0 * hash(i + 40);
+        let under = i >= 18; let a = i as f32 * TAU / 18.0 + t * 0.004 + hash(i) * 0.3; let (cs, sn) = (cos(a), sin(a)); let r = 138.0 + 26.0 * hash(i + 40);
         let p = if under { ISLET + v3(9.0 * sin(t * 0.03 + i as f32 * 1.7), 0., 9.0 * cos(t * 0.023 + i as f32 * 2.3)) } else { v3(r * cs, 0., r * sn) }; let d = p - g.eye; let z = d.dot(g.fw); if z < 4. || abs(d.dot(g.rt)) > z * (W as f32 * 0.5) * recip(g.focal) + 14. { continue; }
         let y = -12.0 + 6.0 * hash(i + 80) + if under { -8.0 } else if i % 3 == 0 { 34.0 + 10.0 * hash(i + 90) } else { 0.0 };
         // Most of the low ones are hidden behind the rim or, under the well, below the land: see how high the view towards the cloud's top passes over it.
         if under { let d = ISLET - g.eye; if d.x * d.x + d.z * d.z > 30. * 30. { continue; } }
-        else { let e = g.eye; let flat = sqrt(d.x * d.x + d.z * d.z).max(1.); let k = recip(flat); let b = (e.x * d.x + e.z * d.z) * k; let q = b * b + 66. * 66. - e.x * e.x - e.z * e.z; if q > 0. && { let t = sqrt(q) - b; t > 1. && t < flat && e.y + (y + 6.5 - e.y) * t * k < -0.2 } { continue; } }
-        let s = (3.0 + 2.8 * hash(i + 20)) * if under { 1.0 } else { 1.8 }; let k = g.focal * recip(z); let (x, y) = (W as f32 * 0.5 + d.dot(g.rt) * k, g.cy - (y - g.eye.y) * k); let s = s * k;
+        else { let e = g.eye; let flat = sqrt(d.x * d.x + d.z * d.z).max(1.); let k = recip(flat); let b = (e.x * d.x + e.z * d.z) * k; let q = b * b + COAST_MIN * COAST_MIN - e.x * e.x - e.z * e.z; if q > 0. && { let t = sqrt(q) - b; t > 1. && t < flat && e.y + (y + 6.5 - e.y) * t * k < -0.2 } { continue; } }
+        let s = (3.0 + 2.8 * hash(i + 20)) * if under { 1.0 } else { 2.6 }; let k = g.focal * recip(z); let (x, y) = (W as f32 * 0.5 + d.dot(g.rt) * k, g.cy - (y - g.eye.y) * k); let s = s * k;
         for (u, v, r) in [(-0.75f32, 0.05f32, 0.5f32), (0.7, 0.02, 0.55), (0.05, -0.12, 0.85)] { let h = hash(i * 9 + (r * 20.) as u32) * 0.3; puff(g, x + u * s * 1.4, y + v * s, s * (r + h) * 1.1, s * (r + h) * 0.62, lit, dim); }
     }
 }

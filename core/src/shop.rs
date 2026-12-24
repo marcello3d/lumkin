@@ -59,10 +59,12 @@ impl Goods {
     /// fountain, lanterns and swing; 77-91 spare, zero; 92-95 a checksum of 64-91. An old save has no such checksum, and so simply nothing bought.
     pub(super) fn pack(&self, b: &mut [u8; SAVE_LEN]) {
         let c = &self.cosy; let o = [1, self.hats, self.wings, c.own, self.hat, self.paint, self.trail, c.plant, c.lamp, self.watered as u8 | (self.wishes as u8) << 1, self.built[0], self.built[1], self.built[2]];
-        b[64..64 + o.len()].copy_from_slice(&o); let c = Game::sum(&b[64..92]); b[92..96].copy_from_slice(&c.to_le_bytes());
+        b[64..64 + o.len()].copy_from_slice(&o); b[77] = 1; /* The number of the map: 1 since the lands moved apart. */ let c = Game::sum(&b[64..92]); b[92..96].copy_from_slice(&c.to_le_bytes());
     }
+    /// Is the second half of a save there, and unharmed?
+    pub(super) fn whole(b: &[u8; SAVE_LEN]) -> bool { b[92..96] == Game::sum(&b[64..92]).to_le_bytes() && b[64] == 1 }
     pub(super) fn unpack(&mut self, b: &[u8; SAVE_LEN]) {
-        *self = Goods::new(); if b[92..96] != Game::sum(&b[64..92]).to_le_bytes() || b[64] != 1 { return; }
+        *self = Goods::new(); if !Self::whole(b) { return; }
         self.hats = b[65] & 31; self.wings = b[66] & 31; self.cosy.own = b[67] & 63;
         // Nobody wears what they do not own.
         let worn = |own: u8, k: u8, from: u8, n: u8| if k > 0 && k <= n && own >> (from + k - 1) & 1 == 1 { k } else { 0 };

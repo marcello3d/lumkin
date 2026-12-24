@@ -13,17 +13,29 @@ pub const N: usize = SIDE; pub const CELL: f32 = 0.5;
 pub const R: usize = 64; pub const F: usize = N / 4; pub const WIDE: usize = 4;
 /// Heights are stored in steps of `UNIT` metres above `LOW`; the coarse map's steps are two and a half times as big.
 pub const LOW: f32 = -2.6; pub const UNIT: f32 = 8.4 / 255.0;
-/// Blocks in a row of the table of cells. On the Playdate one of them is empty: 73 spreads neighbours over the whole data cache, 72 would crowd them into an eighth of it.
+/// Blocks in a row of the table of cells. On the Playdate one of them is empty: 129 spreads neighbours over the whole data cache, 128 would crowd them into a few lines of it.
 pub const ROW: usize = N / 4 + crate::gfx::MONO as usize;
+/// Squares in a row of the coarse map, for the same reason: 129 on the Playdate.
+pub const FR: usize = F + crate::gfx::MONO as usize; pub const FAR_ALL: usize = FR * F;
 const FAR: f32 = 128.0; const REACH: f32 = 18.0;
 pub(crate) const STEPS: usize = 128;
 const BANDS: usize = 16;
 #[repr(C, align(32))] struct Lined<T: ?Sized>(T);
 static CELLS: &Lined<[u8]> = &Lined(*include_bytes!(concat!(env!("OUT_DIR"), "/cells.bin")));
+#[cfg(not(feature = "mono"))] static LIST: &Lined<[u8]> = &Lined(*include_bytes!(concat!(env!("OUT_DIR"), "/list.bin")));
 static COARSE: &Lined<[u8]> = &Lined(*include_bytes!(concat!(env!("OUT_DIR"), "/far.bin")));
 /// For every 8 m of land: its greatest height nearby, in coarse steps, and how rugged it is, in fiftieths of a metre.
 #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".data"))]
 static BLOCKS: [u8; SQUARES * SQUARES * 2] = *include_bytes!(concat!(env!("OUT_DIR"), "/blocks.bin"));
+/// The coast: 256 directions, in centimetres. Made by `shape.rs`, which reads it in just the same way.
+static COAST: [u8; 512] = *include_bytes!(concat!(env!("OUT_DIR"), "/coast.bin"));
+/// How far from the middle the land ends in direction `a`.
+pub fn coast(a: f32) -> f32 { let t = |k: usize| u16::from_le_bytes([COAST[(k & 255) * 2], COAST[(k & 255) * 2 + 1]]) as f32; let v = a * (256. / TAU); let v = v - 256. * floor(v / 256.); let k = v as usize & 255; lerp(t(k), t(k + 1), v - k as f32) * 0.01 }
+/// The greatest height within some ten metres of a place.
+pub fn top_near(x: f32, z: f32) -> f32 { let c = |v: f32| clamp((v + MIDDLE) * 0.125, 0., (SQUARES - 1) as f32) as usize; LOW + BLOCKS[(c(z) * SQUARES + c(x)) * 2] as f32 * (UNIT * 2.5) }
+static WHALE: [u8; 128] = *include_bytes!(concat!(env!("OUT_DIR"), "/whale.bin"));
+/// The sky whale's round at the angle `a`: how far from the middle, and how high the cloud puffs hang there.
+pub fn whale_path(a: f32) -> (f32, f32) { let v = a * (64. / TAU); let v = v - 64. * floor(v / 64.); let k = v as usize & 63; let t = |k: usize| (WHALE[(k & 63) * 2] as f32, WHALE[(k & 63) * 2 + 1] as f32); let (p, q) = (t(k), t(k + 1)); let u = v - k as f32; (lerp(p.0, q.0, u) * 0.5, lerp(p.1, q.1, u) * 0.1) }
 /// What flash knows about one cell: height (0 is open sky), kind of ground, chance, openness, slopes. See `shape.rs`.
 #[derive(Clone, Copy)] pub struct Word(pub u32);
 impl Word {
@@ -39,8 +51,10 @@ impl Word {
 #[inline(always)] fn lean(w: u32) -> (f32, f32) { let f = |v: i32| { let a = v.abs(); let a = if a > 16 { a * 4 - 48 } else { a }; (if v < 0 { -a } else { a }) as f32 }; (f((w << 6) as i32 >> 26), f(w as i32 >> 26)) }
 #[inline(always)] pub fn word(i: i32, j: i32) -> Word {
     if i as u32 >= N as u32 || j as u32 >= N as u32 { return Word(0); } count::add(count::FLASH, 1);
+    // Only squares of 8 m with land in them are in flash; a list says where.
+    #[cfg(not(feature = "mono"))] let k = { let l = (j as usize >> 4) * SQUARES + (i as usize >> 4); let at = unsafe { *(LIST.0.as_ptr() as *const u16).add(l) } as usize; if at == 0 { return Word(0); } (at - 1) * 256 + ((j as usize & 15) >> 1) * 32 + ((i as usize & 15) >> 2) * 8 + ((j as usize & 1) << 2 | i as usize & 3) };
     // Blocks four wide and two deep, so that rows and columns alike touch few lines of the cache.
-    let k = ((j as usize >> 1) * ROW + (i as usize >> 2)) * 8 + ((j as usize & 1) << 2 | i as usize & 3);
+    #[cfg(feature = "mono")] let k = ((j as usize >> 1) * ROW + (i as usize >> 2)) * 8 + ((j as usize & 1) << 2 | i as usize & 3);
     // Safety: i and j are inside the land, and the table is aligned.
     Word(unsafe { *(CELLS.0.as_ptr() as *const u32).add(k) })
 }
@@ -54,20 +68,32 @@ impl Rough {
 }
 #[cfg(feature = "mono")] pub fn cells_ptr() -> *const u32 { CELLS.0.as_ptr() as *const u32 }
 /// Heights and looks of the coarse map.
-#[cfg(feature = "mono")] pub fn coarse_ptr() -> (*const u8, *const u32) { const { assert!(F * F % 4 == 0) }; let p = COARSE.0.as_ptr(); (p, p.wrapping_add(F * F) as *const u32) }
-pub fn rough(k: usize) -> Rough { assert!(k < F * F); count::add(count::FLASH, 1); let p = F * F + k * 4; let b = &COARSE.0; Rough(u32::from_le_bytes([b[p], b[p + 1], b[p + 2], b[p + 3]])) }
+#[cfg(feature = "mono")] pub fn coarse_ptr() -> (*const u8, *const u32) { const { assert!(FAR_ALL % 4 == 0) }; let p = COARSE.0.as_ptr(); (p, p.wrapping_add(FAR_ALL) as *const u32) }
+pub fn rough(k: usize) -> Rough { assert!(k < FAR_ALL); count::add(count::FLASH, 1); let p = FAR_ALL + k * 4; let b = &COARSE.0; Rough(u32::from_le_bytes([b[p], b[p + 1], b[p + 2], b[p + 3]])) }
 
 /// Takes the heights of the coarse map out of flash. The rest is filled in as it is seen.
-pub fn load(g: &mut Grid) { g.fh.copy_from_slice(&COARSE.0[..F * F]); g.full = false; }
+pub fn load(g: &mut Grid) { g.far.fh.copy_from_slice(&COARSE.0[..FAR_ALL]); g.far.flit.fill(0); g.full = false; }
+/// The coarse map as the painter reads it: heights, and colours with light already worked in.
+pub struct Coarse { pub fh: [u8; FAR_ALL], pub flit: [u16; FAR_ALL] }
+/// On the Cardputer it lies in memory that only the bootloader used, before the game began: 64 KB that nothing else has a use for. Nobody clears it, so `load` does.
+#[cfg(target_arch = "xtensa")] #[unsafe(link_section = ".dram2_uninit")] static mut SPARE: core::mem::MaybeUninit<Coarse> = core::mem::MaybeUninit::uninit();
+#[cfg(target_arch = "xtensa")] pub struct Far(());
+#[cfg(not(target_arch = "xtensa"))] pub struct Far(Coarse);
+// Safety: there is one `Grid` on the device, and any bytes at all make a `Coarse`.
+#[cfg(target_arch = "xtensa")] impl core::ops::Deref for Far { type Target = Coarse; #[inline(always)] fn deref(&self) -> &Coarse { unsafe { &*(core::ptr::addr_of!(SPARE) as *const Coarse) } } }
+#[cfg(target_arch = "xtensa")] impl core::ops::DerefMut for Far { #[inline(always)] fn deref_mut(&mut self) -> &mut Coarse { unsafe { &mut *(core::ptr::addr_of_mut!(SPARE) as *mut Coarse) } } }
+#[cfg(not(target_arch = "xtensa"))] impl core::ops::Deref for Far { type Target = Coarse; fn deref(&self) -> &Coarse { &self.0 } }
+#[cfg(not(target_arch = "xtensa"))] impl core::ops::DerefMut for Far { fn deref_mut(&mut self) -> &mut Coarse { &mut self.0 } }
+impl Far { #[cfg(target_arch = "xtensa")] const ZERO: Far = Far(()); #[cfg(not(target_arch = "xtensa"))] const ZERO: Far = Far(Coarse { fh: [0; FAR_ALL], flit: [0; FAR_ALL] }); }
 /// Heights (0 = open sky) with the kind of ground in their lowest six bits, and colours with light already worked in.
-pub struct Grid { pub h: [u16; R * R], pub lit: [u16; R * R], pub fh: [u8; F * F], pub flit: [u16; F * F],
+pub struct Grid { pub h: [u16; R * R], pub lit: [u16; R * R], pub far: Far,
     /// The cell at the window's corner, and whether the window holds anything yet.
     pub i0: i32, pub j0: i32, pub full: bool }
 /// Where a cell lies in the window.
 #[inline(always)] pub fn slot(i: i32, j: i32) -> usize { (j as usize & R - 1) * R | i as usize & R - 1 }
 #[inline(always)] fn cells(x: f32, z: f32) -> (f32, f32) { (x * (1.0 / CELL) + (N / 2) as f32, z * (1.0 / CELL) + (N / 2) as f32) }
 impl Grid {
-    pub const ZERO: Grid = Grid { h: [0; R * R], lit: [0; R * R], fh: [0; F * F], flit: [0; F * F], i0: 0, j0: 0, full: false };
+    pub const ZERO: Grid = Grid { h: [0; R * R], lit: [0; R * R], far: Far::ZERO, i0: 0, j0: 0, full: false };
     /// Smooth height at a point anywhere on the land, or None over open sky. The window and flash give the very same answer.
     pub fn height(&self, x: f32, z: f32) -> Option<f32> { self.height_from(x, z, true) }
     pub fn height_from(&self, x: f32, z: f32, window: bool) -> Option<f32> {
@@ -84,7 +110,7 @@ impl Grid {
     pub fn drawn(&self, x: f32, z: f32, y: f32, far: f32, reach: f32) -> f32 {
         let t = clamp((far * recip(reach) - 0.75) * 4.0, 0., 1.); if t <= 0. { return y; }
         let (u, v) = cells(x, z); let (u, v) = ((u * 16384.0) as i32, (v * 16384.0) as i32); if u < 0 || v < 0 || u >= TOP || v >= TOP { return y; }
-        let h = sample_far(&self.fh, u, v); if h == 0 { y } else { lerp(y, LOW + h as f32 * (UNIT / 256.0), t) }
+        let h = sample_far(&self.far.fh, u, v); if h == 0 { y } else { lerp(y, LOW + h as f32 * (UNIT / 256.0), t) }
     }
 }
 pub fn spot(i: i32) -> f32 { (i - (N / 2) as i32) as f32 * CELL }
@@ -112,10 +138,10 @@ fn sample(h: &[u16; R * R], u: i32, v: i32) -> u32 {
 }
 /// The same from the coarse map, for u and v in its own cells. Needs 0 <= u, v < TOP.
 #[inline(always)]
-fn sample_far(h: &[u8; F * F], u: i32, v: i32) -> u32 {
-    let k = (v >> 16) as usize * F + (u >> 16) as usize; debug_assert!(k + F + 1 < F * F);
+fn sample_far(h: &[u8; FAR_ALL], u: i32, v: i32) -> u32 {
+    let k = (v >> 16) as usize * FR + (u >> 16) as usize; debug_assert!(k + FR + 1 < FAR_ALL);
     // Safety: callers keep u and v below TOP, so all four samples are inside the map.
-    blend(unsafe { let p = h.as_ptr(); [*p.add(k) as u32, *p.add(k + 1) as u32, *p.add(k + F) as u32, *p.add(k + F + 1) as u32] }, u, v) * 5 >> 9
+    blend(unsafe { let p = h.as_ptr(); [*p.add(k) as u32, *p.add(k + 1) as u32, *p.add(k + FR) as u32, *p.add(k + FR + 1) as u32] }, u, v) * 5 >> 9
 }
 /// The next column to paint. The Playdate has one core, and its outside memory refuses locked steps: they would retry for ever.
 #[cfg(not(feature = "mono"))] #[inline(always)] fn take(n: &AtomicU32) -> u32 { if cfg!(target_arch = "arm") { let v = n.load(Relaxed); n.store(v + 1, Relaxed); v } else { n.fetch_add(1, Relaxed) } }
@@ -227,7 +253,7 @@ impl View {
                 if st.best as i32 >= top { pu = u; pv = v; pw = st.w as i32; continue; }
                 count::add(count::SAMPLES, 1); let far = st.far as i32;
                 let h = if far == 0 { sample(&grid.h, u, v) } else {
-                    let (a, b) = (u >> 2, v >> 2); let c = if (a as u32) < TOP as u32 && (b as u32) < TOP as u32 { met = true; sample_far(&grid.fh, a, b) } else if met { break; } else { 0 };
+                    let (a, b) = (u >> 2, v >> 2); let c = if (a as u32) < TOP as u32 && (b as u32) < TOP as u32 { met = true; sample_far(&grid.far.fh, a, b) } else if met { break; } else { 0 };
                     if far == 32 { c } else { let f = sample(&grid.h, u, v); if f == 0 || c == 0 { if far < 16 { f } else { c } } else { (f as i32 + ((c as i32 - f as i32) * far >> 5)) as u32 } }
                 };
                 if h == 0 { open = true; pu = u; pv = v; pw = st.w as i32; continue; }
@@ -247,7 +273,7 @@ impl View {
                     let both = |u: i32, v: i32| ((v >> 7) as u32) << 16 | (u >> 7) as u32 & 0xffff;
                     // In between, some patches take their colour from the window and some from the coarse map.
                     let wide = far > JIT[n & 3][x >> 1 & 3] as i32 * 2;
-                    let (at, step, lit) = if wide { (both(tu >> 2, tv >> 2), (dv >> 9, du >> 9), grid.flit.as_ptr()) } else { (both(tu, tv), (dv >> 7, du >> 7), grid.lit.as_ptr()) };
+                    let (at, step, lit) = if wide { (both(tu >> 2, tv >> 2), (dv >> 9, du >> 9), grid.far.flit.as_ptr()) } else { (both(tu, tv), (dv >> 7, du >> 7), grid.lit.as_ptr()) };
                     // Safety: from..to are rows of the picture and x is even, so each pair is one aligned word inside both buffers.
                     unsafe {
                         let r = Run { f: fb.add((to - 1) as usize * W + x) as *mut u32, z: zb as isize - fb as isize, n: (to - from) as u32, row: (to - 1) as u32, at, step: (step.0 as u32).wrapping_shl(16).wrapping_add(step.1 as u32),
@@ -277,7 +303,7 @@ unsafe fn column<const DETAIL: u8, const CLEAR: bool>(r: &Run) {
         while f != end {
             let q = &*jit.add(row as usize & 3);
             // Nudging each sample by a dither pattern blends neighbouring colours.
-            let c = at.wrapping_add(q.0); let i = if DETAIL == 3 { let i = (c >> 25) as usize * F + (c >> 9 & 127) as usize; if i < F * F { i } else { 0 } } else { (c >> 25 & 63) as usize * 64 + (c >> 9 & 63) as usize };
+            let c = at.wrapping_add(q.0); let i = if DETAIL == 3 { const { assert!(F == 128 && FR == F) }; (c >> 25) as usize * F + (c >> 9 & 127) as usize } else { (c >> 25 & 63) as usize * 64 + (c >> 9 & 63) as usize };
             let c = wide(*lit.add(i));
             let (a, b) = if DETAIL >= 2 { let c = c * flat + r.add; (c + q.1, c + q.2) } else {
                 // Close by there is no haze, and nothing to take off the brightness.

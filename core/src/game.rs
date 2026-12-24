@@ -142,6 +142,11 @@ impl Game {
         self.path_save(&mut b); if self.tutor.knows && self.learned == 0 { b[13] |= 0x80; }
         let c = Self::sum(&b[..60]); b[60..64].copy_from_slice(&c.to_le_bytes()); self.goods.pack(&mut b); b
     }
+    /// Where the pet stood when a save was made, on the land as it is now. Saves from before the lands moved apart carry no map number, and a pet that slept on the old meadows, which are gone, wakes at the edge of the isle.
+    fn place_in(b: &[u8; SAVE_LEN]) -> (f32, f32) {
+        let at = |i: usize| i16::from_le_bytes([b[i], b[i + 1]]) as f32 * 0.01; let (x, z) = (at(51), at(53)); if Goods::whole(b) && b[77] >= 1 { return (x, z); }
+        crate::lay::now(x, z).unwrap_or_else(|| { let k = 18.5 * inv_sqrt(x * x + z * z); (x * k, z * k) })
+    }
     fn load(&mut self, b: &[u8; SAVE_LEN]) -> bool {
         let u = |i: usize| u32::from_le_bytes([b[i], b[i + 1], b[i + 2], b[i + 3]]);
         if u(0) != MAGIC || u(60) != Self::sum(&b[..60]) { return false; }
@@ -155,7 +160,7 @@ impl Game {
         self.lit = b[15] & 4 != 0; self.world.season = b[15] & 3; self.world.prev = self.world.season;
         // Older saves have no place in them, and nobody should wake up in mid-air beyond the edge.
         if b[56] & 1 == 1 {
-            let at = |i: usize| i16::from_le_bytes([b[i], b[i + 1]]) as f32 * 0.01; let mut p = v3(at(51), 0., at(53));
+            let (x, z) = Self::place_in(b); let mut p = v3(x, 0., z);
             if self.world.ground(p.x, p.z).is_some() { self.world.collide(&mut p); if let Some(y) = self.world.ground(p.x, p.z) { p.y = y; self.pos = p; self.safe = p + v3(0., 0.5, 0.); self.yaw = b[55] as f32 * 0.025 - PI; self.cam_yaw = self.yaw; } }
             let (x, z) = if b[57] == ASTRAY { self.beside() } else { (b[57] as i8 as f32 * 0.2, b[58] as i8 as f32 * 0.2) }; if self.world.ground(x, z).is_some() { self.steed = v3(x, 0., z); self.steed_to = self.steed; }
         }
@@ -187,8 +192,8 @@ impl Game {
         self.joy = clamp(self.joy + joy, 0., 1.); self.glow += glow; self.happy = 2.2; self.dirty = true;
     }
     fn whale_at(&self) -> M {
-        let a = self.whale_a; let (r, y) = whale_path(a); let r = r + self.fun.swing; let y = y - 1.5 + self.fun.lift + 1.1 * sin(a * 2.0) + smooth(6., 0., self.whale_t) * 14.0 + smooth(54., 60., self.whale_t) * 14.0;
-        M::trans(v3(r * cos(a), y, r * sin(a))).ry(-a).rz(-0.16).rx(-0.12 * cos(a * 2.0))
+        let (p, a) = self.whale_way(); let y = p.y - 1.5 + self.fun.lift + 1.1 * sin(a * 2.0) + smooth(6., 0., self.whale_t) * 14.0 + smooth(54., 60., self.whale_t) * 14.0;
+        M::trans(v3(p.x, y, p.z)).ry(-a).rz(-0.16).rx(-0.12 * cos(a * 2.0))
     }
     fn near(&self) -> Near {
         let d = |c: V3, r: f32| { let q = v3(self.pos.x - c.x, 0., self.pos.z - c.z); q.dot(q) < r * r };
@@ -343,7 +348,7 @@ impl Game {
         let fresh = if heard { 0 } else { i.notes & !p.notes };
         for n in 0..5 { if fresh >> n & 1 == 1 { self.note(n); } } self.tutoring(dt, i);
         self.hist_t += dt; if self.hist_t > 3.5 && self.act != Act::Free { } else if self.hist_t > 3.5 { self.hist = [255; 6]; }
-        if self.whale_t > 0. { self.whale_t -= dt; self.whale_a += dt * 0.17; if self.whale_t <= 0. && self.act == Act::Ride { self.dismount(); } }
+        if self.whale_t > 0. { self.whale_t -= dt; self.whale_a += dt * 0.17; if self.act == Act::Ride || self.fun.out > 0. { self.fun.out = (self.fun.out + dt * (1. / fun::OUT_T)).min(1.); } if self.whale_t <= 0. && self.act == Act::Ride { self.dismount(); } }
 
         match self.act {
             Act::Free => {
@@ -356,7 +361,7 @@ impl Game {
                     Near::Stone(s) => { self.set(Act::Learn(s)); self.learn_i = 0; }
                     Near::Keep(k) => self.keep_open(k as usize),
                     Near::Spot(k) => { let chat = (PLACES[k as usize].hint)(self).map_or(false, |h| h.starts_with("E: talk")); let r = PLACES[k as usize].region; let was = self.done(r); /* The coat comes before any marvelling: nobody may have to ask twice for what the story needs. */ if r == THISTLE && chat && self.crumb_near() && self.crumb_knits() || self.greet_land(r, chat) { return; } (PLACES[k as usize].act)(self); if chat && was && self.quiet_after() && !(r == WOOD && wood::busy(self)) { self.remind(10 + r); self.clue_again(r); } }
-                    Near::Whale => { self.set(Act::Ride); self.happy = 4.; self.synth.play(Tone::Whale, 180., 90., 2.2, 0.4); self.love(0.4, 6.); self.whale_aboard(); }
+                    Near::Whale => { self.whale_board(); self.set(Act::Ride); self.happy = 4.; self.synth.play(Tone::Whale, 180., 90., 2.2, 0.4); self.love(0.4, 6.); self.whale_aboard(); }
                     Near::Story(k) => self.tower_act(k), Near::Nut => self.nut_take(),
                     Near::Crank => { let c = self.crank_at(); self.face(c); self.open_way(GLASS); }
                     Near::Steed if !self.can(GALE) => self.meet_gale(),
@@ -564,7 +569,7 @@ impl Game {
             2 if (self.may_try() || self.wants_cocoon()) && self.by_tower() => self.try_lamp(),
             2 => self.sleep(),
             3 => { self.feather = 45.; self.vel.y = 6.; self.grounded = false; }
-            _ => { if self.whale_t <= 0. { self.whale_t = 60.; self.fun.puffs = 0; self.fun.swing = 0.; self.fun.lift = 0.; self.whale_a = atan2(p.z, p.x) - 1.6; self.synth.play(Tone::Whale, 130., 70., 3.0, 0.45); } }
+            _ => { if self.whale_t <= 0. { self.whale_come(); } }
         }
     }
     fn enter(&mut self, k: u8) { self.fun.run = 0; self.room = k + 1; self.pos = v3(0., 0., 1.5); self.yaw = PI; self.moved(); }
@@ -995,8 +1000,8 @@ impl Game {
     }
     fn map(&mut self, g: &mut Gfx) {
         // Page 1 shows all of the land, with small marks, and page 5 the part around the pet, as large as the old isle always was.
-        let me = if self.room > 0 { HOUSES[self.room as usize - 1].door() } else { self.pos }; let all = self.page == 1; let sc: f32 = if all { 0.93 } else { 2.45 }; let (cx, cy) = (68., 68.);
-        let (mx, mz) = if all || me.x * me.x + me.z * me.z < 441. { (0., 0.) } else { (clamp(me.x, -46., 46.), clamp(me.z, -46., 46.)) };
+        let me = if self.room > 0 { HOUSES[self.room as usize - 1].door() } else { self.pos }; let all = self.page == 1; let sc: f32 = if all { 0.545 } else { 2.45 }; let (cx, cy) = (68., 68.);
+        let (mx, mz) = if all || me.x * me.x + me.z * me.z < 441. { (0., 0.) } else { (clamp(me.x, -102., 102.), clamp(me.z, -102., 102.)) };
         self.world.map(g, cx, cy, sc, mx, mz, 140);
         let at = |x: f32, z: f32| ((cx + (x - mx) * sc) as i32, (cy - (z - mz) * sc) as i32);
         let ink = rgb(0x241c40); let white = rgb(0xfffaf0); let gold = rgb(0xffd878); let blink = self.t * 1.6 - floor(self.t * 1.6) < 0.65;
@@ -1039,7 +1044,7 @@ impl Game {
             let v = |a: f32, b: f32| Sv { x: (px + (f * a + h * b) * k * if all { 0.75 } else { 1. }) * SF, y: (py - (h * a - f * b) * k * if all { 0.75 } else { 1. }) * SF + crate::gfx::TOP, w: 65000., c, u: 0, v: 0 };
             g.tri::<OPAQUE>(v(6., 0.), v(-4., 4.), v(-4., -4.), false);
         }
-        g.panel(141, 4, 96, 127); { let (s, c) = match region_at(me.x, me.z) { Some(k) => (REGIONS[k].name, rgb(REGIONS[k].ink)), None => ("The meadows", gold) }; g.text(s, 189 - s.len() as i32 * 3, 9, 1, c); }
+        g.panel(141, 4, 96, 127); { let (s, c) = match region_at(me.x, me.z) { Some(k) => (REGIONS[k].name, rgb(REGIONS[k].ink)), None => (COUNTRY[if me.x * me.x + me.z * me.z < 28. * 28. { 0 } else { country(me.x, me.z) }], gold) }; g.text(s, 189 - s.len() as i32 * 3, 9, 1, c); }
         g.text("Next:", 147, 23, 1, rgb(0xa8a4c8));
         // Wrap the goal to the narrow column.
         let (mut x, mut y) = (0, 34); for w in self.guide().1.split(' ') { let n = w.len() as i32; if x > 0 && x + n > 14 { x = 0; y += 10; } g.text(w, 147 + x * 6, y, 1, white); x += n + 1; }

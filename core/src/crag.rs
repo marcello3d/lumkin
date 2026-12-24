@@ -56,7 +56,7 @@ fn update(g: &mut Game, dt: f32) {
             let d = v3(DOWN.x - p.x, 0., DOWN.z - p.z); let l = sqrt(d.dot(d));
             let peak = g.world.floor(TOP.x, TOP.z); if !steer && l < 26. && p.y > peak + 0.2 { let v = d * ((l * 1.6 + 0.4).min(5.) * recip(l + 0.05)); g.vel.x = v.x; g.vel.z = v.z; if l > 1. && p.y < peak + 2.4 { g.vel.y = g.vel.y.max(0.2); } }
             // It turns back before the rim of the land.
-            let r = p.x * p.x + p.z * p.z; if r > 59. * 59. { let i = inv_sqrt(r); let out = (g.vel.x * p.x + g.vel.z * p.z) * i; let cut = out + 1.5 * smooth(59., 62., r * i); if cut > 0. { g.vel.x -= p.x * i * cut; g.vel.z -= p.z * i * cut; } }
+            let r = p.x * p.x + p.z * p.z; let end = if r > 80. * 80. { crate::land::coast(atan2(p.z, p.x)) - 8. } else { 999. }; if r > end * end { let i = inv_sqrt(r); let out = (g.vel.x * p.x + g.vel.z * p.z) * i; let cut = out + 1.5 * smooth(end, end + 3., r * i); if cut > 0. { g.vel.x -= p.x * i * cut; g.vel.z -= p.z * i * cut; } }
         }
         _ => {}
     }

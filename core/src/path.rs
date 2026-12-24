@@ -431,7 +431,7 @@ impl Game {
         if b[12] & 0x80 == 0 {
             self.path.can = GALE | if self.stage > 1 { GLIDE } else { 0 } | if self.stage > 2 { FLY } else { 0 };
             // The land it fell asleep in stays open for it.
-            if b[56] & 1 == 1 { let at = |i: usize| i16::from_le_bytes([b[i], b[i + 1]]) as f32 * 0.01; if let Some(k @ 1..) = region_at(at(51), at(53)) { if k != CRAG || self.stage == 3 { self.path.open = 1 << k; } } } return;
+            if b[56] & 1 == 1 { let (x, z) = Self::place_in(b); if let Some(k @ 1..) = region_at(x, z) { if k != CRAG || self.stage == 3 { self.path.open = 1 << k; } } } return;
         }
         let p = &mut self.path; p.fluff = b[12] >> 2 & 3; p.can = (b[44] >> 4) as u16 | ((b[45] >> 3) as u16) << 4 | (b[13] >> 5 & 3) as u16 * 512; p.open = (b[47] >> 3 & 31) << 1 | (b[48] >> 2 & 3) << 6; let done = (b[48] >> 4 & 15) << 1 | (b[49] >> 5 & 7) << 5; self.tales.chests = (b[50] >> 2 & 63) << 1 | b[14] & 0x80;
         // Just woken up, and no coat yet: whoever has not marvelled at the wings may still do so.

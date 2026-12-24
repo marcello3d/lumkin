@@ -9,7 +9,6 @@ global_asm!(
     ".p2align 2",
     ".Lspread: .long 0x07e0f81f",
     ".Lgrass: .long {grass}",
-    ".Lcells: .long {cells}",
     // Start: load what all three need.
     ".macro GSTART",
     "l32i a3, a2, 0", "l32i a4, a2, 16", "l32i a5, a2, 12", "l32i a6, a2, 28", "l32r a9, .Lspread", "movi a10, 480", "l32i a15, a2, 8", "ssai 16",
@@ -57,17 +56,17 @@ global_asm!(
     "GSTORE", "8:",
     "GDEPTH",
 
-    // The coarse map: 72 cells a side, and anything outside it reads cell 0. a7 brightness, a8 how many cells.
+    // The coarse map: 128 cells a side, so seven bits each way never leave it. a7 brightness.
     ".p2align 2", ".global ground_far", ".type ground_far,@function", "ground_far:", "entry a1, 32",
-    "GSTART", "l32i a7, a2, 40", "movi a8, 26", "mull a7, a7, a8", "l32r a8, .Lcells", "srli a7, a7, 5",
+    "GSTART", "l32i a7, a2, 40", "movi a8, 26", "mull a7, a7, a8", "nop", "srli a7, a7, 5",
     "nop", "loop a15, 8f",
     "GPLACE",
-    "movi a15, 0", "extui a13, a12, 25, 7", "extui a12, a12, 9, 7", "addx8 a13, a13, a13", "addx8 a13, a13, a12", "sub a14, a13, a8", "movgez a13, a15, a14", "addx2 a13, a13, a6", "l16ui a12, a13, 0",
+    "extui a13, a12, 25, 7", "extui a12, a12, 9, 7", "slli a13, a13, 7", "add a13, a13, a12", "addx2 a13, a13, a6", "l16ui a12, a13, 0",
     "l32i a15, a2, 44", "l32i a14, a11, 8", "src a13, a12, a12", "or a12, a12, a13", "l32i a11, a11, 4", "and a12, a12, a9", "mull a13, a12, a7",
     "add a14, a14, a15", "add a11, a11, a15", "add a14, a14, a13", "add a13, a13, a11",
     "GSTORE", "8:",
-    "GDEPTH nop.n",
+    "GDEPTH nop",
     ".purgem GSTART", ".purgem GPLACE", ".purgem GSTORE", ".purgem GDEPTH",
     ".text",
-    grass = sym crate::land::GRASS, cells = const crate::land::F * crate::land::F,
+    grass = sym crate::land::GRASS,
 );

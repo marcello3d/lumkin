@@ -23,7 +23,7 @@ pub struct Fun {
     /// The Keeper has said what they would like today. `show`: 1 to 6 a coin, 11 to 18 a curio, held up for all to see.
     pub asked: bool, pub away: f32, pub show: u8, pub show_t: f32, pub chat: u8, /** A Mope has said today what ails it. */ sighed: bool,
     /// Steering the whale, and the cloud puffs already caught.
-    pub swing: f32, pub lift: f32, pub puffs: u16,
+    pub swing: f32, /** Where the whale was called, by how much her angle there differs from that on her round, and how far she has swung out to it, from 0 to 1. */ pub call: V3, pub turn: f32, pub out: f32, pub lift: f32, pub puffs: u16,
     /// A chest that runs: where it is, how long it runs on, and how often it has run.
     dash: V3, dash_t: f32, dashes: u8, dash_k: u8,
     /// This morning's wish: how much is done (99 when granted), and when to announce it.
@@ -34,10 +34,11 @@ pub struct Fun {
 #[cfg(feature = "count")] impl Fun { pub fn dash_t(&self) -> f32 { self.dash_t } }
 impl Fun { /// Everyone home: no mopes about for now.
     pub(super) fn mopes_home(&mut self) { self.mopes = [NO; 3]; }
-    pub const fn new() -> Fun { Fun { mopes: [NO; 3], wait: 16., cheered: 0, run: 0, gate: 0, clock: 0., best: [0; 2], cap: 9, cap_t: 0., chain: 0, duel: [0; 5], round: 0, told: "", told_t: 0., asked: false, away: 0., show: 0, show_t: 0., chat: 0, sighed: false, swing: 0., lift: 0., puffs: 0, dash: v3(0., 0., 0.), dash_t: 0., dashes: 0, dash_k: 9, wish_n: 0, wish_t: 45., swim: 0., rings: [(v3(0., 0., 0.), 9.); 6], ring_i: 0, ring_t: 0. } } }
+    pub const fn new() -> Fun { Fun { mopes: [NO; 3], wait: 16., cheered: 0, run: 0, gate: 0, clock: 0., best: [0; 2], cap: 9, cap_t: 0., chain: 0, duel: [0; 5], round: 0, told: "", told_t: 0., asked: false, away: 0., show: 0, show_t: 0., chat: 0, sighed: false, swing: 0., call: v3(0., 0., 0.), turn: 0., out: 0., lift: 0., puffs: 0, dash: v3(0., 0., 0.), dash_t: 0., dashes: 0, dash_k: 9, wish_n: 0, wish_t: 45., swim: 0., rings: [(v3(0., 0., 0.), 9.); 6], ring_i: 0, ring_t: 0. } } }
 
-/// The sky whale's round, at the angle `a`: how far from the middle, and how high the cloud puffs hang. It climbs to pass the shoulder of Highcrag.
-pub(super) fn whale_path(a: f32) -> (f32, f32) { let d = wrap_angle(a - 1.405); (40., 9. + 5.6 * expn(d * d * 9.)) }
+pub(super) use crate::land::whale_path;
+/// How far from whoever called the whale waits, and how long she takes to swing out to her grand round.
+const WAIT_R: f32 = 21.; pub(super) const OUT_T: f32 = 7.;
 impl Game {
     pub(super) fn holding(&self) -> bool { self.fun.run > 0 && self.fun.clock < 0. }
     pub(super) fn chord(&mut self, ns: &[usize], up: f32) { for (z, n) in ns.iter().enumerate() { self.synth.play(Tone::Chime, SCALE[*n] * up, 0., 0.7 + z as f32 * 0.3, 0.2); } }
@@ -273,6 +274,14 @@ impl Game {
         if floor(self.fun.dash_t * 6.) != floor((self.fun.dash_t + dt) * 6.) { self.synth.play(Tone::Blip, 300., 300., 0.05, 0.18); let p = v3(c.x, self.world.floor(c.x, c.z) + 0.1, c.z); self.burst(p, 3, rgb(0xb89a70), 0.9); }
     }
     // ---- riding the whale ----
+    /// She comes to whoever called, and circles there. Only once somebody is on her back does she set out for the coast.
+    pub(super) fn whale_come(&mut self) { let p = self.pos; self.whale_t = 60.; self.fun.puffs = 0; self.fun.swing = 0.; self.fun.lift = 0.; self.whale_a = atan2(p.z, p.x) - 1.6; self.fun.call = v3(p.x, self.world.floor(p.x, p.z).max(crate::land::top_near(p.x, p.z) - 4.), p.z); self.fun.turn = 0.; self.fun.out = 0.; self.synth.play(Tone::Whale, 130., 70., 3.0, 0.45); }
+    pub(super) fn whale_board(&mut self) { let c = self.fun.call; let ring = self.whale_a + self.fun.turn; if c.x * c.x + c.z * c.z > 100. { self.whale_a = atan2(c.z, c.x); } self.fun.turn = ring - self.whale_a; self.whale_t = self.whale_t.max(48.); }
+    /// Where she is: place, and which way round she is heading.
+    pub(super) fn whale_way(&self) -> (V3, f32) {
+        let a = self.whale_a; let (r, y) = whale_path(a); let r = r + self.fun.swing; let far = v3(r * cos(a), y, r * sin(a)); let k = self.fun.out; if k >= 1. { return (far, a); }
+        let b = a + self.fun.turn; let near = self.fun.call + v3(WAIT_R * cos(b), 9., WAIT_R * sin(b)); let k = k * k * (3. - 2. * k); (near.lerp(far, k), a + wrap_angle(self.fun.turn) * (1. - k))
+    }
     fn puff_at(&self, k: usize) -> V3 { let s = self.days as u32 * 31 + k as u32; let a = k as f32 * TAU / 12.; let (r, y) = whale_path(a); let r = r + (hash(s) - 0.5) * 6.4; v3(r * cos(a), y + (hash(s + 500) - 0.5) * 5., r * sin(a)) }
     pub(super) fn puffs(&mut self, dt: f32, i: &Input) {
         self.fun.lift = clamp(self.fun.lift + i.y * dt * 3.6, -3., 3.4); self.fun.swing = clamp(self.fun.swing + i.x * dt * 4.4, -4., 4.);
