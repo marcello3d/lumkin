@@ -35,6 +35,9 @@ const FUSE: f32 = 3.2; const BOOM: f32 = 2.2;
 const TWINKLE: f32 = 0.6; const BUBBLE: f32 = -0.3;
 const SEAT: f32 = 2.05;
 
+/// The line under the five things of a page: walking away.
+const LEAVE: u8 = 5;
+
 pub struct Goods {
     /// Owned hats and wing things, one bit each, and what is worn: 0 is nothing.
     pub hats: u8, pub wings: u8, pub hat: u8, pub paint: u8, pub trail: u8,
@@ -47,12 +50,12 @@ pub struct Goods {
     pub wishes: bool, tried: bool,
     /// Tens of bells already paid towards each of `SITES`.
     pub built: [u8; 3],
-    /// Which page of the shop is open: 0 food, 1 hats, 2 wings; 3 is the mirror at home.
-    pub page: u8,
+    /// Which page of the shop is open: 0 food, 1 hats, 2 wings; 3 is the mirror at home. `sel` is the chosen line, `LEAVE` the last.
+    pub page: u8, pub sel: u8,
     pub tip_t: f32, tip_i: u8, rocket: f32, up: V3, kind: u8, swing: f32, ph: f32, chime: u8, jet: f32,
 }
 impl Goods {
-    pub const fn new() -> Goods { Goods { hats: 0, wings: 0, hat: 0, paint: 0, trail: 0, trying: 0, seen: 0, cosy: Cosy { own: 0, plant: 0, lamp: 0, at: 0, t: 0. }, watered: false, wishes: false, tried: false, tune: 99., built: [0; 3], page: 0, tip_t: 40., tip_i: 4, rocket: 0., up: v3(0., 0., 0.), kind: 0, swing: 0., ph: 0., chime: 99, jet: 0. } }
+    pub const fn new() -> Goods { Goods { hats: 0, wings: 0, hat: 0, paint: 0, trail: 0, trying: 0, seen: 0, cosy: Cosy { own: 0, plant: 0, lamp: 0, at: 0, t: 0. }, watered: false, wishes: false, tried: false, tune: 99., built: [0; 3], page: 0, sel: 0, tip_t: 40., tip_i: 4, rocket: 0., up: v3(0., 0., 0.), kind: 0, swing: 0., ph: 0., chime: 99, jet: 0. } }
     /// Everything bought lives in the 32 bytes behind the old 64, which are kept just as they always were:
     /// 64 layout (1); 65 hats owned, 66 wing things owned, 67 home pieces owned, one bit each; 68 hat, 69 wing colour and 70 trail worn; 71 plant size;
     /// 72 lamp colour; 73 bit 0 the plant has had its water today, bit 1 what bells can do is among the morning wishes; 74-76 tens of bells paid for
@@ -132,15 +135,23 @@ impl Game {
         else { g.dot(q.p, n, q.c); }
     }
     // ---- buying and wearing ----
-    pub(super) fn turn_page(&mut self, d: f32) { if self.goods.page > 2 { return; } self.goods.trying = 0; /* What Pip said is read by now, and may belong to another page. */ self.msg_t = self.msg_t.min(0.1); self.goods.page = (self.goods.page + if d > 0. { 1 } else { 2 }) % 3; self.log.add(log::PAGES, 1); self.synth.play(Tone::Blip, 640., 200., 0.06, 0.2); }
+    /// The shelves and the mirror: goes through the list, turns the page, takes what is chosen or leaves.
+    pub(super) fn browse(&mut self, i: &Input, p: &Input, take: bool, back: bool) {
+        let side = abs(i.x) > 0.5 && abs(i.x) > abs(i.y); if side && abs(p.x) <= 0.5 { self.turn_page(i.x); }
+        let way = |v: &Input| (v.y < -0.5) as u8 + (v.y > 0.5) as u8 * LEAVE; let d = way(i);
+        if d > 0 && d != way(p) && !side { self.goods.sel = (self.goods.sel + d) % (LEAVE + 1); self.synth.play(Tone::Blip, 520., 200., 0.04, 0.15); self.try_on(); }
+        // Whoever still taps away from the talk before buys nothing by that.
+        if self.act_t < 0.4 { return; } if back || take && self.goods.sel == LEAVE { self.set(Act::Free); } else if take { self.buy(self.goods.sel as usize); }
+    }
+    fn turn_page(&mut self, d: f32) { if self.goods.page > 2 { return; } /* What Pip said is read by now, and may belong to another page. */ self.msg_t = self.msg_t.min(0.1); self.goods.page = (self.goods.page + if d > 0. { 1 } else { 2 }) % 3; self.goods.sel = 0; self.log.add(log::PAGES, 1); self.synth.play(Tone::Blip, 640., 200., 0.06, 0.2); self.try_on(); }
+    /// The pet wears whatever hat or wings are chosen in the list, whether there are bells for them or not. It costs nothing and ends when the choice moves on.
+    fn try_on(&mut self) {
+        let (p, n) = (self.goods.page, self.goods.sel); self.goods.trying = 0; if !(1..=2).contains(&p) || n == LEAVE { return; } let own = if p == 1 { self.goods.hats } else { self.goods.wings }; if own >> n & 1 == 1 { return; }
+        self.goods.trying = n + 1; self.happy = 1.5; self.flap = 1.; self.squash = -0.1; let c = if p == 1 { HATS } else { WINGS }[n as usize].2; let q = self.pos + v3(0., 1.1, 0.); self.burst(q, 4, c, 1.);
+    }
     pub(super) fn wear(&mut self, n: usize) {
         let (p, n) = (self.goods.page, n.min(4)); if p > 2 { self.mirror(n); return; }
         let (name, price, c) = if p == 1 { HATS[n] } else { WINGS[n] }; let own = if p == 1 { self.goods.hats } else { self.goods.wings }; let new = own >> n & 1 == 0;
-        // The first press tries a thing on, whether there are bells for it or not; only the second one buys it.
-        if new && self.goods.trying != n as u8 + 1 {
-            self.goods.trying = n as u8 + 1; self.happy = 1.5; self.flap = 1.; self.squash = -0.2; self.msg_t = 0.; let q = self.pos + v3(0., 1.1, 0.); self.burst(q, 6, c, 1.); self.synth.play(Tone::Blip, 520., 900., 0.1, 0.18);
-            if p == 2 && n < 3 && self.stage < 2 { self.say("It will show when your wings grow!", ""); } return;
-        }
         if new {
             if !self.pay(price) { return; } self.log.add(if p == 1 { log::HAT } else { log::WING }, 1); self.log.add(log::WORTH, price as u16);
             if p == 1 { self.goods.hats |= 1 << n; } else { self.goods.wings |= 1 << n; } self.love(0.2, 2.); self.chord(&[1, 2, 4], 1.); let q = self.pos + v3(0., 1.1, 0.); self.burst(q, 18, c, 1.6);
@@ -271,33 +282,41 @@ impl Game {
         g.rect(46, 107, 148, 6, rgb(0x2a2248)); g.rect(47, 108, 146 * n as i32 / s.steps as i32, 4, gold); for i in 1..s.steps as i32 { g.rect(47 + 146 * i / s.steps as i32, 108, 1, 4, rgb(0x2a2248)); }
         g.text_c(hint, 118, 1, white);
     }
+    /// One line of a list. The chosen one lies on a bar: black on white on the Playdate.
+    fn line(g: &mut Gfx, on: bool, x: i32, y: i32, w: i32) -> bool { if on { g.rect(x, y - 1, w, 10, if MONO { rgb(0xffffff) } else { rgb(0x5a4a8c) }); } on && MONO }
+    #[inline(never)]
     pub(super) fn shop(&self, g: &mut Gfx) {
-        let (dim, gold, white) = (rgb(0x8884a8), rgb(0xffd878), rgb(0xfffaf0)); let p = self.goods.page; let key = |g: &mut Gfx, k: usize, x: i32, y: i32| { g.text(core::str::from_utf8(&KEYS[k..k + 1]).unwrap_or(""), x, y, 1, NOTE_COL[k]); };
-        let dots = |g: &mut Gfx, x: i32, y: i32| for i in 0..3 { g.rect(x + i * 7, y, 4, 4, if i == p as i32 { gold } else { dim * 0.6 }); };
+        let (dim, gold, white) = (rgb(0x8884a8), rgb(0xffd878), rgb(0xfffaf0)); let (p, sel) = (self.goods.page, self.goods.sel as usize);
+        let write = |g: &mut Gfx, s: &str, x: i32, y: i32, c: V3, dark: bool| { if dark { g.text_raw(s, x, y, 1, rgb(0)); } else { g.text(s, x, y, 1, c); } };
+        let sum = |g: &mut Gfx, n: u8, x: i32, y: i32, dark: bool| { let b = [b'0' + n / 10, b'0' + n % 10]; let k = (n < 10) as usize; write(g, core::str::from_utf8(&b[k..]).unwrap_or(""), x - 12 + 6 * k as i32, y, gold, dark); };
+        let dots = |g: &mut Gfx, x: i32, y: i32| for i in 0..3 { let on = i == p as i32; let s = (MONO && !on) as i32; g.rect(x + i * 7 + s, y + s, 4 - 2 * s, 4 - 2 * s, if on || MONO { gold } else { dim * 0.6 }); };
         if p == 0 {
-            g.panel(40, 38, 160, 94); g.text_c("PIP'S GROCERY SHOP", 43, 1, gold);
-            for (k, (name, price, c)) in FOODS.iter().enumerate() { let y = 55 + k as i32 * 11; key(g, k, 50, y); if !put(g, 66, y + 3, GOODS[0][k], PLAIN) { g.rect(63, y, 7, 7, *c); } g.text(name, 76, y, 1, if self.bells >= *price { white } else { dim }); Self::num(g, *price, 156, y, gold); g.text("bells", 162, y, 1, dim); }
-            g.text("right: hats", 50, 111, 1, white); dots(g, 172, 112); g.text_c("E or down: leave", 121, 1, dim); return;
+            g.panel(40, 36, 160, 96); g.text_c("PIP'S GROCERY SHOP", 41, 1, gold);
+            for (k, (name, price, c)) in FOODS.iter().enumerate() { let y = 53 + k as i32 * 11; let d = Self::line(g, sel == k, 62, y, 132); if !put(g, 53, y + 3, GOODS[0][k], PLAIN) { g.rect(49, y, 7, 7, *c); } write(g, name, 66, y, if self.bells >= *price { white } else { dim }, d); sum(g, *price, 157, y, d); write(g, "bells", 162, y, if sel == k { white } else { dim }, d); }
+            let d = Self::line(g, sel == 5, 62, 108, 132); write(g, "Leave", 66, 108, white, d); g.text(if MONO { "Z: buy  right: hats" } else { "E: buy  right: hats" }, 48, 121, 1, dim); dots(g, 172, 123); return;
         }
-        g.panel(3, 36, 142, 95);
+        g.panel(3, 34, 142, 98);
         if p == 3 {
-            let w = &self.goods; g.text("MIRROR", 56, 41, 1, gold);
-            for (k, (what, now)) in [("hat", if w.hat > 0 { HATS[w.hat as usize - 1].0 } else { "none" }), ("wings", if w.paint > 0 { WINGS[w.paint as usize - 1].0 } else { "my own" }), ("trail", if w.trail > 0 { WINGS[w.trail as usize + 2].0 } else { "none" }), ("take it all off", ""), ("jump for joy", "")].iter().enumerate() { let y = 55 + k as i32 * 12; key(g, k, 10, y); g.text(what, 22, y, 1, if now.is_empty() { white } else { dim }); g.text(now, 58, y, 1, white); }
-            g.text("E or down: leave", 26, 120, 1, dim); return;
+            let w = &self.goods; g.text("MIRROR", 56, 39, 1, gold);
+            for (k, (what, now)) in [("hat", if w.hat > 0 { HATS[w.hat as usize - 1].0 } else { "none" }), ("wings", if w.paint > 0 { WINGS[w.paint as usize - 1].0 } else { "my own" }), ("trail", if w.trail > 0 { WINGS[w.trail as usize + 2].0 } else { "none" }), ("take it all off", ""), ("jump for joy", ""), ("Leave", "")].iter().enumerate() { let y = 52 + k as i32 * 11; let d = Self::line(g, sel == k, 8, y, 132); write(g, what, 12, y, if now.is_empty() { white } else { dim }, d); write(g, now, 50, y, white, d); }
+            g.text(if MONO { "Z: change" } else { "E: change" }, 12, 120, 1, dim); return;
         }
-        let (list, own) = if p == 1 { (&HATS, self.goods.hats) } else { (&WINGS, self.goods.wings) }; g.text(if p == 1 { "HATS AND SPECS" } else { "WINGS AND TRAILS" }, if p == 1 { 32 } else { 26 }, 41, 1, gold);
+        let (list, own) = if p == 1 { (&HATS, self.goods.hats) } else { (&WINGS, self.goods.wings) }; g.text(if p == 1 { "HATS AND SPECS" } else { "WINGS AND TRAILS" }, if p == 1 { 32 } else { 26 }, 38, 1, gold);
+        let worn = |k: usize| if p == 1 { self.goods.hat as usize == k + 1 } else if k < 3 { self.goods.paint as usize == k + 1 } else { self.goods.trail as usize == k - 2 };
         for (k, (name, price, c)) in list.iter().enumerate() {
-            let y = 55 + k as i32 * 11; let has = own >> k & 1 == 1; let trying = self.goods.trying as usize == k + 1; let on = if p == 1 { self.goods.hat as usize == k + 1 } else if k < 3 { self.goods.paint as usize == k + 1 } else { self.goods.trail as usize == k - 2 };
-            key(g, k, 9, y); if !put(g, 24, y + 3, GOODS[(p as usize).min(2)][k], PLAIN) { g.rect(19, y, 7, 7, *c); } g.text(name, 31, y, 1, if trying { gold } else if has || self.bells >= *price { white } else { dim });
-            if has { g.text(if on { "on" } else { "off" }, 119, y, 1, if on { rgb(0x9fe07a) } else { dim }); } else { Self::num(g, *price, 131, y, gold); if !put(g, 137, y + 3, Icon::CHIME, PLAIN) { g.rect(134, y + 1, 3, 1, gold); g.rect(133, y + 2, 5, 3, gold); g.rect(132, y + 5, 7, 1, gold); } }
+            let y = 50 + k as i32 * 11; let has = own >> k & 1 == 1; let d = Self::line(g, sel == k, 20, y, 121); if !put(g, 13, y + 3, GOODS[(p as usize).min(2)][k], PLAIN) { g.rect(9, y, 7, 7, *c); } write(g, name, 24, y, if has || self.bells >= *price { white } else { dim }, d);
+            if has { let on = worn(k); write(g, if on { "on" } else { "off" }, 120, y, if on { rgb(0x9fe07a) } else { dim }, d); } else { sum(g, *price, 131, y, d); if !put(g, 137, y + 3, Icon::CHIME, PLAIN) { g.rect(134, y + 1, 3, 1, gold); g.rect(133, y + 2, 5, 3, gold); g.rect(132, y + 5, 7, 1, gold); } }
         }
-        // Trying something on: what one more press of the same key does.
-        if let Some((_, price, _)) = list.get((self.goods.trying as usize).wrapping_sub(1)) { let k = self.goods.trying as usize - 1; if self.bells >= *price { key(g, k, 9, 111); g.text("again: buy it!", 19, 111, 1, gold); } else { let n = price - self.bells; g.text(if n > 1 { "more bells to go" } else { "more bell to go" }, 27, 111, 1, white); Self::num(g, n, 21, 111, gold); } }
-        else { g.text("arrows: next page", 9, 111, 1, white); dots(g, 118, 112); } g.text("E or down: leave", 9, 121, 1, dim);
+        let d = Self::line(g, sel == 5, 20, 105, 121); write(g, "Leave", 24, 105, white, d);
+        // What pressing the key would do with the chosen thing.
+        if let Some((_, price, _)) = list.get(sel) { if own >> sel & 1 == 1 { g.text(match (worn(sel), MONO) { (true, true) => "Z: take it off", (true, _) => "E: take it off", (_, true) => "Z: put it on", _ => "E: put it on" }, 10, 119, 1, white); } else if self.bells >= *price { g.text(match (p == 2 && sel < 3 && self.stage < 2, MONO) { (true, true) => "Z: buy for later", (true, _) => "E: buy for later", (_, true) => "Z: buy it", _ => "E: buy it" }, 10, 119, 1, gold); } else { let n = price - self.bells; sum(g, n, 22, 119, false); g.text(if n > 1 { "more bells" } else { "more bell" }, 27, 119, 1, white); } }
+        dots(g, 119, 121);
     }
     // ---- test hooks ----
     /// What is being tried on, counted from 1 on the open page.
     pub fn trying(&self) -> u8 { self.goods.trying }
+    /// The chosen line of the open page; 5 is leaving.
+    pub fn chosen(&self) -> u8 { self.goods.sel }
     pub fn image(&self) -> [u8; SAVE_LEN] { self.save() }
     /// Everything bought and worn: hats, hat, wings, colour, trail, home, plant, lamp, and the three gifts; then the page and the act.
     pub fn owned(&self) -> [u8; 13] { let w = &self.goods; let c = &w.cosy; [w.hats, w.hat, w.wings, w.paint, w.trail, c.own, c.plant, c.lamp, w.built[0], w.built[1], w.built[2], w.page, self.act_code()] }

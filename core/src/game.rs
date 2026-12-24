@@ -50,7 +50,7 @@ pub struct Input { pub x: f32, pub y: f32, pub jump: bool, pub action: bool, pub
 const LOUD: u8 = 6; const LOUDNESS: [f32; 9] = [0., 0.035, 0.07, 0.125, 0.2, 0.31, 0.46, 0.68, 1.];
 pub use crate::story::SONGS; use crate::story::{SONG_HELP, SONG_NAMES};
 /// The letter, or on the Playdate the arrow, that stands for a note on signs out in the land.
-fn sign(n: usize) -> &'static [u8; 5] { #[cfg(feature = "mono")] return crate::mono::shape(KEYS[n]); #[cfg(not(feature = "mono"))] crate::font::glyph(KEYS[n]) }
+fn sign(n: usize) -> &'static [u8] { #[cfg(feature = "mono")] return crate::mono::shape(KEYS[n]); #[cfg(not(feature = "mono"))] crate::font::glyph(KEYS[n]) }
 /// The note keys. On the Playdate: B held, with down, left, up, right or A.
 const KEYS: &[u8; 5] = if crate::gfx::MONO { b"\x01\x02\x03\x04A" } else { b"ASDFG" };
 /// Height of each note on the staff, in half-spaces above the bottom line.
@@ -225,7 +225,7 @@ impl Game {
         for (i, s) in STONES.iter().enumerate() { if !self.mount && d(*s, 2.2) { return Near::Stone(i as u8); } }
         Near::None
     }
-    fn set(&mut self, a: Act) { if self.act == Act::Lull && a != Act::Lull { self.curtain_down(); } if a != Act::Free { self.hop_off(); self.vel.x = 0.; self.vel.z = 0.; self.speed = 0.; } self.act = a; self.act_t = 0.; self.target = None; self.goods.trying = 0; }
+    fn set(&mut self, a: Act) { if self.act == Act::Lull && a != Act::Lull { self.curtain_down(); } if a != Act::Free { self.hop_off(); self.vel.x = 0.; self.vel.z = 0.; self.speed = 0.; } self.act = a; self.act_t = 0.; self.target = None; self.goods.trying = 0; self.goods.sel = 0; }
 
     pub fn update(&mut self, dt: f32, input: &Input) {
         let dt = clamp(dt, 0.001, 0.1);
@@ -384,10 +384,10 @@ impl Game {
                 if (self.act_t * 5.) as i32 != ((self.act_t - dt) * 5.) as i32 { self.synth.play(Tone::Blip, 240. + 60. * self.rng.f(), -500., 0.07, 0.3); let q = self.pos + v3(sin(self.yaw) * 0.4, 0.75, cos(self.yaw) * 0.4); self.burst(q, 2, rgb(0xff6a4a), 0.7); }
                 if self.act_t > 1.7 { self.wish(4); self.tummy = (self.tummy + 0.34).min(1.); self.love(0.06, 3.); self.set(Act::Free); }
             }
-            // Left and right turn the pages; up, down or E walk away.
+            // A list like any other: up and down choose, left and right turn the pages, E or Z takes what is chosen.
             // The clock of the shelves starts when he has finished, or the E that sent him off would shut them, too.
             Act::Shop if self.talk_up() => { self.act_t = 0.; self.physics(dt); }
-            Act::Shop => { self.physics(dt); let flip = abs(i.x) > 0.5 && abs(i.x) > abs(i.y); if flip && abs(p.x) <= 0.5 { self.turn_page(i.x); } if self.goods.page > 0 { self.fit_yaw(dt); } if (back || act) && self.act_t > 0.6 || i.y != 0. && !flip || i.x != 0. && self.goods.page == 3 { self.set(Act::Free); } }
+            Act::Shop => { self.physics(dt); if self.goods.page > 0 { self.fit_yaw(dt); } self.browse(i, p, act || jump, back); }
             Act::Swing => self.swinging(dt, jump, (back || act) && self.act_t > 0.5),
             Act::Dig => {
                 self.physics(dt); self.yaw += sin(self.act_t * 16.) * dt * 4.;
@@ -536,7 +536,7 @@ impl Game {
             if self.lesson_note(s as usize, n) { let new = self.learned >> s & 1 == 0; if self.learned == 0 { self.then("Play it any time! TAB: songs"); } self.learned |= 1 << s; self.set(Act::Free); if new { self.love(0.2, 6.); } self.sing(s as usize); }
             return;
         }
-        if self.act == Act::Shop { self.buy(n); return; }
+        if self.act == Act::Shop { return; }
         if self.act == Act::Duel { self.duel_note(n); return; }
         if self.act == Act::Lull { self.lull_note(n); return; }
         if self.act != Act::Free { return; }

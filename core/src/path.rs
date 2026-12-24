@@ -384,7 +384,9 @@ impl Game {
         None
     }
     /// The Playdate has too few buttons: does holding B mean holding E right now, and not music?
-    #[cfg(feature = "mono")] pub fn holds_b(&self) -> bool { self.scene == Scene::Play && self.act == Act::Free && self.page == 0 && self.fun.run == 0 && (self.path.lesson > 0 || self.room == 0 && self.hold_here()) }
+    #[cfg(feature = "mono")] pub fn holds_b(&self) -> bool { self.in_shop() || self.scene == Scene::Play && self.act == Act::Free && self.page == 0 && self.fun.run == 0 && (self.path.lesson > 0 || self.room == 0 && self.hold_here()) }
+    /// In front of a list of things to choose from: B leaves at once, and the crank goes up and down.
+    #[cfg(feature = "mono")] pub fn in_shop(&self) -> bool { self.scene == Scene::Play && self.act == Act::Shop && self.page == 0 }
     #[cfg(feature = "mono")] pub fn at_crank(&self) -> bool { self.scene == Scene::Play && self.act == Act::Free && self.page == 0 && self.near() == Near::Crank }
     /// Is this a place where E is held down for the story? Then the whale, who can be called to from anywhere, has to wait.
     pub(super) fn hold_here(&self) -> bool {

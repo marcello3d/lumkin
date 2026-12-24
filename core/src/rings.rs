@@ -437,5 +437,5 @@ fn note_tile(g: &mut Gfx, p: V3, n: usize, k: f32, bright: f32, top: f32) {
     let mut panel = |m: f32, c: V3, near: f32| { let v = |x: f32, y: f32| Sv { x, y, w: o.w * near, c, u: 0, v: 0 }; let (l, t, r, b) = (x0 - m, y0 - m, x0 + 5. * size + m, y0 + 7. * size + m); g.tri::<OPAQUE>(v(l, t), v(r, t), v(r, b), false); g.tri::<OPAQUE>(v(l, t), v(r, b), v(l, b), false); }; panel(2.6 * size, ink, 1.); panel(1.6 * size, c, 1.004);
     // Pixels of the letter, a hair nearer than the tile.
     let z = z * 0.99; let i = z * recip(g.focal); let spot = |g: &Gfx, x: f32, y: f32| g.eye + g.fw * z + g.rt * ((x + 0.3 - W as f32 * 0.5) * i) + UP * ((g.cy - y - 0.3) * i);
-    for (a, col) in sign(n).iter().enumerate() { for b in 0..7 { if col >> b & 1 == 1 { let q = spot(g, x0 + a as f32 * size, y0 + b as f32 * size); g.dot(q, (size * (1. / SF)) as i32, ink); } } }
+    let s = sign(n); let x0 = x0 + (5. - s.len() as f32) * 0.5 * size; for (a, col) in s.iter().enumerate() { for b in 0..7 { if col >> b & 1 == 1 { let q = spot(g, x0 + a as f32 * size, y0 + b as f32 * size); g.dot(q, (size * (1. / SF)) as i32, ink); } } }
 }

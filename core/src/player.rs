@@ -186,8 +186,13 @@ impl Player {
             _ => return } }
     }
     fn shop(&mut self) {
-        self.rest(0.4); if let Some((_, Want::Food(n), ..)) = QUESTS.get(self.g.quest as usize) { if self.g.qs == 1 { self.tick(Input { notes: 1 << n, ..Default::default() }); self.tick(Input::default()); } }
-        if self.g.act == Act::Shop { self.held(Input { y: -1., ..Default::default() }, 0.2); }
+        self.rest(0.4); if let Some((_, Want::Food(n), ..)) = QUESTS.get(self.g.quest as usize) { if self.g.qs == 1 { self.choose(*n); } }
+        if self.g.act == Act::Shop { self.choose(5); }
+    }
+    /// Goes down the list to line `n` and takes it.
+    fn choose(&mut self, n: u8) {
+        self.rest(0.5); for _ in 0..6 { if self.g.act != Act::Shop || self.g.chosen() == n { break; } self.tick(Input { y: -1., ..Default::default() }); self.tick(Input::default()); }
+        if self.g.act == Act::Shop { if self.g.chosen() != n { self.bad(format!("cannot choose line {n} in the shop")); } self.tick(Input { jump: true, ..Default::default() }); self.tick(Input::default()); }
     }
     fn mission(&mut self) {
         let g = &self.g; if g.quest >= 6 { return; } let (from, want, ..) = QUESTS[g.quest as usize];
@@ -362,7 +367,7 @@ impl Player {
         self.free(); if self.g.act != Act::Free { return; } let r = (self.rng.next() >> 7) as usize; let k = r / 8 % 3; self.note(format!("spends {} bells, way {}", self.g.bells, r % 6));
         match r % 6 {
             0 | 1 => { self.on_foot(); if !self.enter(1) { return; } self.cross(v3(1.4, 0., 0.2), 0.3); if self.g.qs == 0 || self.g.qs == 2 { self.press("E: talk or shop"); self.free(); } if !self.press("E: talk or shop") || self.g.act != Act::Shop { self.free(); return; }
-                for _ in 0..1 + k % 2 { self.tick(Input { x: 1., ..Default::default() }); self.tick(Input::default()); } for n in [4usize, 3, 2, 1, 0] { for _ in 0..2 { self.tick(Input { notes: 1 << n, ..Default::default() }); self.rest(0.2); } } self.held(Input { y: -1., ..Default::default() }, 0.2); self.free(); }
+                for _ in 0..1 + k % 2 { self.tick(Input { x: 1., ..Default::default() }); self.tick(Input::default()); } for n in [4u8, 3, 2, 1, 0, 5] { self.choose(n); } self.free(); }
             2 => { self.on_foot(); if !self.enter(2) { return; } let p = homes::PIECES[r / 32 % 6].near; self.cross(p, 0.35); let h = self.hint(); if h.starts_with("E: ") && h != "E: go outside" { self.e(); self.rest(0.5); self.free(); } }
             3 => { if self.g.room > 0 { self.leave(); } self.on_foot(); let at = if self.g.built(k) { shop::SITES[k].at + v3(0., 0., 1.4) } else { shop::SITES[k].sign }; self.walk(at, 1.2); for _ in 0..12 { let h = self.hint(); if !h.starts_with("E: give") && !h.starts_with("E: splash") && !h.starts_with("E: hop on") { break; } self.e(); self.rest(0.3); self.free(); } }
             4 => { if self.g.room > 0 { self.leave(); } self.on_foot(); self.walk(shop::ROCKETS, 1.); if self.maybe("E: sky rocket") { self.rest(3.); } }

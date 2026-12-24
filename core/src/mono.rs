@@ -111,6 +111,7 @@ fn words(s: &str, x: i32, y: i32, sc: i32, white: bool, grow: i32) {
 fn glyphs(s: &[u8], x: i32, y: i32, sc: i32, white: bool, grow: i32) {
     let (mut px, py) = (x, y + (sc == 1) as i32); let d = 2 * sc; let dab = !0u64 << (64 - d - 2 * grow);
     for &ch in s {
+        if (1..=4).contains(&ch) { point(ch, px + (9 * sc - ARROW_W * sc) / 2, py, ARROW_W * sc, white, grow); px += 10 * sc; continue; }
         let g = shape(ch); let mut row = 0; let mut done = 0;
         // Letter rows overlap: each row of dots is put down once, with all that falls on it.
         let mut m = [0u64; 8]; for (i, col) in g.iter().enumerate() { let q = dab >> (i as i32 * 7 * sc / 4); for (j, m) in m.iter_mut().enumerate() { if col >> j & 1 == 1 { *m |= q; } } }
@@ -119,9 +120,24 @@ fn glyphs(s: &[u8], x: i32, y: i32, sc: i32, white: bool, grow: i32) {
     }
 }
 pub fn text_raw(s: &str, x: i32, y: i32, sc: i32, c: V3) { let white = light(c); words(s, x, y, sc, white, if sc > 1 && white { 3 } else { 0 }); }
-/// Codes 1 to 4 are the arrows of the control pad: down, left, up, right.
-pub fn shape(c: u8) -> &'static [u8; 5] {
-    const A: [[u8; 5]; 4] = [[0x08, 0x18, 0x3e, 0x18, 0x08], [0x08, 0x1c, 0x3e, 0x08, 0x08], [0x08, 0x0c, 0x3e, 0x0c, 0x08], [0x08, 0x08, 0x3e, 0x1c, 0x08]];
+/// How wide and high an arrow of the control pad is among small letters, in dots.
+const ARROW_W: i32 = 13;
+/// An arrow of the control pad drawn dot by dot, `n` dots wide and high: a head as wide as it can be, half as long, on a thick stem.
+fn point(c: u8, x: i32, y: i32, n: i32, white: bool, grow: i32) {
+    let (mid, head, stem) = (n / 2, n / 2 + 1, n / 5);
+    // From where to where it reaches in one row, both ends included.
+    let row = |j: i32| -> Option<(i32, i32)> { if j < 0 || j >= n { return None; } let off = (j - mid).abs(); Some(match c {
+        1 | 3 => { let j = if c == 1 { n - 1 - j } else { j }; let w = if j < head { j } else { stem }; (mid - w, mid + w) }
+        _ => { let end = if off <= stem { n - 1 } else { head - 1 }; if c == 2 { (off, end) } else { (n - 1 - end, n - 1 - off) } }
+    }) };
+    for j in -grow..n + grow {
+        let (mut a, mut b) = (n, -1); for k in j - grow..=j + grow { if let Some((l, r)) = row(k) { a = a.min(l); b = b.max(r); } } if a > b { continue; }
+        bits(x + a - grow, y + j, !0u64 << (64 - (b - a + 1 + 2 * grow)).max(0), white);
+    }
+}
+/// Codes 1 to 4 are the arrows of the control pad: down, left, up, right. Seven columns of seven, for signs out in the land.
+pub fn shape(c: u8) -> &'static [u8] {
+    const A: [[u8; 7]; 4] = [[0x08, 0x18, 0x3f, 0x7f, 0x3f, 0x18, 0x08], [0x08, 0x1c, 0x3e, 0x7f, 0x1c, 0x1c, 0x1c], [0x08, 0x0c, 0x7e, 0x7f, 0x7e, 0x0c, 0x08], [0x1c, 0x1c, 0x1c, 0x7f, 0x3e, 0x1c, 0x08]];
     if (1..=4).contains(&c) { &A[c as usize - 1] } else { crate::font::glyph(c) }
 }
 /// The direction arrow, white with a black edge: tip, right, notch, left, in dots.

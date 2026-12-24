@@ -192,7 +192,7 @@ fn tiles(g: &mut Gfx, notes: &[u8], all: usize, n: usize, answer: bool, at: (f32
         let q = *q as usize; let now = if answer { i == n } else { i + 1 == n }; let gone = answer && i < n; let x = x0 + i as i32 * (w + 1); let y = y0 - if now { (2.4 * abs(sin(t * 5.))) as i32 } else { 0 };
         let mut card = |x: i32, y: i32, w: i32, h: i32, c: V3| { let v = |x: i32, y: i32| Sv { x: x as f32 * SF, y: y as f32 * SF, w: 60000., c, u: 0, v: 0 }; g.tri::<OPAQUE>(v(x, y), v(x + w, y), v(x + w, y + h), false); g.tri::<OPAQUE>(v(x, y), v(x + w, y + h), v(x, y + h), false); };
         card(x - 1, y - 1, w + 2, h + 2, if now { white } else { ink }); let c = NOTE_COL[TONE[q]]; card(x, y, w, h, if gone { rgb(0x4a4468) } else { c });
-        for (i, col) in sign(q).iter().enumerate() { for j in 0..7 { if col >> j & 1 == 1 { g.dot(spot(x + 3 + i as i32 * size, y + 3 + j * size), size, if gone { c } else { ink }); } } }
+        let s = sign(q); for (i, col) in s.iter().enumerate() { for j in 0..7 { if col >> j & 1 == 1 { g.dot(spot(x + 3 + (5 - s.len() as i32) * size / 2 + i as i32 * size, y + 3 + j * size), size, if gone { c } else { ink }); } } }
     }
 }
 /// A big round leaf with a notch, its rim turned up.
