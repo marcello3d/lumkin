@@ -8,7 +8,7 @@ const K: usize = FEN;
 pub const PLACE: Place = Place { region: K, r: REGIONS[K].r, collide, stand, draw, update, hint, act, mark, note, goal, ..NOTHING };
 
 /// The pool, Bulla on its shore where the path comes in, and the three leaves: Nib, Dumple and Loo.
-const POOL: V3 = REGIONS[K].at; const BULLA: V3 = v3(-33.3, 0., -34.0); const SEAT: [V3; 3] = [v3(-38.44, 0., -33.49), v3(-40.54, 0., -36.27), v3(-37.21, 0., -38.43)];
+const POOL: V3 = REGIONS[K].at; const BULLA: V3 = go(FEN, -33.3, 0., -34.0); const SEAT: [V3; 3] = [go(FEN, -38.44, 0., -33.49), go(FEN, -40.54, 0., -36.27), go(FEN, -37.21, 0., -38.43)];
 /// How wide a leaf is, and how high it lies.
 const LEAF: f32 = 0.92; const TOP: f32 = WATER + 0.07;
 const HUE: [V3; 3] = [rgb(0xd08064), rgb(0x7096ae), rgb(0xd2a850)];
@@ -323,14 +323,14 @@ fn mark(s: &Game, g: &mut Gfx, at: &dyn Fn(f32, f32) -> (i32, i32), all: bool) {
 
 /// Plays the whole story the way a child would, with one mistake and one walk away on the way, and says whether it can be finished.
 pub fn try_it(g: &mut Game) -> bool {
-    g.setup_tale(K, -31., -31.5); let bank = [v3(-38.9, 0., -31.2), v3(-42.9, 0., -35.4), v3(-36.5, 0., -40.7)];
+    g.setup_tale(K, -31., -31.5); let bank = [go(FEN, -38.9, 0., -31.2), go(FEN, -42.9, 0., -35.4), go(FEN, -36.5, 0., -40.7)];
     if !g.walk_to(BULLA, 2., 20.) { return false; } g.press_e(); if g.tale(K) != ASKED { return false; }
     for (i, k) in [0usize, 1, 2].into_iter().enumerate() {
         if !g.walk_to(bank[k], 0.9, 30.) || who(g) != Some(k) { return false; }
         if i == 1 {
             // Listens to the end, plays a wrong note, hears a giggle, and is sung to again. Then walks off, comes back, and it starts anew.
             g.rest(3.5); g.press_note(part(k)[0] as usize); if count(g) != 1 { return false; } g.press_note(4); if g.tale(K) != ASKED || count(g) != 0 || g.tales.t[K] > 0. || sure(g, k) { return false; }
-            g.rest(4.5); if g.tales.t[K] < sung(k) { return false; } if !g.walk_to(v3(-36.5, 0., -31.), 1., 20.) || who(g).is_some() { return false; } if !g.walk_to(bank[1], 0.9, 20.) || who(g) != Some(k) { return false; }
+            g.rest(4.5); if g.tales.t[K] < sung(k) { return false; } if !g.walk_to(go(FEN, -36.5, 0., -31.), 1., 20.) || who(g).is_some() { return false; } if !g.walk_to(bank[1], 0.9, 20.) || who(g) != Some(k) { return false; }
         }
         g.rest(3.8); for n in part(k) { if who(g) != Some(k) { return false; } g.press_note(*n as usize); } if !sure(g, k) || who(g).is_some() { return false; }
     }

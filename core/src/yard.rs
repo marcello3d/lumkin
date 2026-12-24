@@ -91,9 +91,9 @@ impl World {
     #[inline(never)] fn find(&self, g: &Gfx, list: &mut [u32; MOST]) -> usize {
         let reach = self.reach.min(g.end); let half = W as f32 * 0.5 * recip(g.focal); let w = reach * half; let mut b = [g.eye.x, g.eye.x, g.eye.z, g.eye.z]; let slant = sqrt(1. + half * half);
         for s in [-w, w] { let p = g.eye + g.fw * reach + g.rt * s; b = [b[0].min(p.x), b[1].max(p.x), b[2].min(p.z), b[3].max(p.z)]; }
-        let cell = |v: f32| clamp((v + 72.) * 0.125, 0., (BLOCKS - 1) as f32) as usize; let mut n = 0; let r2 = reach * reach;
+        let cell = |v: f32| clamp((v + MIDDLE) * 0.125, 0., (BLOCKS - 1) as f32) as usize; let mut n = 0; let r2 = reach * reach;
         for q in cell(b[2] - 2.)..=cell(b[3] + 2.) { for k in cell(b[0] - 2.)..=cell(b[1] + 2.) {
-            let d = v3(k as f32 * 8. - 68. - g.eye.x, 0., q as f32 * 8. - 68. - g.eye.z); let z = d.dot(g.fw); if z < -9. || z > reach + 6. || abs(d.dot(g.rt)) > z.max(0.) * half + 11. { continue; }
+            let d = v3(k as f32 * 8. - (MIDDLE - 4.) - g.eye.x, 0., q as f32 * 8. - (MIDDLE - 4.) - g.eye.z); let z = d.dot(g.fw); if z < -9. || z > reach + 6. || abs(d.dot(g.rt)) > z.max(0.) * half + 11. { continue; }
             for i in block(q * BLOCKS + k) {
                 let k = thing(i); let (x, z) = (k.p.x - g.eye.x, k.p.z - g.eye.z); let d = x * x + z * z; if d > r2 || k.what > 0 && d > 45. * 45. { continue; }
                 let e = k.p - g.eye; let ahead = e.dot(g.fw); let r = if k.what == 0 { 2.2 } else { 1.0 } * k.s; if ahead < 1. || abs(e.dot(g.rt)) > ahead * half + r * slant { continue; }

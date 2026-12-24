@@ -92,12 +92,12 @@ impl Wide {
 
 // ---- landmarks ----
 /// The windmill's knoll; the great crystal, a little aside so that the middle of the dell stays free.
-pub const MILL: V3 = v3(-27., 0., 48.); pub const GEM: V3 = v3(45.6, 0., -39.6);
-/// Crystals of the dell: place, height, thickness, lean, hue.
+pub const MILL: V3 = go(THISTLE, -27., 0., 48.); pub const GEM: V3 = go(SHARD, 45.6, 0., -39.6);
+/// Crystals of the dell: place on the old plan, height, thickness, lean, hue.
 const GEMS: [(f32, f32, f32, f32, f32, u8); 7] = [(45.6, -39.6, 7.4, 0.95, 0.10, 0), (47.2, -38.2, 4.4, 0.62, -0.34, 1), (44.2, -41.0, 3.8, 0.55, 0.38, 2), (36.6, -39.4, 3.4, 0.5, 0.22, 1), (37.4, -40.6, 2.2, 0.4, -0.3, 0), (46.4, -31.4, 2.9, 0.46, 0.26, 2), (39.4, -29.8, 2.3, 0.4, -0.2, 0)];
 /// The Sunsteps: a ring of tall stones, each higher than the last, open where the path comes in.
 const STEPS: usize = 8; fn step(k: usize) -> (V3, f32) { let c = REGIONS[DUNES].at; let a = 1.9 + k as f32 * 0.68; (v3(c.x + 5.6 * cos(a), 0., c.z + 5.6 * sin(a)), 1.0 + 0.62 * k as f32) }
-/// Giant bulrushes between the pools of the fen.
+/// Giant bulrushes between the pools of the fen. (Places on the old plan.)
 const RUSH: [(f32, f32, f32); 8] = [(-33.6, -39.4, 5.2), (-32.9, -40.3, 4.1), (-34.4, -40.4, 4.6), (-42.6, -31.0, 4.8), (-41.8, -30.2, 3.7), (-43.2, -36.6, 5.0), (-44.0, -37.3, 3.9), (-39.6, -42.6, 4.4)];
 /// Push a walker out of the landmarks.
 pub fn collide(w: &World, p: &mut V3) {
@@ -105,7 +105,7 @@ pub fn collide(w: &World, p: &mut V3) {
     let Some(k) = region_at(p.x, p.z) else { return };
     let mut push = |x: f32, z: f32, r: f32, top: f32| { let (dx, dz) = (p.x - x, p.z - z); let d = dx * dx + dz * dz; if d < r * r && d > 1e-6 && p.y < w.floor(x, z) + top { let k = r * inv_sqrt(d); p.x = x + dx * k; p.z = z + dz * k; } };
     match k {
-        CRAG => push(8., 48., 0.62, 1.7),
+        CRAG => push(REGIONS[CRAG].at.x, REGIONS[CRAG].at.z, 0.62, 1.7),
         WOOD => {
             // The hollow tree is a thick ring of wood with one way in, on the east side, where the path comes from.
             let c = REGIONS[WOOD].at; let (dx, dz) = (p.x - c.x, p.z - c.z); let d = dx * dx + dz * dz; if d > 9. || d < 1e-6 || p.y > w.floor(c.x, c.z) + 9. { return; }
@@ -114,8 +114,8 @@ pub fn collide(w: &World, p: &mut V3) {
         }
         DUNES => for k in 0..STEPS { let (c, h) = step(k); push(c.x, c.z, 0.85, h); },
         THISTLE => push(MILL.x, MILL.z, 1.75, 6.),
-        FEN => for (x, z, h) in RUSH { push(x, z, 0.3, h); },
-        SHARD => for (x, z, h, r, ..) in GEMS { push(x, z, r + 0.3, h); },
+        FEN => for (x, z, h) in RUSH { let V3 { x, z, .. } = go(FEN, x, 0., z); push(x, z, 0.3, h); },
+        SHARD => for (x, z, h, r, ..) in GEMS { let V3 { x, z, .. } = go(SHARD, x, 0., z); push(x, z, r + 0.3, h); },
         _ => {}
     }
 }
@@ -169,7 +169,7 @@ pub fn landmarks(w: &mut World, g: &mut Gfx, t: f32, night: f32, pet: V3) {
     let c = REGIONS[FEN].at; let d = far(g, c);
     if d < 85. * 85. && g.sees(v3(c.x, 2., c.z), 12.) {
         for (k, (x, z, h)) in RUSH.into_iter().enumerate() {
-            let p = v3(x, w.floor(x, z), z); let e = far(g, p); if !g.sees(p + up * (h * 0.5), h * 0.6) { continue; } let near = e < 400.; let sway = v3(0.09 * h * sin(t * 0.7 + k as f32), h, 0.07 * h * cos(t * 0.6 + k as f32 * 2.));
+            let V3 { x, z, .. } = go(FEN, x, 0., z); let p = v3(x, w.floor(x, z), z); let e = far(g, p); if !g.sees(p + up * (h * 0.5), h * 0.6) { continue; } let near = e < 400.; let sway = v3(0.09 * h * sin(t * 0.7 + k as f32), h, 0.07 * h * cos(t * 0.6 + k as f32 * 2.));
             let (r, top) = (0.07f32, p + sway); let ink = |g: &Gfx, p: V3, k: f32| { let c = g.shade(p, up, rgb(0x6c8446) * k); g.project(p, c) }; let wide = (r * 1.4).max(0.6 * (p - g.eye).dot(g.fw) * recip(g.focal)); let end = top - up * 0.7; let (a, b, c, d) = (ink(g, p - g.rt * wide, 0.6), ink(g, p + g.rt * wide, 0.7), ink(g, end - g.rt * (wide * 0.8), 1.1), ink(g, end + g.rt * (wide * 0.8), 1.0)); g.tri::<OPAQUE>(a, c, b, false); g.tri::<OPAQUE>(b, c, d, false);
             ell(g, &M::trans(top - up * 0.35), v3(0.2, 0.62, 0.2), rgb(0x7a4a2c), if near { 7 } else { 4 }, if near { 4 } else { 3 }, 0.0);
             if near { let l = ink(g, p + sway * 0.45 + g.rt * 0.75 + up * 0.5, 1.2); let (a, b) = (ink(g, p + g.rt * 0.02, 0.6), ink(g, p + g.rt * 0.2, 0.7)); g.tri::<OPAQUE>(a, l, b, false); }
@@ -180,7 +180,7 @@ pub fn landmarks(w: &mut World, g: &mut Gfx, t: f32, night: f32, pet: V3) {
     // Shard Hollow: tall crystals that shine by themselves, most of all at night.
     let c = REGIONS[SHARD].at; let d = far(g, c);
     if d < 95. * 95. && g.sees(v3(c.x, 1., c.z), 9.5) { let near = d < 28. * 28.; for (k, (x, z, h, r, lean, hue)) in GEMS.into_iter().enumerate() {
-        if !near && k > 2 { break; } let p = v3(x, w.floor(x, z) - 0.3, z); if !g.sees(p + up * (h * 0.5), h * 0.6) { continue; }
+        if !near && k > 2 { break; } let V3 { x, z, .. } = go(SHARD, x, 0., z); let p = v3(x, w.floor(x, z) - 0.3, z); if !g.sees(p + up * (h * 0.5), h * 0.6) { continue; }
         let c = [rgb(0x9a7cf0), rgb(0x62c8dc), rgb(0xe08ccc)][hue as usize]; let m = M::trans(p).ry(k as f32 * 1.7).rz(lean); let n = if near { 6 } else { 4 }; let shine = 0.22 + 0.4 * night + 0.06 * sin(t * 1.3 + k as f32 * 2.);
         cone(g, &m, r * 0.72, r, h * 0.62, n, c * 0.85, shine); cone(g, &m.at(up * (h * 0.62)), r, 0.03, h * 0.38, n, c.lerp(v3(255., 255., 255.), 0.25), shine + 0.12);
         if k < 3 || near && night > 0.3 { g.glow(m.pt(up * (h * 0.5)), h * 0.55, c * (0.10 + 0.22 * night)); }
@@ -207,8 +207,8 @@ pub fn landmarks(w: &mut World, g: &mut Gfx, t: f32, night: f32, pet: V3) {
                 if faces(g, b + f, f) { pane(g, l, b + f * 1.45 + up * 0.85, f, 0.42, 0.8, 0.3, rgb(0x5f4632), 0.); pane(g, l, b + f * 1.1 + up * 3.2, f, 0.22, 0.28, 0.3, rgb(0xffd070), 0.15 + 0.8 * night); }
                 let hub = b + f * 1.45 + up * 4.7; let (pale, pink) = (l.flat(g, hub, rgb(0xe9dcc0)), l.flat(g, hub, rgb(0xb98ac0))); for k in 0..5 { let a = t * 0.55 + k as f32 * (TAU / 5.); let (sn, cs) = (sin(a), cos(a)); let (o, q) = (s * cs + up * sn, up * cs - s * sn); let ink = if k & 1 == 0 { pale } else { pink }; let v = |g: &Gfx, p: V3| g.project(p, ink);
                     let (a, b, d, e) = (v(g, hub + o * 0.2), v(g, hub + o * 1.5 + q * 0.62), v(g, hub + o * 3.3 + q * 0.12), v(g, hub + o * 1.7 - q * 0.3)); g.tri::<OPAQUE>(a, b, d, false); g.tri::<OPAQUE>(a, d, e, false); } }
-            FEN => for (k, (x, z, h)) in RUSH.into_iter().enumerate() { let p = v3(x, w.floor(x, z), z); let top = p + v3(0.09 * h * sin(t * 0.7 + k as f32), h, 0.07 * h * cos(t * 0.6 + k as f32 * 2.)); post(g, l, p, top - up * 0.7, 0.1, 0.08, rgb(0x6c8446), 0., SMOOTH, false); lump(g, l, top - up * 0.35, 0.2, 0.62, 0., rgb(0x7a4a2c), 0., SMOOTH); },
-            _ => { let near = d < 28. * 28.; for (k, (x, z, h, r, lean, hue)) in GEMS.into_iter().enumerate() { if !near && k > 2 { break; } let p = v3(x, w.floor(x, z) - 0.3, z); let a = k as f32 * 1.7; let tip = p + v3(-lean * h * cos(a), h, lean * h * sin(a)); let mid = p.lerp(tip, 0.62);
+            FEN => for (k, (x, z, h)) in RUSH.into_iter().enumerate() { let V3 { x, z, .. } = go(FEN, x, 0., z); let p = v3(x, w.floor(x, z), z); let top = p + v3(0.09 * h * sin(t * 0.7 + k as f32), h, 0.07 * h * cos(t * 0.6 + k as f32 * 2.)); post(g, l, p, top - up * 0.7, 0.1, 0.08, rgb(0x6c8446), 0., SMOOTH, false); lump(g, l, top - up * 0.35, 0.2, 0.62, 0., rgb(0x7a4a2c), 0., SMOOTH); },
+            _ => { let near = d < 28. * 28.; for (k, (x, z, h, r, lean, hue)) in GEMS.into_iter().enumerate() { if !near && k > 2 { break; } let V3 { x, z, .. } = go(SHARD, x, 0., z); let p = v3(x, w.floor(x, z) - 0.3, z); let a = k as f32 * 1.7; let tip = p + v3(-lean * h * cos(a), h, lean * h * sin(a)); let mid = p.lerp(tip, 0.62);
                 let c = [rgb(0x9a7cf0), rgb(0x62c8dc), rgb(0xe08ccc)][hue as usize]; let shine = 0.22 + 0.4 * night + 0.06 * sin(t * 1.3 + k as f32 * 2.); post(g, l, p, mid, r * 0.72, r, c * 0.85, shine, SMOOTH, false); post(g, l, mid, tip, r, 0.03, c.lerp(v3(255., 255., 255.), 0.25), shine + 0.12, SMOOTH, false);
                 if near && k < 3 { g.glow(p.lerp(tip, 0.5), h * 0.55, c * (0.10 + 0.22 * night)); } } }
         }

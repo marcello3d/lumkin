@@ -208,7 +208,7 @@ impl Game {
 
     // ---- lights ----
     /// Each land's light sits on its landmark.
-    pub(super) fn light_at(&self, k: usize) -> V3 { let (x, y, z) = [(0., 0., 0.), (8., 3.4, 48.), (50.4, 3.0, 5.4), (-45.4, 5.2, 4.), (13.3, 6.6, -45.9), (-27., 6.7, 48.), (-33.6, 5.6, -39.4), (45.6, 7.2, -39.6)][k & 7]; v3(x, y + self.world.floor(x, z), z) }
+    pub(super) fn light_at(&self, k: usize) -> V3 { let (x, y, z) = [(0., 0., 0.), (8., 3.4, 48.), (50.4, 3.0, 5.4), (-45.4, 5.2, 4.), (13.3, 6.6, -45.9), (-27., 6.7, 48.), (-33.6, 5.6, -39.4), (45.6, 7.2, -39.6)][k & 7]; let V3 { x, z, .. } = go(k & 7, x, 0., z); v3(x, y + self.world.floor(x, z), z) }
     /// How brightly the light of a land burns now, from 0 to 1.
     fn burning(&self, k: usize) -> f32 {
         if self.act != Act::Lull || self.end.part == LESSON || self.end.part == LAMP { return self.done(k) as u8 as f32; }
@@ -227,7 +227,7 @@ impl Game {
     }
     /// The paper lamps of Glassmere come on one by one.
     fn paper_lamps(&self, g: &mut Gfx, held: f32) {
-        for i in 0..18 { let on = clamp(held * 2.6 - i as f32, 0., 1.); if on <= 0. { break; } let a = i as f32 * 2.4 + 2.8; let r = 5.5 + 7.5 * hash(i as u32 + 70); let p = v3(47. + r * cos(a), 0.6 + 0.35 * (held.min(9.) - i as f32 * 0.38).max(0.) + 0.1 * sin(self.t * 1.4 + i as f32), 8. + r * sin(a)); if !g.sees(p, 1.) { continue; }
+        for i in 0..18 { let on = clamp(held * 2.6 - i as f32, 0., 1.); if on <= 0. { break; } let a = i as f32 * 2.4 + 2.8; let r = 5.5 + 7.5 * hash(i as u32 + 70); let p = go(GLASS, 47. + r * cos(a), 0.6 + 0.35 * (held.min(9.) - i as f32 * 0.38).max(0.) + 0.1 * sin(self.t * 1.4 + i as f32), 8. + r * sin(a)); if !g.sees(p, 1.) { continue; }
             let c = [rgb(0xffb050), rgb(0xff9a68), rgb(0xffd878)][i % 3]; g.glow(p, 2.4 * on, c * 0.45); g.speck(p, (0.8 + 0.7 * on) * SF, c.lerp(rgb(0xfff4d8), 0.5)); }
     }
     /// What the lamp glows like: the pet's own colours, or that night, plain gold until it was all given away.

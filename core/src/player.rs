@@ -5,10 +5,10 @@ use super::*;
 use std::{boxed::Box, format, println, string::{String, ToString}, sync::OnceLock, vec, vec::Vec};
 
 const DT: f32 = 1. / 30.;
-const M: usize = 144;
+const M: usize = crate::lay::SIDE / 2;
 fn flat(a: V3, b: V3) -> f32 { let (x, z) = (a.x - b.x, a.z - b.z); sqrt(x * x + z * z) }
-fn cell(p: V3) -> usize { let f = |v: f32| clamp(v + 72., 0., 143.9) as usize; f(p.z) * M + f(p.x) }
-fn mid(c: usize) -> V3 { v3((c % M) as f32 - 71.5, 0., (c / M) as f32 - 71.5) }
+fn cell(p: V3) -> usize { let f = |v: f32| clamp(v + crate::lay::MIDDLE, 0., M as f32 - 0.1) as usize; f(p.z) * M + f(p.x) }
+fn mid(c: usize) -> V3 { v3((c % M) as f32 + 0.5 - crate::lay::MIDDLE, 0., (c / M) as f32 + 0.5 - crate::lay::MIDDLE) }
 fn out(k: usize) -> V3 { (path::GATE[k] - REGIONS[k].at).norm() }
 /// What the ground is like, once for all games: 0 none, 1 free, 2 water, 3 something in the way.
 fn chart(g: &Game) -> &'static [u8] {

@@ -14,13 +14,13 @@ const K: usize = SHARD;
 pub const PLACE: Place = Place { region: K, r: REGIONS[K].r, see: 62., collide, draw, update, hint, act, note, mark, goal, ..NOTHING };
 const GLINT: V3 = REGIONS[K].at; const UP: V3 = v3(0., 1., 0.);
 /// The singing crystals, a ring round Glint that leaves the paths free: a spire, a cube, a ball and a star. Their colours and their voices.
-const SING: [V3; 4] = [v3(44.27, 0., -35.6), v3(41.6, 0., -33.73), v3(39.73, 0., -36.4), v3(42.4, 0., -38.27)];
+const SING: [V3; 4] = [go(SHARD, 44.27, 0., -35.6), go(SHARD, 41.6, 0., -33.73), go(SHARD, 39.73, 0., -36.4), go(SHARD, 42.4, 0., -38.27)];
 const HUES: [V3; 4] = [rgb(0x7cacf4), rgb(0xe08c30), rgb(0x44a878), rgb(0xe0607e)];
 const VOICE: [f32; 4] = [SCALE[0], SCALE[2], SCALE[4], SCALE[1] * 2.];
 /// The spark's dance: seconds of a hop, of a stay on a crystal, of the way home. How long a crystal rings, and how long they giggle or answer.
 const HOP: f32 = 0.6; const STAY: f32 = 0.4; const HOME: f32 = 0.7; const RING: f32 = 0.9; const GIGGLE: f32 = 1.3; const ANSWER: f32 = 2.; const FLIGHT: f32 = 2.8;
 /// The bridge of light, from the west rim, beside the path, to the east rim; half its width, its rise, seconds to grow, and how many bells it has.
-const WEST: V3 = v3(31.8, 0., -35.); const EAST: V3 = v3(51.7, 0., -32.8); const HALF_W: f32 = 1.; const RISE: f32 = 2.2; const GROW: f32 = 3.; const BANDS: f32 = 15.;
+const WEST: V3 = go(SHARD, 31.8, 0., -35.); const EAST: V3 = go(SHARD, 51.7, 0., -32.8); const HALF_W: f32 = 1.; const RISE: f32 = 2.2; const GROW: f32 = 3.; const BANDS: f32 = 15.;
 
 // ---- what Glint says: one small glittering thing at a time, and then turned round to see the other side. "We" are the shell and the spark ----
 
@@ -60,7 +60,7 @@ fn show(g: &mut Game, wait: f32) { let l = long(g); g.tales.t[K] = lands(l, 0) +
 fn view(g: &Game, c: V3) -> f32 {
     const TALL: [(f32, f32); 6] = [(45.6, -39.6), (47.2, -38.2), (44.2, -41.), (36.6, -39.4), (46.4, -31.4), (39.4, -29.8)];
     let a = atan2(c.x - g.pos.x, c.z - g.pos.z);
-    let free = |a: f32| { let (x, z) = (sin(a), cos(a)); TALL.iter().all(|c| { let (dx, dz) = (g.pos.x - c.0, g.pos.z - c.1); let along = clamp(dx * x + dz * z, 0., 6.); let (ex, ez) = (dx - x * along, dz - z * along); ex * ex + ez * ez > 2. }) };
+    let free = |a: f32| { let (x, z) = (sin(a), cos(a)); TALL.iter().all(|c| { let c = go(SHARD, c.0, 0., c.1); let (dx, dz) = (g.pos.x - c.x, g.pos.z - c.z); let along = clamp(dx * x + dz * z, 0., 6.); let (ex, ez) = (dx - x * along, dz - z * along); ex * ex + ez * ez > 2. }) };
     [0., 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6].into_iter().map(|o| a + o).find(|a| free(*a)).unwrap_or(a)
 }
 /// While the pet stands and watches, the camera turns that way and looks up by `lift` metres.
@@ -320,10 +320,10 @@ fn strike(g: &mut Game, k: usize, touch: bool) {
 fn copy(g: &mut Game, touch: bool) -> bool { let r = round(g); for i in 0..long(g) { if !turn(g) || done(g) != i { return false; } let k = hop(g, i); strike(g, k, touch); } round(g) == r + 1 }
 /// Plays the whole story the way a child would and says whether it can be finished.
 pub fn try_it(g: &mut Game) -> bool {
-    g.setup_tale(K, 30., -32.); g.walk_to(v3(34., 0., -32.5), 1., 10.);
+    g.setup_tale(K, 30., -32.); g.walk_to(go(SHARD, 34., 0., -32.5), 1., 10.);
     // The crystals ring before Glint has asked, but nothing counts yet; and there is no bridge.
     strike(g, 2, true); if g.tale(K) != NEW || g.tales.got[K] != 0 { return false; }
-    let meet = v3(40.9, 0., -35.); g.walk_to(meet, 0.4, 6.); g.press_e(); if g.tale(K) != ASKED || !shows(g) || !watch(g) { return false; }
+    let meet = go(SHARD, 40.9, 0., -35.); g.walk_to(meet, 0.4, 6.); g.press_e(); if g.tale(K) != ASKED || !shows(g) || !watch(g) { return false; }
     if !copy(g, false) || !shows(g) || !watch(g) { return false; }
     // One right, then a wrong one: the crystals giggle, and the same dance is shown again.
     let n = g.tales.n[K]; let k = hop(g, 0); strike(g, k, true); if done(g) != 1 { return false; } let bad = (0..4).find(|q| *q != k && *q != hop(g, 1)).unwrap_or(0); strike(g, bad, false);
@@ -334,7 +334,7 @@ pub fn try_it(g: &mut Game) -> bool {
     g.rest(FLIGHT + 0.5); if g.tale(K) != DONE { return false; } g.rest(GROW + 1.);
     // The crystals answer a note. Then up to the rim, and over the dell on foot.
     g.press_note(2); if !matches!(sound(g), Some((7, _))) { return false; }
-    g.walk_to(v3(35.5, 0., -33.2), 1., 12.); g.walk_to(v3(30., 0., -33.6), 0.8, 12.); g.walk_to(WEST, 0.5, 8.); let mid = WEST.lerp(EAST, 0.5); if !g.walk_to(mid, 0.4, 12.) || g.pos.y < 3. || !g.grounded { return false; }
+    g.walk_to(go(SHARD, 35.5, 0., -33.2), 1., 12.); g.walk_to(go(SHARD, 30., 0., -33.6), 0.8, 12.); g.walk_to(WEST, 0.5, 8.); let mid = WEST.lerp(EAST, 0.5); if !g.walk_to(mid, 0.4, 12.) || g.pos.y < 3. || !g.grounded { return false; }
     // It has no edge to slip from: walking sideways goes nowhere, and only a jump leads down.
     for _ in 0..60 { let i = g.steer(mid.x, mid.z + 30.); g.update(1. / 30., &i); } if g.pos.y < 3. || !g.grounded { return false; }
     g.walk_to(EAST, 0.6, 12.) && g.tale(K) == DONE && g.healthy()

@@ -14,7 +14,7 @@ const UP: V3 = v3(0., 1., 0.);
 /// Oona rests in the middle of the ring, like the pin of a sundial.
 const OONA: V3 = REGIONS[K].at;
 /// A low slab beside the first stone, to step up from.
-const SLAB: V3 = v3(7.75, 0., -42.4); const LOW: f32 = 0.42;
+const SLAB: V3 = go(DUNES, 7.75, 0., -42.4); const LOW: f32 = 0.42;
 const LAST: usize = 7; const FALLEN: u8 = 1; const CARRIED: u8 = 2;
 /// How thick the flat top of a stone is, and how long the ball takes to wake.
 const CAP: f32 = 0.16; const WAKE: f32 = 4.5;
@@ -271,7 +271,7 @@ fn talk(g: &mut Game) -> bool { g.walk_to(OONA, 1.7, 30.); g.rest(0.2); if hint(
 fn play(g: &mut Game) -> bool {
     // Nothing wakes before Oona has asked.
     if !talk(g) || g.tale(K) != ASKED { return false; }
-    let slab = |g: &mut Game| { g.walk_to(v3(8.6, 0., -44.6), 0.6, 20.); g.walk_to(SLAB, 0.25, 10.) && g.pos.y > g.world.floor(SLAB.x, SLAB.z) + 0.3 };
+    let slab = |g: &mut Game| { g.walk_to(go(DUNES, 8.6, 0., -44.6), 0.6, 20.); g.walk_to(SLAB, 0.25, 10.) && g.pos.y > g.world.floor(SLAB.x, SLAB.z) + 0.3 };
     if !slab(g) || !hop(g, 0) || g.tales.n[K] != 1 { return false; }
     for k in 1..4 { if !hop(g, k) || g.tales.n[K] as usize != k + 1 { return false; } }
     // Off into the sand on purpose: one stone goes dark, only one, and the wind brings the pet back to the one before.
@@ -291,6 +291,6 @@ pub fn try_it(g: &mut Game) -> bool { for stage in [1, 3] { g.setup_tale(K, 8.4,
 /// For the tireless player: one try at the next stone, from wherever the pet is.
 #[cfg(feature = "count")] pub(super) fn climb_on(g: &mut Game) {
     if let Some(k) = wind(g) { ride(g, k); return; } let n = g.tales.n[K] as usize;
-    if under(g).is_none() { if n > 0 { g.walk_to(OONA, 2., 20.); g.rest(2.); return; } g.walk_to(v3(8.6, 0., -44.6), 0.6, 20.); g.walk_to(SLAB, 0.25, 10.); }
+    if under(g).is_none() { if n > 0 { g.walk_to(OONA, 2., 20.); g.rest(2.); return; } g.walk_to(go(DUNES, 8.6, 0., -44.6), 0.6, 20.); g.walk_to(SLAB, 0.25, 10.); }
     hop(g, n.min(LAST));
 }

@@ -6,20 +6,20 @@ use super::*;
 pub use crate::story::{ALL, BOOM, CLIMB, CLUES, COAT, ENDED, FLY, GALE, GLIDE, HUM, SOFT, SUN, TRIED};
 use crate::story::{BACK, GO, KEYS, KNOWN, SINGS, WAY};
 /// Where the seven neighbours usually are, so that Gale makes room for them.
-pub(super) const HOSTS: [V3; 7] = [v3(6.5, 0., 47.4), v3(34.2, 0., 9.4), v3(-44.9, 0., 5.5), v3(8., 0., -48.), v3(-29.8, 0., 46.8), v3(-33.3, 0., -34.), v3(42., 0., -36.)];
+pub(super) const HOSTS: [V3; 7] = [go(CRAG, 6.5, 0., 47.4), go(GLASS, 34.2, 0., 9.4), go(WOOD, -44.9, 0., 5.5), go(DUNES, 8., 0., -48.), go(THISTLE, -29.8, 0., 46.8), go(FEN, -33.3, 0., -34.), go(SHARD, 42., 0., -36.)];
 /// Where Gale goes when she has been left where nobody can fetch her.
 const MEADOW: [V3; 2] = [v3(2.2, 0., 11.4), v3(5., 0., -13.6)];
 /// The rim of a land lies this far outside its edge: walls stand there, and from there one is turned back. How far in one may lean on a soft one, and where one is through.
 pub const RIM: f32 = 1.2; const LEAN: f32 = 1.3; const IN: f32 = 0.3;
 /// Where each land is entered (on the paths from the old isle), and half the width of a gate.
-pub const GATE: [V3; LANDS] = [v3(0., 0., 0.), v3(7.2, 0., 29.8), v3(29.9, 0., 5.4), v3(-29.8, 0., 1.1), v3(6.6, 0., -29.9), v3(-23.4, 0., 30.2), v3(-28.1, 0., -23.2), v3(27.6, 0., -31.1)];
+pub const GATE: [V3; LANDS] = [v3(0., 0., 0.), go(CRAG, 7.2, 0., 29.8), go(GLASS, 29.9, 0., 5.4), go(WOOD, -29.8, 0., 1.1), go(DUNES, 6.6, 0., -29.9), go(THISTLE, -23.4, 0., 30.2), go(FEN, -28.1, 0., -23.2), go(SHARD, 27.6, 0., -31.1)];
 pub const GAP: f32 = 1.9;
 /// Walls are this high. Whoever can fly may pass over them, once the way in has been opened.
 pub const TALL: f32 = 4.5;
 /// The gap round Glassmere: from the rim outwards. A leap on Gale clears it, a jump on foot does not.
 pub use crate::lay::MOAT;
 /// Boom-nuts grow here, beside the rockfall. How near to the rocks one has to go off.
-pub const NUTS: V3 = v3(2.4, 0., -26.6); pub const BLAST: f32 = 3.4; pub const FUSE: f32 = 2.4;
+pub const NUTS: V3 = go(DUNES, 2.4, 0., -26.6); pub const BLAST: f32 = 3.4; pub const FUSE: f32 = 2.4;
 /// From how far away a nut finds its own way to the rockfall.
 const ROLL: f32 = 8.;
 /// Seconds a Little Sunrise lasts, and how long E is held for it.

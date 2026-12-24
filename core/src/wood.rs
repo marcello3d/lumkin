@@ -12,7 +12,7 @@ const K: usize = WOOD;
 pub const PLACE: Place = Place { region: K, r: REGIONS[K].r, see: 62., collide, draw, update, hint, act, note, mark, goal, ..NOTHING };
 const TREE: V3 = REGIONS[K].at; const UP: V3 = v3(0., 1., 0.);
 /// Nana Burr, between the doorway of the hollow tree and its next root, by the path.
-pub(super) const NANA: V3 = v3(-44.9, 0., 5.5);
+pub(super) const NANA: V3 = go(WOOD, -44.9, 0., 5.5);
 const TITTER: usize = 0; const GLIM: usize = 1; const TUFT: usize = 2; const RAN: u8 = 64; const AGAIN: u8 = 128;
 
 // ---- what Nana Burr says: scoldings that turn out to be hugs, and proverbs she has clearly just made up ----
@@ -23,8 +23,8 @@ const NIBS: [Who; 3] = [Who::Titter, Who::Glim, Who::Tuft];
 const NEXT: u8 = 1; const OPEN: u8 = 2; const OFFERS: f32 = 9.;
 
 /// Two sets of hiding places: Titter's, Glim's, Tuft's, and where Titter runs to. Then the bend in that run, and the trunk that Tuft peeks round.
-const HIDES: [[V3; 4]; 2] = [[v3(-41.3, 0., -3.0), v3(-56.5, 0., 7.0), v3(-50.1, 0., 11.8), v3(-50.1, 0., -2.8)], [v3(-53.9, 0., -7.2), v3(-37.2, 0., 6.8), v3(-42.3, 0., 9.6), v3(-55.4, 0., 0.1)]];
-const BEND: [V3; 2] = [v3(-44.5, 0., 1.), v3(-55.2, 0., -5.)]; const TRUNK: [V3; 2] = [v3(-49.28, 0., 10.98), v3(-42.24, 0., 8.5)];
+const HIDES: [[V3; 4]; 2] = [[go(WOOD, -41.3, 0., -3.0), go(WOOD, -56.5, 0., 7.0), go(WOOD, -50.1, 0., 11.8), go(WOOD, -50.1, 0., -2.8)], [go(WOOD, -53.9, 0., -7.2), go(WOOD, -37.2, 0., 6.8), go(WOOD, -42.3, 0., 9.6), go(WOOD, -55.4, 0., 0.1)]];
+const BEND: [V3; 2] = [go(WOOD, -44.5, 0., 1.), go(WOOD, -55.2, 0., -5.)]; const TRUNK: [V3; 2] = [go(WOOD, -49.28, 0., 10.98), go(WOOD, -42.24, 0., 8.5)];
 /// Seconds that Titter's run, a hop into line, and the way home or into hiding take. Seconds of one hum.
 const RUN: f32 = 1.9; const JOIN: f32 = 0.7; const HOME: f32 = 2.4; const HUM: f32 = 1.5;
 const COATS: [V3; 3] = [rgb(0x7f8c44), rgb(0x9cb890), rgb(0x66703e)];
@@ -280,7 +280,7 @@ pub(super) fn nana(g: &mut Gfx, m: M, t: f32, hello: f32, d: f32) {
 // ---- the test ----
 /// Goes where the arrow points, then up to whoever hides there, as a child would. True once that Nib hops along.
 fn seek(g: &mut Game, k: usize) -> bool { let near = about(g, k); g.walk_to(near, 0.8, 25.); for _ in 0..3 { let h = hide(g, k); g.walk_to(h, 1.2, 12.); g.rest(0.2); if found(g, k) { return true; } } false }
-fn home(g: &mut Game) -> bool { g.walk_to(v3(-42.6, 0., 5.2), 0.8, 40.); g.walk_to(NANA, 1.2, 10.); g.rest(0.2); hint(g).is_some() }
+fn home(g: &mut Game) -> bool { g.walk_to(go(WOOD, -42.6, 0., 5.2), 0.8, 40.); g.walk_to(NANA, 1.2, 10.); g.rest(0.2); hint(g).is_some() }
 /// Plays the whole story the way a child would and says whether it can be finished.
 pub fn try_it(g: &mut Game) -> bool {
     g.setup_tale(K, -39., 1.6); let me = |g: &mut Game| { if !home(g) { return false; } g.press_e(); true };
@@ -295,7 +295,7 @@ pub fn try_it(g: &mut Game) -> bool {
     if (0..3).any(|k| flat(nib(g, k).0, g.pos) > 3.5) || !me(g) || g.tale(K) != DONE { return false; }
     // Another round, in other places, for whoever likes it.
     g.rest(8.); for _ in 0..3 { if !again(g) { g.press_e(); g.rest(1.); } } if !again(g) || many(g) != 0 { return false; } g.rest(3.);
-    if !seek(g, GLIM) || !seek(g, TUFT) { return false; } g.walk_to(v3(-44., 0., -2.), 1., 30.); let c = about(g, TITTER); g.walk_to(c, 0.8, 30.); if !seek(g, TITTER) || !me(g) || again(g) { return false; }
+    if !seek(g, GLIM) || !seek(g, TUFT) { return false; } g.walk_to(go(WOOD, -44., 0., -2.), 1., 30.); let c = about(g, TITTER); g.walk_to(c, 0.8, 30.); if !seek(g, TITTER) || !me(g) || again(g) { return false; }
     g.tale(K) == DONE && g.healthy()
 }
 /// For the tireless player: where the nearest Nib hides that has not been found.

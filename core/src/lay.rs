@@ -26,14 +26,30 @@ pub const PILLARS: usize = 7;
 pub fn pillar(k: usize) -> V3 { let a = k as f32 * TAU / PILLARS as f32 + 0.35; v3(RING.x + 4.0 * cos(a), 0., RING.z + 4.0 * sin(a)) }
 
 // ---- the regions ----
+/// Cells of half a metre along one side of the whole land, and metres from the middle to that side. Everything else that depends on the size of the land is worked out from these.
+pub const SIDE: usize = 288; pub const MIDDLE: f32 = SIDE as f32 * 0.25;
+/// Blocks of 8 m along one side.
+pub const BLOCKS: usize = SIDE / 16;
+/// How far each land has moved from its place on the old plan, by region number. Whole blocks of 8 m, so that its cells can be compared one by one. To bring a land nearer or farther, change its row here: everything in it comes along.
+pub const SHIFT: [(f32, f32); 8] = [(0., 0.); 8];
+/// From the old plan, on which every place in the lands is written down, to where it lies now.
+pub const fn go(k: usize, x: f32, y: f32, z: f32) -> V3 { v3(x + SHIFT[k].0, y, z + SHIFT[k].1) }
+/// Where a place on the old plan lies now, if it is on the home isle or in one of the lands; None for the meadows between them, which are new country.
+/// Old saves are read with this, and the tests that name places.
+pub fn now(x: f32, z: f32) -> Option<(f32, f32)> {
+    if x * x + z * z < 27. * 27. { return Some((x, z)); }
+    (1..REGIONS.len()).find(|k| { let (a, s) = (REGIONS[*k].at, SHIFT[*k]); let (dx, dz) = (x - a.x + s.0, z - a.z + s.1); let r = REGIONS[*k].r + 1.5; dx * dx + dz * dz < r * r }).map(|k| to(k, x, z))
+}
+const fn to(k: usize, x: f32, z: f32) -> (f32, f32) { (x + SHIFT[k].0, z + SHIFT[k].1) }
+const fn round(k: usize, x: f32, z: f32, r: f32) -> (f32, f32, f32) { (x + SHIFT[k].0, z + SHIFT[k].1, r) }
 /// Name, centre, radius, and the colour of its name.
 pub struct Region { pub name: &'static str, pub at: V3, pub r: f32, pub ink: u32 }
-const fn region(name: &'static str, x: f32, z: f32, r: f32, ink: u32) -> Region { Region { name, at: v3(x, 0., z), r, ink } }
+const fn region(name: &'static str, k: usize, x: f32, z: f32, r: f32, ink: u32) -> Region { Region { name, at: go(k, x, 0., z), r, ink } }
 pub const CRAG: usize = 1; pub const GLASS: usize = 2; pub const WOOD: usize = 3; pub const DUNES: usize = 4; pub const THISTLE: usize = 5; pub const FEN: usize = 6; pub const SHARD: usize = 7;
 /// Number 0 is the old isle, in the middle of it all.
 pub const REGIONS: [Region; 8] = [
-    region("Homelea", 0., 0., 20.5, 0xffe9b0), region("Highcrag", 8., 48., 17., 0xdfe9f8), region("Glassmere", 48., 8., 17., 0xa8dcf4), region("Deepwood", -48., 4., 17., 0xa6dc98),
-    region("Amber Dunes", 8., -48., 17., 0xffd58a), region("Thistledown", -34., 42., 15., 0xe8c0f0), region("Croak Fen", -38., -36., 15., 0xb4e0c0), region("Shard Hollow", 42., -36., 14., 0xc8c0ff),
+    region("Homelea", 0, 0., 0., 20.5, 0xffe9b0), region("Highcrag", CRAG, 8., 48., 17., 0xdfe9f8), region("Glassmere", GLASS, 48., 8., 17., 0xa8dcf4), region("Deepwood", WOOD, -48., 4., 17., 0xa6dc98),
+    region("Amber Dunes", DUNES, 8., -48., 17., 0xffd58a), region("Thistledown", THISTLE, -34., 42., 15., 0xe8c0f0), region("Croak Fen", FEN, -38., -36., 15., 0xb4e0c0), region("Shard Hollow", SHARD, 42., -36., 14., 0xc8c0ff),
 ];
 /// Which region a point is in: the one it is deepest inside, or None on the meadows between.
 pub fn region_at(x: f32, z: f32) -> Option<usize> {
@@ -48,31 +64,31 @@ pub fn lips(a: f32) -> (f32, f32) { (GAP_IN - 0.2 + 0.2 * sin(a * 7.0 + 0.4), GA
 /// Is this point in the gap?
 pub fn chasm(x: f32, z: f32) -> bool { let c = REGIONS[GLASS].at; let (dx, dz) = (x - c.x, z - c.z); let d = dx * dx + dz * dz; d > 17.7 * 17.7 && d < 26.8 * 26.8 && { let (a, b) = lips(atan2(dz, dx)); d > a * a && d < b * b } }
 /// The drawbridge over it: where it meets the inner lip, the way it points from there, and half its width.
-pub const BRIDGE: V3 = v3(29.9, 0., 5.4); pub const OUT: V3 = v3(-0.9898, 0., -0.1423); pub const WIDE_B: f32 = 1.5;
+pub const BRIDGE: V3 = go(GLASS, 29.9, 0., 5.4); pub const OUT: V3 = v3(-0.9898, 0., -0.1423); pub const WIDE_B: f32 = 1.5;
 /// Round Highcrag stands a cliff: the height of its top, and the distances from the middle of its lip and of its foot in direction `a`.
 pub const LEDGE: f32 = 4.35;
 pub fn cliff(a: f32) -> (f32, f32) { let r = 17.55 + 0.3 * sin(a * 5.0 + 1.0) + 0.22 * sin(a * 13.0) + 0.1 * sin(a * 23.0 + 2.0); (r, r + 1.25) }
 /// Round spots where nothing grows by chance, so that built things have room: x, z, radius. Add your own here.
 pub const KEEP: &[(f32, f32, f32)] = &[
-    (22.5, 4.4, 4.0), (30.6, 5.6, 3.6),   // The two ends of the bridge over the gap.
-    (8., 48., 3.5),                       // Highcrag: the summit is a level round of radius 1.7.
-    (-48., 4., 7.0),                      // Deepwood: a glade for the giant hollow tree.
-    (6.6, -27.5, 4.5),                    // The canyon gate can be seen from the path.
-    (8., -48., 8.0),                      // Amber Dunes: level sand for the ring of ruins.
-    (-34., 42., 9.5), (-27., 48., 4.0),   // Thistledown: the village green, and a knoll for the windmill.
-    (42., -36., 7.5),                     // Shard Hollow: the floor of the dell.
-    (6.0, -26.6, 4.6), (26.2, -30.4, 3.6), // The rockfall and the crystal gate: nothing in front of them that would hide them.
+    round(GLASS, 22.5, 4.4, 4.0), round(GLASS, 30.6, 5.6, 3.6),   // The two ends of the bridge over the gap.
+    round(CRAG, 8., 48., 3.5),                    // Highcrag: the summit is a level round of radius 1.7.
+    round(WOOD, -48., 4., 7.0),                    // Deepwood: a glade for the giant hollow tree.
+    round(DUNES, 6.6, -27.5, 4.5),                   // The canyon gate can be seen from the path.
+    round(DUNES, 8., -48., 8.0),                   // Amber Dunes: level sand for the ring of ruins.
+    round(THISTLE, -34., 42., 9.5), round(THISTLE, -27., 48., 4.0),   // Thistledown: the village green, and a knoll for the windmill.
+    round(SHARD, 42., -36., 7.5),                  // Shard Hollow: the floor of the dell.
+    round(DUNES, 6.0, -26.6, 4.6), round(SHARD, 26.2, -30.4, 3.6), // The rockfall and the crystal gate: nothing in front of them that would hide them.
 ];
 
 // ---- water ----
 /// Open water: centre, radius of the surface, then for the old two the size of the hollow that holds them, and for the others how far
 /// from the shore the bed reaches its depth, and that depth. Every pool lies at the height `WATER`.
-pub const POOLS: [(V3, f32, f32, f32); 10] = [(POND, 2.9, 2.5, 1.65), (LAKE, 4.5, 3.9, 2.0), (v3(48., 0., 8.), 13.0, 4.5, 1.9),
-    (v3(-38., 0., -36.), 4.2, 2.0, 0.62), (v3(-45.4, 0., -32.6), 2.8, 1.5, 0.45), (v3(-44., 0., -41.), 3.3, 1.6, 0.5), (v3(-35.5, 0., -44.), 2.7, 1.4, 0.42),
-    (v3(-30.2, 0., -37.6), 2.6, 1.4, 0.45), (v3(-34.2, 0., -28.8), 2.9, 1.5, 0.5), (v3(-41.6, 0., -27.6), 2.4, 1.3, 0.4)];
+pub const POOLS: [(V3, f32, f32, f32); 10] = [(POND, 2.9, 2.5, 1.65), (LAKE, 4.5, 3.9, 2.0), (go(GLASS, 48., 0., 8.), 13.0, 4.5, 1.9),
+    (go(FEN, -38., 0., -36.), 4.2, 2.0, 0.62), (go(FEN, -45.4, 0., -32.6), 2.8, 1.5, 0.45), (go(FEN, -44., 0., -41.), 3.3, 1.6, 0.5), (go(FEN, -35.5, 0., -44.), 2.7, 1.4, 0.42),
+    (go(FEN, -30.2, 0., -37.6), 2.6, 1.4, 0.45), (go(FEN, -34.2, 0., -28.8), 2.9, 1.5, 0.5), (go(FEN, -41.6, 0., -27.6), 2.4, 1.3, 0.4)];
 pub const MERE: usize = 2;
 /// The wooded island in Glassmere, a little south-east of the middle, so that the middle itself can be swum to.
-pub const ISLE: V3 = v3(50.4, 0., 5.4); pub const ISLE_R: f32 = 4.2;
+pub const ISLE: V3 = go(GLASS, 50.4, 0., 5.4); pub const ISLE_R: f32 = 4.2;
 /// Radius of a pool's surface in direction `dx, dz`. The two old ones are round.
 pub fn shore(k: usize, dx: f32, dz: f32) -> f32 { let r = POOLS[k].1; if k < 2 { r } else { let a = atan2(dz, dx); r * (0.93 + 0.045 * sin(a * 3.0 + r) + 0.02 * sin(a * 7.0 + r * 2.)) } }
 /// How far inside the shore of the island a point is; negative out on the water.
@@ -83,8 +99,9 @@ pub fn wet(x: f32, z: f32, edge: f32) -> bool {
     // Hardly anywhere is near more than one or two of them, so most are ruled out at once.
     if x * x + z * z < 625. { return near(0, 2.83 + edge).is_some() || near(1, 4.43 + edge).is_some(); }
     let hit = |k: usize| near(k, POOLS[k].1 - 0.07 + edge).is_some_and(|(dx, dz, d)| { let r = shore(k, dx, dz) - 0.07 + edge; r > 0. && d < r * r });
-    if x > 0. { return hit(MERE) && isle(x, z) < edge; }
-    let (dx, dz) = (x + 38.6, z + 36.); dx * dx + dz * dz < 15. * 15. && (MERE + 1..POOLS.len()).any(hit)
+    // The mere lies by itself; the fen's pools lie together, all of them within 15 m of this place.
+    if near(MERE, 20.).is_some() { return hit(MERE) && isle(x, z) < edge; }
+    const FENS: V3 = go(FEN, -38.6, 0., -36.); let (dx, dz) = (x - FENS.x, z - FENS.z); dx * dx + dz * dz < 15. * 15. && (MERE + 1..POOLS.len()).any(hit)
 }
 
 /// Kinds of ground. The first four are the old isle's. The ground's flash words leave room for three more.
@@ -111,4 +128,5 @@ pub const PATHS: &[&[(f32, f32)]] = &[
     &[(33.4, 5.2), (34.4, 0.6), (37.8, -4.2), (43.0, -7.2), (49.0, -7.8), (55.4, -5.6), (60.6, -1.4), (63.4, 5.0), (63.2, 12.0), (60.2, 18.2), (54.6, 22.4), (47.6, 23.8), (40.4, 21.8), (35.4, 17.2), (32.8, 11.2), (33.4, 5.2)],
 ];
 /// Contact shade under the landmarks in `wide.rs`: x, z, radius, strength.
-pub const SHADE: &[(f32, f32, f32, f32)] = &[(-48., 4., 3.2, 0.55), (-27., 48., 1.9, 0.5), (45.6, -39.6, 2.0, 0.5), (8., -48., 1.8, 0.3)];
+pub const SHADE: &[(f32, f32, f32, f32)] = &[shade(WOOD, -48., 4., 3.2, 0.55), shade(THISTLE, -27., 48., 1.9, 0.5), shade(SHARD, 45.6, -39.6, 2.0, 0.5), shade(DUNES, 8., -48., 1.8, 0.3)];
+const fn shade(k: usize, x: f32, z: f32, r: f32, strength: f32) -> (f32, f32, f32, f32) { (x + SHIFT[k].0, z + SHIFT[k].1, r, strength) }

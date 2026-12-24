@@ -7,9 +7,9 @@ const K: usize = THISTLE;
 pub const PLACE: Place = Place { region: K, r: REGIONS[K].r, collide, stand, draw, update, hint, act, mark, goal, ..NOTHING };
 
 /// Crumb, his clay oven, and the table on the green.
-pub(super) const CRUMB: V3 = v3(-29.8, 0., 46.8); const OVEN: V3 = v3(-30.1, 0., 48.8); const TABLE: V3 = v3(-36.6, 0., 44.8);
+pub(super) const CRUMB: V3 = go(THISTLE, -29.8, 0., 46.8); const OVEN: V3 = go(THISTLE, -30.1, 0., 48.8); const TABLE: V3 = go(THISTLE, -36.6, 0., 44.8);
 /// The round houses, their doors towards the green, and who lives there: Mallow, Thimble and Bodkin. Then what colour the petals of each roof are.
-const HOME: [V3; 3] = [v3(-44., 0., 40.), v3(-36.5, 0., 52.), v3(-34., 0., 32.)]; pub(super) const FOLKS: [V3; 3] = [v3(-42.13, 0., 39.56), v3(-36.85, 0., 50.11), v3(-33.2, 0., 33.75)];
+const HOME: [V3; 3] = [go(THISTLE, -44., 0., 40.), go(THISTLE, -36.5, 0., 52.), go(THISTLE, -34., 0., 32.)]; pub(super) const FOLKS: [V3; 3] = [go(THISTLE, -42.13, 0., 39.56), go(THISTLE, -36.85, 0., 50.11), go(THISTLE, -33.2, 0., 33.75)];
 const PETAL: [V3; 3] = [rgb(0xe0b04c), rgb(0xb48ac4), rgb(0xd27a72)];
 /// Seconds the buns stay warm; when they begin to feel cool; how long neighbours are merry; how long a bun flies to its new owner.
 const WARM: f32 = 60.; const COOL: f32 = 15.; const MERRY: f32 = 3.; const FLY: f32 = 0.55;
@@ -385,7 +385,7 @@ fn mark(s: &Game, g: &mut Gfx, at: &dyn Fn(f32, f32) -> (i32, i32), all: bool) {
 /// Plays the whole story the way a child would and says whether it can be finished: first on foot, letting the buns go cold once, then on Gale.
 pub fn try_it(g: &mut Game) -> bool {
     for ride in [false, true] {
-        g.setup_tale(K, -34., 41.); if ride { g.steed = v3(-32., g.world.floor(-32., 42.), 42.); g.steed_to = g.steed; if !g.walk_to(g.steed, 1.5, 10.) { return false; } g.press_e(); if !g.mount { return false; } }
+        g.setup_tale(K, -34., 41.); if ride { let q = go(THISTLE, -32., 0., 42.); g.steed = v3(q.x, g.world.floor(q.x, q.z), q.z); g.steed_to = g.steed; if !g.walk_to(g.steed, 1.5, 10.) { return false; } g.press_e(); if !g.mount { return false; } }
         let e = |g: &mut Game, c: V3| { let ok = g.walk_to(c, 1.8, 30.); if ok { g.press_e(); } ok };
         if !e(g, CRUMB) || g.tale(K) != ASKED || g.mount != ride { return false; }
         if !e(g, FOLKS[1]) || g.tales.got[K] != 2 { return false; }

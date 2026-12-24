@@ -4,9 +4,9 @@ use super::*;
 use super::thistle::{back, bun, crumb, steam, FOLKS}; use crate::sculpt::{leaf, tube};
 
 /// Tall thistles in Thistledown that carry the softest fluff.
-pub const TUFT_AT: [V3; 3] = [v3(-23.5, 0., 42.), v3(-29., 0., 36.5), v3(-40.6, 0., 36.)];
+pub const TUFT_AT: [V3; 3] = [go(THISTLE, -23.5, 0., 42.), go(THISTLE, -29., 0., 36.5), go(THISTLE, -40.6, 0., 36.)];
 /// Crumb's sapling, a little way from the mill.
-pub const SAPLING: V3 = v3(-28.4, 0., 43.0);
+pub const SAPLING: V3 = go(THISTLE, -28.4, 0., 43.0);
 /// The cocoon hangs here, from a hook on the lamp tower.
 const SPOT: V3 = v3(-2.853, 0., -5.131); const LOW: f32 = 0.42; const TALL: f32 = 1.56;
 /// Pictures of the cocoon and when each ends: winding, the Keeper, Miss Fern, Gale, the season, Crumb, the Nibs, the Great Mope, trembling, wings.

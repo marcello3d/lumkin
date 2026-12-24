@@ -19,7 +19,6 @@ include!(concat!(env!("OUT_DIR"), "/sizes.rs"));
 /// What grows, sorted by blocks of 8 m, and where each block starts. Eight bytes each: see `shape.rs`.
 static GROWTH: [u8; THINGS * 8] = *include_bytes!(concat!(env!("OUT_DIR"), "/things.bin"));
 static START: [u8; (BLOCKS * BLOCKS + 1) * 2] = *include_bytes!(concat!(env!("OUT_DIR"), "/start.bin"));
-const BLOCKS: usize = 18;
 /// The edge of the land, then that of the Sky Well, then the inner and the outer lip of the gap round Glassmere. Where there is no wall, the height is far below.
 static RIM: [u8; (RIMS + WELLS + 2 * GAPS) * 12] = *include_bytes!(concat!(env!("OUT_DIR"), "/rim.bin"));
 fn rim(k: usize) -> V3 { let f = |n: usize| { let b = &RIM[k * 12 + n * 4..][..4]; f32::from_le_bytes([b[0], b[1], b[2], b[3]]) }; v3(f(0), f(1), f(2)) }
@@ -147,7 +146,7 @@ impl World {
     /// Push a walker out of solid scenery.
     pub fn collide(&self, p: &mut V3) {
         let push = |p: &mut V3, c: V3, r: f32| { let (dx, dz) = (p.x - c.x, p.z - c.z); let d = dx * dx + dz * dz; if d < r * r && d > 1e-6 { let k = r * inv_sqrt(d); p.x = c.x + dx * k; p.z = c.z + dz * k; } };
-        let cell = |v: f32| clamp((v + 72.) * 0.125, 0., (BLOCKS - 1) as f32) as usize;
+        let cell = |v: f32| clamp((v + MIDDLE) * 0.125, 0., (BLOCKS - 1) as f32) as usize;
         for q in cell(p.z - 1.2)..=cell(p.z + 1.2) { for k in cell(p.x - 1.2)..=cell(p.x + 1.2) { for n in block(q * BLOCKS + k) {
             // Nothing is as much as 4 m wide, so most are passed over after a look at one number.
             let b = &GROWTH[n * 8..][..2]; if abs(p.x - i16::from_le_bytes([b[0], b[1]]) as f32 * 0.01) > 4. { continue; }
@@ -382,9 +381,9 @@ impl World {
         if t != self.grown { self.grown = t; let n = self.crowd; let crowd = (CROWD as f32 * (1. - 1.1 * (1. - g.detail))) as usize; if n > crowd { self.reach = (self.reach - 0.4 - 0.1 * (n - crowd) as f32).max(26.); } else if n + 6 < crowd { self.reach = (self.reach + 0.35).min(72.); } }
         let reach = self.reach; let half = W as f32 * 0.5 * recip(g.focal); let w = reach * half; let mut b = [g.eye.x, g.eye.x, g.eye.z, g.eye.z];
         for s in [-w, w] { let p = g.eye + g.fw * reach + g.rt * s; b = [b[0].min(p.x), b[1].max(p.x), b[2].min(p.z), b[3].max(p.z)]; }
-        let cell = |v: f32| clamp((v + 72.) * 0.125, 0., (BLOCKS - 1) as f32) as usize; let mut n = 0; let r2 = reach * reach;
+        let cell = |v: f32| clamp((v + MIDDLE) * 0.125, 0., (BLOCKS - 1) as f32) as usize; let mut n = 0; let r2 = reach * reach;
         for q in cell(b[2] - 2.)..=cell(b[3] + 2.) { for k in cell(b[0] - 2.)..=cell(b[1] + 2.) {
-            let d = v3(k as f32 * 8. - 68. - g.eye.x, 0., q as f32 * 8. - 68. - g.eye.z); let z = d.dot(g.fw); if z < -9. || z > reach + 6. || abs(d.dot(g.rt)) > z.max(0.) * half + 11. { continue; }
+            let d = v3(k as f32 * 8. - (MIDDLE - 4.) - g.eye.x, 0., q as f32 * 8. - (MIDDLE - 4.) - g.eye.z); let z = d.dot(g.fw); if z < -9. || z > reach + 6. || abs(d.dot(g.rt)) > z.max(0.) * half + 11. { continue; }
             for i in block(q * BLOCKS + k) {
                 let k = thing(i); let (x, z) = (k.p.x - g.eye.x, k.p.z - g.eye.z); let d = x * x + z * z; if d > r2 || k.what > 0 && d > 45. * 45. || !g.sees(k.p + v3(0., if k.what == 0 { 1.6 * k.s } else { 0. }, 0.), if k.what == 0 { 2.6 } else { 1.2 } * k.s) { continue; }
                 // Trees right in front of the lens are hidden so they never block the view.

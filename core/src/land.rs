@@ -5,11 +5,12 @@
 //! two metres to the cell (`fh`, `flit`). Between `REACH * 0.75` and `REACH` metres ahead one turns into the other, little by little.
 use crate::gfx::{count, pack, Env, H, NEAR, SF, W};
 use crate::math::*;
+use crate::lay::{BLOCKS as SQUARES, MIDDLE, SIDE};
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 /// Cells per side of the whole land, and metres between them; cells per side of the window, and of the coarse map (`WIDE` cells each).
-pub const N: usize = 288; pub const CELL: f32 = 0.5;
-pub const R: usize = 64; pub const F: usize = 72; pub const WIDE: usize = 4;
+pub const N: usize = SIDE; pub const CELL: f32 = 0.5;
+pub const R: usize = 64; pub const F: usize = N / 4; pub const WIDE: usize = 4;
 /// Heights are stored in steps of `UNIT` metres above `LOW`; the coarse map's steps are two and a half times as big.
 pub const LOW: f32 = -2.6; pub const UNIT: f32 = 8.4 / 255.0;
 /// Blocks in a row of the table of cells. On the Playdate one of them is empty: 73 spreads neighbours over the whole data cache, 72 would crowd them into an eighth of it.
@@ -22,7 +23,7 @@ static CELLS: &Lined<[u8]> = &Lined(*include_bytes!(concat!(env!("OUT_DIR"), "/c
 static COARSE: &Lined<[u8]> = &Lined(*include_bytes!(concat!(env!("OUT_DIR"), "/far.bin")));
 /// For every 8 m of land: its greatest height nearby, in coarse steps, and how rugged it is, in fiftieths of a metre.
 #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".data"))]
-static BLOCKS: [u8; 648] = *include_bytes!(concat!(env!("OUT_DIR"), "/blocks.bin"));
+static BLOCKS: [u8; SQUARES * SQUARES * 2] = *include_bytes!(concat!(env!("OUT_DIR"), "/blocks.bin"));
 /// What flash knows about one cell: height (0 is open sky), kind of ground, chance, openness, slopes. See `shape.rs`.
 #[derive(Clone, Copy)] pub struct Word(pub u32);
 impl Word {
@@ -166,7 +167,7 @@ impl View {
         let mut band = [(LOW, 0.0f32); BANDS]; let half = W as f32 * 0.5 * recip(focal); let mut last = 0;
         for (n, b) in band.iter_mut().enumerate() {
             let z = n as f32 * 8.0 + 4.0; let w = z * half + 2.0; let m = (w * 0.25) as i32 + 1; let gap = 2.0 * w * recip(m as f32); let (mut top, mut wild) = (0u8, 0u8);
-            for q in 0..=m { let s = gap * q as f32 - w; let (x, y) = (eye.x + fw.x * z + rt.x * s + 72.0, eye.z + fw.z * z + rt.z * s + 72.0); if x < 0. || y < 0. || x >= 144. || y >= 144. { continue; } let c = &BLOCKS[((y * 0.125) as usize * 18 + (x * 0.125) as usize) * 2..][..2]; top = top.max(c[0]); wild = wild.max(c[1]); }
+            for q in 0..=m { let s = gap * q as f32 - w; let (x, y) = (eye.x + fw.x * z + rt.x * s + MIDDLE, eye.z + fw.z * z + rt.z * s + MIDDLE); if x < 0. || y < 0. || x >= 2. * MIDDLE || y >= 2. * MIDDLE { continue; } let c = &BLOCKS[((y * 0.125) as usize * SQUARES + (x * 0.125) as usize) * 2..][..2]; top = top.max(c[0]); wild = wild.max(c[1]); }
             if top > 0 { last = n + 1; *b = (LOW + top as f32 * (UNIT * 2.5), wild as f32 * 0.02); }
         }
         // Level ground first shows at `seen`; start nearer in case it rises towards the camera, but stride quickly until then.

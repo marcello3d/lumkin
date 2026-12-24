@@ -19,8 +19,8 @@ impl Tales { pub const fn new() -> Tales { Tales { step: [0; LANDS], got: [0; LA
 
 /// The hidden chests: where each stands and the keepsake inside.
 pub const KEEPS: [(V3, &str, V3); LANDS] = [
-    (v3(0., 0., 0.), "", rgb(0)), (v3(14.6, 0., 53.6), "Bottled Breeze", rgb(0xbfe6f4)), (v3(52.4, 0., 3.6), "Ripple Glass", rgb(0x6cc4e8)), (v3(-58.1, 0., 11.2), "Moss Lantern", rgb(0x8cd878)),
-    (v3(15.6, 0., -56.4), "Warm Pebble", rgb(0xf4a850)), (v3(-43.4, 0., 47.2), "Thistle Crown", rgb(0xc890e4)), (v3(-46.8, 0., -43.6), "Hum Reed", rgb(0xa8c868)), (v3(49.6, 0., -30.6), "Prism Seed", rgb(0xf0a0e0)),
+    (v3(0., 0., 0.), "", rgb(0)), (go(CRAG, 14.6, 0., 53.6), "Bottled Breeze", rgb(0xbfe6f4)), (go(GLASS, 52.4, 0., 3.6), "Ripple Glass", rgb(0x6cc4e8)), (go(WOOD, -58.1, 0., 11.2), "Moss Lantern", rgb(0x8cd878)),
+    (go(DUNES, 15.6, 0., -56.4), "Warm Pebble", rgb(0xf4a850)), (go(THISTLE, -43.4, 0., 47.2), "Thistle Crown", rgb(0xc890e4)), (go(FEN, -46.8, 0., -43.6), "Hum Reed", rgb(0xa8c868)), (go(SHARD, 49.6, 0., -30.6), "Prism Seed", rgb(0xf0a0e0)),
 ];
 #[allow(dead_code)]
 impl Game {
@@ -79,7 +79,8 @@ impl Game {
             let open = self.tales.chests >> k & 1 == 1; let c = if open { KEEPS[k].2 } else { rgb(0x3a3258) }; if !put(g, 215, y + 3, if open { Icon::OPEN } else { Icon::CHEST }, if open { PLAIN } else { FAINT }) { g.rect(212, y, 6, 6, c); g.rect(213, y - 1, 4, 8, c); } }
     }
     /// Test hook: puts a grown pet on foot in a region, with everything else out of the way.
-    pub fn setup_tale(&mut self, k: usize, x: f32, z: f32) { self.setup(3, 31, 127, 0.3, x, z); self.mount = false; let t = &mut self.tales; (t.step[k], t.got[k], t.n[k], t.t[k], t.u[k], t.at[k]) = (NEW, 0, 0, 0., 0., V3::default()); t.chests &= !(1 << k); self.fun.wait = 1e6; self.wide.settle(self.pos); }
+    /// (The place is one on the old plan.)
+    pub fn setup_tale(&mut self, k: usize, x: f32, z: f32) { let V3 { x, z, .. } = go(k, x, 0., z); self.setup(3, 31, 127, 0.3, x, z); self.mount = false; let t = &mut self.tales; (t.step[k], t.got[k], t.n[k], t.t[k], t.u[k], t.at[k]) = (NEW, 0, 0, 0., 0., V3::default()); t.chests &= !(1 << k); self.fun.wait = 1e6; self.wide.settle(self.pos); }
     /// Test hook: everything in a land has been done, and only its neighbor has not heard of it yet.
     pub fn setup_ready(&mut self, k: usize) { self.tales.step[k] = READY; self.tales.got[k] = if k == DUNES { 0 } else { 7 }; self.fun.wait = 1e6; }
     pub fn drop_off(&mut self, x: f32, z: f32) { self.pos = v3(x, self.world.floor(x, z) + 0.1, z); self.vel = V3::default(); self.mount = false; self.wide.settle(self.pos); }

@@ -7,10 +7,10 @@ const K: usize = GLASS;
 pub const PLACE: Place = Place { region: K, r: REGIONS[K].r, collide, draw, update, hint, act, mark, goal, ..NOTHING };
 
 /// Ollo; the post on the isle where the lamps hang; and for each end of the ferry where one steps ashore and where the raft lies.
-const OLLO: V3 = v3(34.2, 0., 9.4); const POST: V3 = v3(47.7, 0., 5.0);
-const LAND: [V3; 2] = [v3(35.7, 0., 6.9), v3(46.8, 0., 6.3)]; const MOOR: [V3; 2] = [v3(37.4, 0., 7.0), v3(45.0, 0., 6.4)];
+const OLLO: V3 = go(GLASS, 34.2, 0., 9.4); const POST: V3 = go(GLASS, 47.7, 0., 5.0);
+const LAND: [V3; 2] = [go(GLASS, 35.7, 0., 6.9), go(GLASS, 46.8, 0., 6.3)]; const MOOR: [V3; 2] = [go(GLASS, 37.4, 0., 7.0), go(GLASS, 45.0, 0., 6.4)];
 /// The middle of each lamp's slow round on the water, and its paper.
-const DRIFT: [(f32, f32); 3] = [(43.4, 0.8), (41.6, 12.6), (56.4, 12.6)]; const PAPER: [V3; 3] = [rgb(0xf09a5c), rgb(0x8cc886), rgb(0xd288bc)];
+const DRIFT: [V3; 3] = [go(GLASS, 43.4, 0., 0.8), go(GLASS, 41.6, 0., 12.6), go(GLASS, 56.4, 0., 12.6)]; const PAPER: [V3; 3] = [rgb(0xf09a5c), rgb(0x8cc886), rgb(0xd288bc)];
 /// Metres of string between two lamps that follow; seconds for a crossing; how high the raft's deck is.
 const STRING: f32 = 0.85; const CROSS: f32 = 5.5; const DECK: f32 = WATER + 0.19;
 
@@ -38,7 +38,7 @@ fn duck(g: &Game, i: usize) -> V3 {
 }
 /// Where a lamp nobody has touched yet drifts. The wave in front of a swimmer nudges it along a little, but never faster than a pet can swim.
 fn adrift(g: &Game, k: usize) -> V3 {
-    let (x, z) = DRIFT[k]; let a = g.t * 0.1 + k as f32 * 2.; let p = v3(x + 1.5 * cos(a), 0., z + 1.3 * sin(a));
+    let V3 { x, z, .. } = DRIFT[k]; let a = g.t * 0.1 + k as f32 * 2.; let p = v3(x + 1.5 * cos(a), 0., z + 1.3 * sin(a));
     let d = v3(p.x - g.pos.x, 0., p.z - g.pos.z); let r = d.dot(d); if r > 12. { return p; } let r = sqrt(r); afloat(p + d.norm() * (0.8 * smooth(3.4, 1.7, r) * smooth(0.5, 1.5, r)))
 }
 /// The nearest lamp still adrift.
@@ -145,7 +145,7 @@ fn draw(s: &Game, g: &mut Gfx, night: f32) {
             for z in [-0.55f32, 0.55] { cone(g, &square(&m.at(v3(0., 0.1, z)), 0.68, 0.07), 1., 1., 0.05, 4, rgb(0x7a5a3c), 0.); }
         } else { cone(g, &square(&m.at(v3(0., -0.08, 0.)), 0.68, 0.88), 1., 1., 0.2, 4, wood, 0.); });
     }
-    for (k, (x, z)) in [(36.5, 5.9), (45.7, 5.4)].into_iter().enumerate() { let p = v3(x, s.world.floor(x, z).max(WATER - 0.4) - 0.1, z); if flat(g, p) < 900. && g.sees(p, 0.9) { let m = M::trans(p).rz(0.07 - 0.14 * k as f32); show(g, 162 + k as u32, dusk(2 + k), 90, &m, &mut |g| prism(g, &m, 0.08, 0.06, 1.0, 5, rgb(0x7d6248), 0., crate::tex::STONE)); } }
+    for (k, V3 { x, z, .. }) in [go(GLASS, 36.5, 0., 5.9), go(GLASS, 45.7, 0., 5.4)].into_iter().enumerate() { let p = v3(x, s.world.floor(x, z).max(WATER - 0.4) - 0.1, z); if flat(g, p) < 900. && g.sees(p, 0.9) { let m = M::trans(p).rz(0.07 - 0.14 * k as f32); show(g, 162 + k as u32, dusk(2 + k), 90, &m, &mut |g| prism(g, &m, 0.08, 0.06, 1.0, 5, rgb(0x7d6248), 0., crate::tex::STONE)); } }
     // The post with its arm, bare hooks and all.
     let p = v3(POST.x, s.world.floor(POST.x, POST.z), POST.z); let d = flat(g, p); if d < 3000. && g.sees(p + v3(0., 1., 0.), 1.2) {
         let near = d < 500.; let wood = rgb(0x7d6248); show(g, 164, near as u32 + dusk(4), 90, &M::trans(p), &mut |g| { prism(g, &M::trans(p - v3(0., 0.15, 0.)), 0.1, 0.07, 2.1, if near { 6 } else { 4 }, wood, 0., crate::tex::STONE); prism(g, &M::trans(p + v3(0., 1.83, -0.8)).rx(PI * 0.5), 0.05, 0.05, 1.6, 4, wood * 1.15, 0., crate::tex::STONE); });
@@ -221,9 +221,9 @@ pub fn try_it(g: &mut Game) -> bool {
         g.setup_tale(K, 33.5, 5.); g.world.set_season(season, g.pos); g.rest(6.);
         if !g.walk_to(OLLO, 1.6, 20.) { return false; } g.press_e(); if g.tale(K) != ASKED { return false; }
         // To each lamp, wherever it has drifted by now: on ice straight over the isle, in water round it with the others in tow.
-        for _ in 0..300 { if season == 0 && g.tales.got[K] == 3 && g.pos.z < 12. && !g.walk_to(v3(45., 0., 13.5), 1., 20.) { return false; } let Some(p) = next(g) else { break }; g.walk_to(p, 0.3, 0.4); } if g.tales.got[K] & 7 != 7 { return false; }
+        for _ in 0..300 { if season == 0 && g.tales.got[K] == 3 && g.pos.z < 12. && !g.walk_to(go(GLASS, 45., 0., 13.5), 1., 20.) { return false; } let Some(p) = next(g) else { break }; g.walk_to(p, 0.3, 0.4); } if g.tales.got[K] & 7 != 7 { return false; }
         // Round the north side of the isle, with the three of them behind, and ashore.
-        for (x, z) in [(50., 13.5), (44.5, 9.)] { if !g.walk_to(v3(x, 0., z), 1.2, 30.) { return false; } } if !g.walk_to(LAND[1], 0.8, 20.) { return false; } g.rest(3.); if g.tale(K) != READY { return false; }
+        for (x, z) in [(50., 13.5), (44.5, 9.)] { if !g.walk_to(go(GLASS, x, 0., z), 1.2, 30.) { return false; } } if !g.walk_to(LAND[1], 0.8, 20.) { return false; } g.rest(3.); if g.tale(K) != READY { return false; }
         // The raft comes over by itself, and takes the pet to Ollo.
         g.rest(CROSS); if !g.walk_to(LAND[1], 1., 8.) { return false; } g.press_e(); g.rest(CROSS + 2.); if !g.by(LAND[0], 2.2) { return false; }
         if !g.walk_to(OLLO, 1.6, 20.) { return false; } g.press_e(); if g.tale(K) != DONE { return false; }

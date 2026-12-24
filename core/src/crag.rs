@@ -10,12 +10,12 @@ const K: usize = CRAG;
 pub const PLACE: Place = Place { region: K, r: REGIONS[K].r + 3., see: 95., collide, draw, update, hint, act, mark, goal, ..NOTHING };
 const TOP: V3 = REGIONS[K].at; const UP: V3 = v3(0., 1., 0.);
 /// Wick, on the level round; and where the wind sets the pet down, clear of Wick and the cairn.
-const WICK: V3 = v3(6.48, 0., 47.4); const DOWN: V3 = v3(9.2, 0., 47.1);
+const WICK: V3 = go(CRAG, 6.48, 0., 47.4); const DOWN: V3 = go(CRAG, 9.2, 0., 47.1);
 /// The waymarks that caught the tails, from the highest to the lowest, just off the trail; and the colours of the tails.
-const POSTS: [V3; 3] = [v3(2.4, 0., 48.), v3(2.8, 0., 38.9), v3(12., 0., 35.3)];
+const POSTS: [V3; 3] = [go(CRAG, 2.4, 0., 48.), go(CRAG, 2.8, 0., 38.9), go(CRAG, 12., 0., 35.3)];
 const TAILS: [V3; 3] = [rgb(0xb8463a), rgb(0xcc963a), rgb(0x2f7f7c)];
 /// The rising winds: by the foot of the path, and beside the summit. Radius, and how high each blows.
-const WINDS: [V3; 2] = [v3(4.4, 0., 32.), v3(5.6, 0., 50.3)]; const WIDE: f32 = 1.35; const REACH: [f32; 2] = [23.5, 28.5];
+const WINDS: [V3; 2] = [go(CRAG, 4.4, 0., 32.), go(CRAG, 5.6, 0., 50.3)]; const WIDE: f32 = 1.35; const REACH: [f32; 2] = [23.5, 28.5];
 /// Which way cloth flies up here: the same way as the pennant on the cairn.
 const LEE: V3 = v3(0.88, -0.03, 0.46);
 
@@ -264,7 +264,7 @@ pub fn try_it(g: &mut Game) -> bool {
     g.setup_tale(K, 7.8, 30.5); let top = g.world.floor(TOP.x, TOP.z);
     // Nothing blows yet. Up the winding trail, and hello.
     for i in 0..41 { let f = i as f32 * 0.025; let (r, a) = (14.8 - 13.1 * f, f * TAU * 2.25 - PI * 0.5); if !g.walk_to(v3(TOP.x + r * cos(a), 0., TOP.z + r * sin(a)), 0.7, 12.) { return false; } }
-    let meet = v3(7.1, 0., 46.5); g.walk_to(meet, 0.4, 8.); if hint(g).is_none() { return false; } g.press_e(); if g.tale(K) != ASKED { return false; }
+    let meet = go(CRAG, 7.1, 0., 46.5); g.walk_to(meet, 0.4, 8.); if hint(g).is_none() { return false; } g.press_e(); if g.tale(K) != ASKED { return false; }
     // Asking again too early only gets a kind word.
     g.rest(1.); g.press_e(); if g.tale(K) != ASKED { return false; }
     // Two glides; then a walk through the wind, which must leave us be, and a ride that brings us home with one tail missing.
@@ -274,7 +274,7 @@ pub fn try_it(g: &mut Game) -> bool {
     if !fly(g, POSTS[2], 25., &|g| g.tales.got[K] == 7) || g.tale(K) != READY { return false; }
     g.rest(2.); if ride(g, 0) < top + 4. || flat(g.pos, TOP) > 1.9 { return false; } g.walk_to(meet, 0.5, 8.); g.press_e(); if g.tale(K) != DONE { return false; }
     // The gift: high above the summit, and a long glide towards home.
-    g.rest(3.); g.walk_to(v3(7.2, 0., 49.2), 0.4, 6.); if !fly(g, WINDS[1], 6., &|g| g.tales.n[K] == 2) { return false; } for _ in 0..200 { if g.tales.n[K] == 3 { break; } g.update(1. / 30., &Input::default()); }
+    g.rest(3.); g.walk_to(go(CRAG, 7.2, 0., 49.2), 0.4, 6.); if !fly(g, WINDS[1], 6., &|g| g.tales.n[K] == 2) { return false; } for _ in 0..200 { if g.tales.n[K] == 3 { break; } g.update(1. / 30., &Input::default()); }
     if g.pos.y < top + 9. { return false; } for _ in 0..1200 { let i = g.steer(6., 4.); g.update(1. / 30., &Input { jump: true, ..i }); if g.grounded { break; } }
     g.tale(K) == DONE && g.tales.t[K] > 30. && g.healthy()
 }
