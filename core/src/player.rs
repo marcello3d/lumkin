@@ -18,7 +18,8 @@ fn chart(g: &Game) -> &'static [u8] {
 
 pub struct Player {
     pub g: Box<Game>, rng: Rng, pub say_all: bool, pub reload: bool, /// Switches the game off and on at any moment at all, on average once in so many steps (0: never).
-    pub power: u32, busy: bool, odd: bool, cut_nap: bool, fresh: bool, /// Called a moment after a line comes up for the first time, to take a picture.
+    pub power: u32, /// Steps of the story that have happened, as in `story/story.json`, and in what order.
+    pub steps: u32, pub order: Vec<&'static str>, busy: bool, odd: bool, cut_nap: bool, fresh: bool, /// Called a moment after a line comes up for the first time, to take a picture.
     pub eye: Option<fn(&mut Game, &str, u32)>, snap: u32, news: bool, pub trouble: Vec<String>, pub cut: Vec<String>, pub frames: u32, pub helped: u32,
     line: String, line_t: f32, shown: f32, arrow: &'static str, seen: std::collections::BTreeSet<String>, before: u32,
     /// Bells earned so far, noted every ten minutes of play.
@@ -29,12 +30,20 @@ pub struct Player {
     pub trace: u64,
     make: fn(u32, Option<&[u8; SAVE_LEN]>) -> Box<Game>,
 }
-impl Game { fn trace(&mut self, h: u64) -> u64 {
+impl Game {
+    /// Which steps of `story/story.json` have happened, as bits in the order of that file.
+    pub fn steps(&self) -> u32 {
+        let sung = |k: u32| self.learned >> k & 1 == 1; let mut b = 0; for (k, (name, ..)) in crate::story::STEPS.iter().enumerate() { let yes = match *name {
+            "hatch" => self.stage >= 1, "keeper" => self.hunting, "coin" => self.quest > 0, "lull" => sung(2), "feather" => sung(3), "tunes" => sung(0) && sung(1), "call" => sung(4), "wings" => self.stage >= 2, "cocoon" => self.stage == 3, "seeds" => self.seeds == 127, "lamp" => self.lit,
+            "soft" => self.can(SOFT), "gale" => self.can(GALE), "sun" => self.can(SUN), "climb" => self.can(CLIMB), "tried" => self.can(TRIED), "coat" => self.can(COAT), "boom" => self.can(BOOM), "glide" => self.can(GLIDE), "fly" => self.can(FLY), "hum" => self.can(HUM), "end" => self.can(ENDED),
+            "crag" => !self.closed(CRAG), "thistle" => self.done(THISTLE), "glass" => self.done(GLASS), "wood" => self.done(WOOD), "dunes" => self.done(DUNES), "fen" => self.done(FEN), "shard" => self.done(SHARD), _ => panic!("story.json has a step that the game does not know: {name}") }; b |= (yes as u32) << k; } b
+    }
+    fn trace(&mut self, h: u64) -> u64 {
         let mut b = [0i16; 533]; self.audio(&mut b); let mut h = h; let mut f = |x: u32| h = (h ^ x as u64).wrapping_mul(0x100_0000_01b3).rotate_left(5); for w in b.chunks(2) { f(w[0] as u16 as u32 | (*w.last().unwrap_or(&0) as u32) << 16); }
         for v in [self.pos, self.vel, self.cam, self.cam_look, self.steed, self.pal, self.safe] { for x in [v.x, v.y, v.z] { f(x.to_bits()); } } for x in [self.yaw, self.cam_yaw, self.day, self.glow, self.joy, self.tummy, self.energy, self.walk, self.steed_yaw, self.warmth, self.happy, self.msg_t, self.fade] { f(x.to_bits()); }
         for p in &self.parts { f(p.p.x.to_bits() ^ p.life.to_bits().rotate_left(9)); } f(self.rng.0); f(self.stage as u32 | (self.bells as u32) << 8 | (self.page as u32) << 16 | (self.room as u32) << 24); h } }
 impl Player {
-    pub fn new(seed: u32, make: fn(u32, Option<&[u8; SAVE_LEN]>) -> Box<Game>) -> Player { Player { g: make(seed, None), rng: Rng(seed.wrapping_mul(7919) | 1), say_all: false, reload: false, power: 0, busy: false, odd: false, cut_nap: false, fresh: true, eye: None, snap: 0, news: false, trouble: vec![], cut: vec![], frames: 0, helped: 0, line: String::new(), line_t: 0., shown: 0., arrow: "", seen: Default::default(), before: 0, earned: vec![], got: 0, spender: false, #[cfg(feature = "mono")] pads: None, #[cfg(feature = "mono")] down: (false, 0), trace: 0, make } }
+    pub fn new(seed: u32, make: fn(u32, Option<&[u8; SAVE_LEN]>) -> Box<Game>) -> Player { Player { g: make(seed, None), rng: Rng(seed.wrapping_mul(7919) | 1), say_all: false, reload: false, steps: 0, order: vec![], power: 0, busy: false, odd: false, cut_nap: false, fresh: true, eye: None, snap: 0, news: false, trouble: vec![], cut: vec![], frames: 0, helped: 0, line: String::new(), line_t: 0., shown: 0., arrow: "", seen: Default::default(), before: 0, earned: vec![], got: 0, spender: false, #[cfg(feature = "mono")] pads: None, #[cfg(feature = "mono")] down: (false, 0), trace: 0, make } }
     #[cfg(not(feature = "mono"))] fn feed(&mut self, i: &Input) { self.g.update(DT, i); }
     #[cfg(feature = "mono")] fn feed(&mut self, i: &Input) {
         use crate::pad::*; if self.pads.is_none() || i.ch != 0 { self.g.update(DT, i); return; }
@@ -57,7 +66,8 @@ impl Player {
         if !g.healthy() { self.bad("bad numbers".to_string()); return; }
         // The rules that must hold at every moment, for a pet that began with this story.
         let new = self.fresh; let broken = if new && g.stage == 3 && !g.can(TRIED) { "grown up without a cocoon" } else if new && g.lit && !(g.stage == 3 && g.can(TRIED | FLY)) { "the lamp burns too early" } else if g.lamp_ready() && new && !g.can(TRIED) { "the lamp is ready without a cocoon" } else if g.can(FLY) && g.stage < 3 { "flies on little wings" } else if g.stage == 2 && new && !g.done(THISTLE) { "wings before Thistledown" } else if new && g.can(ENDED) && g.lights() < 7 { "the end came too soon" } else { "" };
-        if !broken.is_empty() { self.bad(broken.to_string()); } let g = &self.g;
+        if !broken.is_empty() { self.bad(broken.to_string()); }
+        if new { let now = self.g.steps(); let mut late = vec![]; for (k, (name, needs, either)) in crate::story::STEPS.iter().enumerate() { if (now & !self.steps) >> k & 1 == 1 { self.order.push(*name); if *either != 0 && now & either == 0 { late.push(format!("story.json is wrong: {name} happened without any of what opens it")); } for (n, (what, ..)) in crate::story::STEPS.iter().enumerate() { if needs & !now & 1 << n != 0 { late.push(format!("story.json is wrong: {name} happened before {what}")); } } } } self.steps |= now; for l in late { self.bad(l); } } let g = &self.g;
         let line = if g.msg_t > 0. { core::str::from_utf8(&g.msg[..g.msg_n]).unwrap_or("?").to_string() } else { String::new() };
         let t = g.msg_t;
         if line != self.line || t > self.line_t + 0.5 {
@@ -200,6 +210,8 @@ impl Player {
             if flat(self.g.pos, c) < 2.4 && self.g.grounded { return; } self.rest(1.5); }
         if self.odd { return; } self.bad("could not reach the islet".to_string()); self.helped += 1; self.g.pos = c; self.g.pos.y = self.g.world.floor(c.x, c.z); self.g.vel = V3::default();
     }
+    /// Whether a pet of this stage, with these songs and no skills, gets to the islet on its own. For `story/story.json`.
+    pub fn gets_to_islet(&mut self, stage: u8, songs: u8) -> bool { self.g.setup(stage, songs, 0, 0.3, 17., -6.); self.g.path.can = 0; self.odd = true; self.islet(); flat(self.g.pos, ISLET) < 2.4 && self.g.grounded }
     /// Off a place with no way down but the air.
     fn seed(&mut self, k: usize) {
         self.on_foot(); let c = SEEDS[k]; let has = |p: &Player| p.g.seeds >> k & 1 == 1; if has(self) { return; }

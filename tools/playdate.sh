@@ -21,7 +21,7 @@ device)
     cargo +esp build --release --offline --target-dir build/rust -Z build-std=core --target thumbv7em-none-eabihf $F
   # The kit's recipe drops unwinding tables only under their plain name; Rust's have longer ones.
   # The gap that alignment leaves between .data and .bss would shift the part that is cleared at start, and its last bytes would hold rubbish: no gap.
-  sed "s/\*(\.ARM\.exidx)/*(.ARM.exidx .ARM.exidx.* .ARM.extab .ARM.extab.*)/" "$SDK/C_API/buildsupport/link_map.ld" | sed -E 's/^([[:space:]]*)\.data :/\1.data : ALIGN(32)/; /All data end/s/$/ . = ALIGN(32);/' > build/link_map.ld
+  sed "s/\*(\.ARM\.exidx)/*(.ARM.exidx .ARM.exidx.* .ARM.extab .ARM.extab.*)/" "$SDK/C_API/buildsupport/link_map.ld" | sed -E 's/^([[:space:]]*)\.data :/\1.data : ALIGN(32)/; /All data end/s/$/ . = ALIGN(32);/' | awk '/^[[:space:]]*\*\(\.text\)/ { while ((getline l < "order.ld") > 0) print l } { print }' > build/link_map.ld
   M="-mthumb -mcpu=cortex-m7 -mfloat-abi=hard -mfpu=fpv5-sp-d16 -D__FPU_USED=1"
   arm-none-eabi-gcc $M -O2 -mword-relocations -fno-common -ffunction-sections -fdata-sections -DTARGET_PLAYDATE=1 -DTARGET_EXTENSION=1 $D -I "$SDK/C_API" -w \
     -nostartfiles -Tbuild/link_map.ld -Wl,--gc-sections,--no-warn-mismatch,--emit-relocs,-Map=build/pdex.map \

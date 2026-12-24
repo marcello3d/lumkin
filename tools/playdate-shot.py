@@ -1,4 +1,6 @@
 """Saves what the Playdate shows: playdate-shot.py out.png"""
+import os as _o, sys as _s
+if _o.path.exists(__import__("os").path.expanduser("~")+"/github/cardputer/wip/QUIET"): _s.exit("QUIET: quiet hours, leave the Playdate alone")
 import glob, os, select, sys, termios, time
 from PIL import Image
 f = os.open(glob.glob('/dev/cu.usbmodemPDU*')[0], os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK); a = termios.tcgetattr(f)

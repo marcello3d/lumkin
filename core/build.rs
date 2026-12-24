@@ -7,6 +7,7 @@
 #[allow(dead_code)] #[path = "src/math.rs"] mod math;
 #[allow(dead_code)] #[path = "src/lay.rs"] mod lay;
 mod shape;
+mod story;
 use std::{env, fs, path::Path};
 type P = [f32; 3];
 const VIEWS: usize = 12;
@@ -163,8 +164,8 @@ fn noise(x: f32, y: f32) -> f32 {
     mix(mix(h(fx, fy), h(fx + 1., fy), tx), mix(h(fx, fy + 1.), h(fx + 1., fy + 1.), tx), ty)
 }
 fn main() {
-    for f in ["build.rs", "shape.rs", "src/lay.rs", "src/math.rs"] { println!("cargo:rerun-if-changed={f}"); }
-    let out = env::var("OUT_DIR").unwrap(); let out = Path::new(&out); shape::build(out);
+    for f in ["build.rs", "shape.rs", "src/lay.rs", "src/math.rs", "story.rs", "../story/story.json"] { println!("cargo:rerun-if-changed={f}"); }
+    let out = env::var("OUT_DIR").unwrap(); let out = Path::new(&out); shape::build(out); story::build("../story/story.json", out);
     // The trees take longer, so they are kept from last time unless this file has changed. (The land changes often while it is being worked on.)
     let me = include_str!("build.rs"); let sum = me.bytes().fold(5381u64, |h, b| h.wrapping_mul(33) ^ b as u64).to_string();
     if fs::read_to_string(out.join("trees.sum")).is_ok_and(|s| s == sum) && out.join("trees4.bin").exists() { return; }

@@ -1,4 +1,6 @@
 """Prints what the game on the Playdate reports: playdate-log.py [seconds]. Needs nothing installed."""
+import os as _o, sys as _s
+if _o.path.exists(__import__("os").path.expanduser("~")+"/github/cardputer/wip/QUIET"): _s.exit("QUIET: quiet hours, leave the Playdate alone")
 import glob, os, select, sys, termios, time
 p = glob.glob('/dev/cu.usbmodemPDU*'); assert p, 'No Playdate found'
 f = os.open(p[0], os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK); a = termios.tcgetattr(f)

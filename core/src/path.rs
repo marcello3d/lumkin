@@ -2,24 +2,9 @@
 //! The agreed story is in `STORY-PLAN.md`. The looks of the seven ways in are in `rings.rs`, the cocoon in `cocoon.rs`, the ending in `ending.rs`.
 use super::*;
 
-/// Things learned and lived through, as bits of `Path::can`. All eleven are saved.
-pub const SOFT: u16 = 1; pub const GALE: u16 = 2; pub const SUN: u16 = 4; pub const CLIMB: u16 = 8; pub const GLIDE: u16 = 16; pub const FLY: u16 = 32; pub const HUM: u16 = 64;
-/// The lamp was tried too early. The whole land has said good night.
-pub const TRIED: u16 = 128; pub const ENDED: u16 = 256;
-/// A coat of cocoon silk, and Mr Moss's leave to use boom-nuts.
-pub const COAT: u16 = 512; pub const BOOM: u16 = 1024; pub const ALL: u16 = 0x7ff;
-/// What each neighbour saw on the night the lamp went dark.
-pub const CLUES: [&str; LANDS] = ["", "No wind blew that night. Not a puff!", "The sky whale flew low that night!", "A small round thing lay in the cold", "It went dark the night your egg came", "The lamp hummed before it went dark!", "A Mope is a good night nobody said", "It did not go out. It went IN."];
-/// What is said at a way in that is not open yet.
-const BACK: [&str; LANDS] = ["", "Too steep! Who knows how to climb?", "The bridge is up! Who could leap that?", "Shh. The ferns think it is night", "Rocks! Something should go BOOM here", "Achoo! Running stirs up the fluff", "Yaaawn... your feet turn back to bed", "The gate is singing one note"];
-/// What the arrow says about each land.
-const WAY: [&str; LANDS] = ["", "Climb the cliffs of Highcrag", "Leap the gap with Gale", "Shine at the sleepy ferns", "Boom-nuts for the rockfall!", "Hold E: soft feet through fluff", "Hum past the yawning pools", "Hum the note of the crystal gate"];
-/// And once it is open.
-const GO: [&str; LANDS] = ["", "Back up to windy Highcrag", "Over the bridge to Glassmere", "Past the ferns into Deepwood", "On to the warm Amber Dunes", "Back to Thistledown", "Back to the pools of Croak Fen", "Back to Shard Hollow"];
-/// How many far lights are burning, said when one more is lit.
-const FAR: [&str; LANDS] = ["", "Look! One far light burns again", "Two far lights burn again!", "Three far lights burn again!", "Four far lights burn again!", "Five far lights burn again!", "Only one far light is still dark!", ""];
-/// The gate of Shard Hollow, and the key for its note.
-const SINGS: [&str; 5] = ["The gate sings A. Hold A too!", "The gate sings S. Hold S too!", "The gate sings D. Hold D too!", "The gate sings F. Hold F too!", "The gate sings G. Hold G too!"];
+/// Things learned and lived through, as bits of `Path::can`, what is said about each land, and which skills open it: all of it from `story/story.json`.
+pub use crate::story::{ALL, BOOM, CLIMB, CLUES, COAT, ENDED, FLY, GALE, GLIDE, HUM, SOFT, SUN, TRIED};
+use crate::story::{BACK, FAR, GO, KEYS, SINGS, WAY};
 /// Where the seven neighbours usually are, so that Gale makes room for them.
 const HOSTS: [V3; 7] = [v3(6.5, 0., 47.4), v3(34.2, 0., 9.4), v3(-44.9, 0., 5.5), v3(8., 0., -48.), v3(-29.8, 0., 46.8), v3(-33.3, 0., -34.), v3(42., 0., -36.)];
 /// Where Gale goes when she has been left where nobody can fetch her.
@@ -96,7 +81,7 @@ impl Game {
     /// The note the crystals of Shard Hollow are ringing today.
     pub fn shard_note(&self) -> u8 { (self.days * 3 + 2) % 5 }
     /// Whether what this land asks for has been learned.
-    pub fn way_known(&self, k: usize) -> bool { self.can([0, CLIMB | COAT, GALE, SUN, BOOM, SOFT, HUM, HUM][k]) }
+    pub fn way_known(&self, k: usize) -> bool { self.can(KEYS[k]) }
 
     /// Everything the path does each step of play, indoors and out.
     pub(super) fn story(&mut self, dt: f32, i: &Input) {

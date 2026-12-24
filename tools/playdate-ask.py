@@ -1,4 +1,6 @@
 """Sends one line to the Playdate and prints the answer: playdate-ask.py "version" [seconds] [stop at this text]"""
+import os as _o, sys as _s
+if _o.path.exists(__import__("os").path.expanduser("~")+"/github/cardputer/wip/QUIET"): _s.exit("QUIET: quiet hours, leave the Playdate alone")
 import glob, os, select, sys, termios, time
 f = os.open(glob.glob('/dev/cu.usbmodemPDU*')[0], os.O_RDWR | os.O_NOCTTY | os.O_NONBLOCK); a = termios.tcgetattr(f)
 a[0] = a[1] = a[3] = 0; a[2] = termios.CS8 | termios.CREAD | termios.CLOCAL; termios.tcsetattr(f, termios.TCSANOW, a)

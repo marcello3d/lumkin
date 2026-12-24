@@ -1,4 +1,5 @@
 #!/bin/sh
+[ -f $HOME/github/cardputer/wip/QUIET ] && { echo "NO TIMING: quiet hours. Leave the Playdate alone, do not try again or work around this; finish without it and say what was not timed."; exit 2; }
 # Copies playdate/Lumkin.pdx onto a plugged-in, unlocked Playdate and starts it. Touches nothing else on it.
 cd "$(dirname "$0")/.."
 U=${PLAYDATE_SDK_PATH:-$HOME/Developer/PlaydateSDK}/bin/pdutil

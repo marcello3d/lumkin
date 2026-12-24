@@ -23,6 +23,8 @@ pub mod tex;
 pub mod trees;
 #[cfg(feature = "mono")] pub mod turf;
 pub mod finds;
+/// What `story/story.json` says, as tables. See `core/story.rs`.
+pub mod story { use crate::finds::Want; include!(concat!(env!("OUT_DIR"), "/story.rs")); }
 pub mod homes;
 #[cfg(feature = "mono")] pub mod props;
 pub mod land;

@@ -1,4 +1,5 @@
 #!/bin/sh
+[ -f $HOME/github/cardputer/wip/QUIET ] && { echo "NO TIMING: quiet hours. Leave the Playdate alone, do not try again or work around this; finish without it and say what was not timed."; exit 2; }
 # Builds the speed test from the project copy it is in, runs it on the Playdate and prints the timings: pd-time.sh [nobuild]
 # One at a time across all copies. The Playdate must be plugged in and awake and the Mac unlocked.
 cd "$(dirname "$0")/.."; ROOT=$HOME/github/cardputer; LOCK=$ROOT/wip/playdate.lock

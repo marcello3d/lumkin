@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Lumkin game design</title>
+<meta name="claude:search" content="Lumkin game design: quest graph (puzzle dependency chart), state machines, lands, characters and all their dialogue, drawn from story.json">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;600;700&family=Pixelify+Sans:wght@500;600&display=swap">
+<style>
+:root{--bg:#f2f0f6;--card:#fff;--ink:#2c2438;--soft:#655c75;--line:#d6cfe1;--edge:#8b8099;--moment:#8371bd;--skill:#4d8a36;--land:#cf5f91;--growth:#c22a44;--ending:#a86f00;--mark:#fbe3ee;color-scheme:light}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#1c1725;--card:#282133;--ink:#eee9f5;--soft:#b3a9c4;--line:#463c58;--edge:#8f83a3;--moment:#a998e2;--skill:#83c465;--land:#ee93bb;--growth:#f0697e;--ending:#e3b04b;--mark:#4a2c40;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#1c1725;--card:#282133;--ink:#eee9f5;--soft:#b3a9c4;--line:#463c58;--edge:#8f83a3;--moment:#a998e2;--skill:#83c465;--land:#ee93bb;--growth:#f0697e;--ending:#e3b04b;--mark:#4a2c40;color-scheme:dark}
+*{box-sizing:border-box}html{scroll-behavior:smooth}@media (prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Nunito Sans",system-ui,sans-serif}
+main{max-width:1180px;margin:0 auto;padding:20px 16px 80px}
+h1,h2,h3{line-height:1.2;margin:0}h1,h2{font-family:"Pixelify Sans","Nunito Sans",sans-serif;font-weight:600}h1{font-size:34px}h2{font-size:27px;margin:56px 0 6px;scroll-margin-top:60px}h3{font-size:20px}
+p{margin:.5em 0;max-width:68ch}a{color:inherit}.soft{color:var(--soft)}
+header{display:grid;gap:20px;align-items:center}header img{width:100%;border-radius:8px;image-rendering:pixelated;display:block}
+@media (min-width:760px){header{grid-template-columns:1fr 1fr}}
+nav{position:sticky;top:0;z-index:5;background:var(--bg);display:flex;gap:4px 18px;overflow-x:auto;padding:10px 0;margin-top:14px;border-bottom:1px solid var(--line);white-space:nowrap;scrollbar-width:none}nav a{font-weight:600;text-decoration:none;padding:4px 0}nav a:hover{text-decoration:underline}
+button,input,summary{font:inherit;color:inherit}:focus-visible{outline:3px solid var(--moment);outline-offset:2px}
+.key{display:flex;flex-wrap:wrap;gap:6px 18px;margin:12px 0;font-size:14px}.key span{display:inline-flex;align-items:center;gap:7px}.key svg{flex:none}
+.map{display:grid;gap:16px}.scroll{overflow-x:auto;background:var(--card);border:1px solid var(--line);border-radius:8px}
+.scroll svg{display:block;width:100%;min-width:760px;height:auto}
+svg text{fill:var(--ink);font-family:"Nunito Sans",system-ui,sans-serif}
+.node{cursor:pointer}.node rect{fill:var(--card);stroke-width:2}.node .t{font-weight:700;font-size:16px}.node .s{font-size:13px;fill:var(--soft)}
+.moment{--k:var(--moment)}.skill{--k:var(--skill)}.land{--k:var(--land)}.growth{--k:var(--growth)}.ending{--k:var(--ending)}
+.node rect{stroke:var(--k)}.node .in{stroke-width:1.2;fill:none}.node circle{fill:var(--k)}
+.edge{fill:none;stroke:var(--edge);stroke-width:2}.edge.help{stroke-dasharray:2 5}.edge.either{stroke-dasharray:10 5}.head{fill:var(--edge)}
+.band{fill:var(--bg)}.bandt{font-size:14px;font-weight:700;fill:var(--soft)!important}
+.on .node{opacity:.28}.on .edge,.on .head{opacity:.15}.on .node.near{opacity:1}.on .node.me rect:first-child{fill:var(--mark);stroke-width:3}.on .edge.near{opacity:1;stroke:var(--ink)}.on .edge.near+.head{opacity:1;fill:var(--ink)}
+.node:focus-visible{outline:none}.node:focus-visible rect:first-child{stroke-width:4}
+#info{position:sticky;bottom:10px;background:var(--card);border:2px solid var(--k,var(--line));border-radius:8px;padding:12px 16px;align-self:start}#info p{margin:.35em 0}
+@media (max-width:999px){#info{max-height:44vh;overflow:auto;box-shadow:0 4px 18px #0003}}
+@media (min-width:1000px){.map{grid-template-columns:minmax(0,1fr) 300px}#info{top:64px;bottom:auto}}
+.chips{display:flex;flex-wrap:wrap;gap:6px;margin:4px 0 8px}.chips button,.pick button{border:1px solid var(--line);background:var(--bg);border-radius:6px;padding:5px 10px;cursor:pointer;font-size:14px;min-height:34px}.chips button:hover,.pick button:hover{border-color:var(--ink)}
+.lands{display:grid;gap:14px;margin-top:14px}.lands article{background:var(--card);border:1px solid var(--line);border-radius:8px;overflow:hidden;display:grid}.lands img{width:100%;height:100%;object-fit:cover;max-height:230px;display:block}.lands div{padding:14px 18px}
+@media (min-width:700px){.lands article{grid-template-columns:250px 1fr}.lands img{max-height:none}}
+dl{display:grid;grid-template-columns:max-content 1fr;gap:4px 14px;margin:8px 0 0}dt{color:var(--soft)}dd{margin:0}
+.charts{display:grid;gap:16px;grid-template-columns:repeat(auto-fit,minmax(min(100%,500px),1fr));margin-top:14px}figure{margin:0;background:var(--card);border:1px solid var(--line);border-radius:8px;padding:14px}.wide{overflow-x:auto}figure svg{display:block;width:100%;margin:8px auto 0;height:auto}figcaption p{font-size:15px}
+.st rect{fill:var(--bg);stroke:var(--moment);stroke-width:2}.st .t{font-weight:700;font-size:16px}.st .s,.lab{font-size:14px}.st .s{fill:var(--soft)}
+table{border-collapse:collapse;width:100%;background:var(--card)}th,td{text-align:left;vertical-align:top;padding:8px 12px;border-bottom:1px solid var(--line)}th{color:var(--soft);font-weight:600;font-size:14px}.tab{overflow-x:auto;border:1px solid var(--line);border-radius:8px;margin-top:12px}.tab table{min-width:560px}
+.pick{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:14px 0;position:sticky;top:46px;z-index:4;background:var(--bg);padding:8px 0}.pick input{flex:1 1 220px;min-width:0;padding:8px 12px;border:1px solid var(--line);border-radius:6px;background:var(--card);font-size:16px}.pick button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.who{background:var(--card);border:1px solid var(--line);border-radius:8px;margin:14px 0;overflow:hidden;scroll-margin-top:110px}.faces{display:flex;overflow-x:auto;background:#adb6b5}.faces img{height:180px;display:block;flex:none}.faces:not(.many) img{width:100%;height:100%;min-height:180px;object-fit:cover}
+.top{display:grid}@media (min-width:760px){.top{grid-template-columns:320px 1fr}.faces.many{grid-column:1/-1}.faces.none{display:none}.none+div,.many+div{grid-column:1/-1}}.top>div:last-child{padding:14px 18px}
+.who details{border-top:1px solid var(--line)}summary{cursor:pointer;padding:11px 18px;font-weight:600}.say{padding:0 18px 14px}.say section{padding:10px 0;border-top:1px solid var(--line)}.say section:first-child{border:0}.say h4{margin:0 0 4px;font-size:14px;color:var(--soft);font-weight:600}.say p{margin:3px 0}
+mark{background:var(--mark);color:inherit}
+</style></head><body><main>
+<header><div><h1>Lumkin game design</h1><p><strong>__QUESTION__</strong> Every step, lock, character and line, drawn from the game’s own story file.</p><p class="soft">This gives away the whole story.</p><details><summary style="padding:4px 0">The answer to the mystery</summary><p>__ANSWER__ __IDEA__</p></details></div><img src="img/game.png" alt="Lumkin standing in a meadow of pink blossom trees" width="480" height="270"></header>
+<nav aria-label="On this page"><a href="#quests">Quest graph</a><a href="#lands">Seven lands</a><a href="#states">State machines</a><a href="#extras">Missions and songs</a><a href="#cast">Characters and dialogue</a></nav>
+<h2 id="quests">Quest graph</h2><p>This kind of drawing is called a puzzle dependency chart. An arrow means “this must happen first”. Steps with no arrow between them can be done in any order. Choose a step to see what it needs and what it opens.</p>
+<div class="key">__KEY__</div>
+<div class="map"><div class="scroll">__GRAPH__</div><aside id="info" aria-live="polite"><h3>Choose a step</h3><p class="soft">Its needs and what it opens will show here.</p></aside></div>
+<h2 id="lands">The seven lands</h2><p>Each land is closed by something natural, and a skill gets you past it.</p><div class="lands">__LANDS__</div>
+<h2 id="states">State machines</h2><p>These statecharts show what a thing is doing now, and what makes it change.</p><div class="charts">__CHARTS__</div>
+<h3 style="margin-top:28px">What Lumkin can be busy with</h3><div class="tab"><table><thead><tr><th>Doing</th><th>How it starts</th></tr></thead><tbody>__DOING__</tbody></table></div>
+<h2 id="extras">Missions and songs</h2><p>Six missions follow one another. Each ends at a treasure chest with a coin and a gem.</p><div class="tab"><table><thead><tr><th>Coin</th><th>Asked by</th><th>What they say</th><th>Their clue</th></tr></thead><tbody>__MISSIONS__</tbody></table></div>
+<div class="tab"><table><thead><tr><th>Song</th><th>What it does</th><th>Notes</th></tr></thead><tbody>__SONGS__</tbody></table></div>
+<h2 id="cast">Characters and dialogue</h2><p>“In the game now” is what the current version says. “Newly written” is the richer dialogue, which is not in the game yet. __MISSING__</p><p>The game already takes its skills, locks, missions, songs and land hints from the story file. The spoken lines are listed there too, and will be read from it once the new dialogue goes in.</p>
+<div class="pick"><input id="q" type="search" placeholder="Search all lines" aria-label="Search all lines"><button data-s="" aria-pressed="true">All</button><button data-s="now" aria-pressed="false">In the game now</button><button data-s="next" aria-pressed="false">Newly written</button></div>
+<div id="people"></div>
+</main>
+<script>{
+const D=__DATA__;const $=(s,e=document)=>e.querySelector(s),$$=(s,e=document)=>[...e.querySelectorAll(s)];
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const kinds={moment:'Story moment',skill:'Skill',land:'Land',growth:'Growing up',ending:'Lamp and ending'};
+const step=Object.fromEntries(D.steps.map(s=>[s.id,s])),svg=$('#graph'),info=$('#info');
+const chips=a=>'<div class="chips">'+a.map(i=>`<button data-go="${i}">${esc(step[i].title)}</button>`).join('')+'</div>';
+function show(id){const s=step[id],opens=D.steps.filter(x=>x.needs.includes(id)||x.either.includes(id)).map(x=>x.id),helps=D.steps.filter(x=>x.helps.includes(id)).map(x=>x.id),near=new Set([id,...s.needs,...s.either,...s.helps,...opens,...helps]);
+svg.classList.add('on');$$('.node',svg).forEach(n=>{n.classList.toggle('near',near.has(n.dataset.id));n.classList.toggle('me',n.dataset.id===id)});$$('.edge',svg).forEach(e=>e.classList.toggle('near',e.dataset.a===id||e.dataset.b===id));
+info.className=s.kind;info.innerHTML=`<h3>${esc(s.title)}</h3><p class="soft">${kinds[s.kind]}</p><p>${esc(s.how)}</p>`+(s.needs.length?'<p class="soft">Needs first</p>'+chips(s.needs):'')+(s.either.length?'<p class="soft">One of these is enough</p>'+chips(s.either):'')+(s.helps.length?'<p class="soft">Easier after</p>'+chips(s.helps):'')+(opens.length?'<p class="soft">Opens</p>'+chips(opens):'')+(helps.length?'<p class="soft">Helps with</p>'+chips(helps):'')+'<div class="chips"><button data-go="">Show everything</button></div>'}
+svg.addEventListener('click',e=>{const n=e.target.closest('.node');if(n)show(n.dataset.id)});
+svg.addEventListener('keydown',e=>{const n=e.target.closest('.node');if(n&&(e.key==='Enter'||e.key===' ')){e.preventDefault();show(n.dataset.id)}});
+info.addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(!b)return;if(b.dataset.go){show(b.dataset.go);const n=$(`.node[data-id="${b.dataset.go}"]`,svg),r=n.getBoundingClientRect();if(r.top<70||r.bottom>innerHeight-(innerWidth<1000?info.offsetHeight+20:20))n.scrollIntoView({block:'center',inline:'center'})}else{svg.classList.remove('on');info.className='';info.innerHTML='<h3>Choose a step</h3><p class="soft">Its needs and what it opens will show here.</p>'}});
+const row=(k,v)=>v?`<dt>${k}</dt><dd>${esc(v)}</dd>`:'';
+const put=s=>esc(s.replaceAll('@','Lumkin').replaceAll('#','(number)'));
+let status='',words='';
+function people(){const q=words.toLowerCase();$('#people').innerHTML=D.cast.map(c=>{
+const L=D.lines.filter(l=>l.who===c.id&&(!status||l.status===status)&&(!q||(l.say.join(' ')+' '+l.when+' '+c.name).toLowerCase().includes(q)));if((q||status)&&!L.length)return'';
+const hit=s=>{let t=put(s);if(!q)return t;const i=t.toLowerCase().indexOf(q);return i<0?t:t.slice(0,i)+'<mark>'+t.slice(i,i+q.length)+'</mark>'+t.slice(i+q.length)};
+const group=(st,name)=>{const g=L.filter(l=>l.status===st);return g.length?`<details${q?' open':''}><summary>${name}: ${g.length} ${g.length===1?'moment':'moments'}</summary><div class="say">${g.map(l=>`<section><h4>${hit(l.when)}</h4>${l.say.map(s=>`<p>${hit(s)}</p>`).join('')}</section>`).join('')}</div></details>`:''};
+const p=c.pictures;return`<article class="who" id="who-${c.id}"><div class="top"><div class="faces ${p.length>1?'many':p.length?'':'none'}">${p.map(n=>`<img src="img/${String(n).padStart(2,'0')}.jpg" alt="${esc(c.name)}" width="320" height="180" loading="lazy">`).join('')}</div><div><h3>${esc(c.name)}</h3><p class="soft">${esc(c.role)}. ${esc(c.where)}.</p><p>${esc(c.look)}</p><dl>${row('Wants',c.wants)}${row('Fears',c.fears)}${row('Finds funny',c.funny)}${row('Talks',c.talks)}${row('Loves the words',c.loves)}${row('Never says',c.never)}</dl></div></div>${group('now','In the game now')}${group('next','Newly written')}</article>`}).join('')||'<p>No line has that in it.</p>'}
+$('#q').addEventListener('input',e=>{words=e.target.value.trim();people()});
+$$('.pick button').forEach(b=>b.addEventListener('click',()=>{status=b.dataset.s;$$('.pick button').forEach(x=>x.setAttribute('aria-pressed',x===b));people()}));
+people();
+}</script></body></html>

@@ -47,9 +47,7 @@ pub struct Input { pub x: f32, pub y: f32, pub jump: bool, pub action: bool, pub
 
 /// How loud it is to begin with, and what each step means: every one sounds about as much louder as the one before.
 const LOUD: u8 = 6; const LOUDNESS: [f32; 9] = [0., 0.035, 0.07, 0.125, 0.2, 0.31, 0.46, 0.68, 1.];
-pub const SONGS: [[u8; 6]; 5] = [[0, 2, 3, 4, 3, 1], [2, 3, 2, 1, 0, 1], [4, 3, 1, 2, 0, 0], [0, 3, 1, 4, 2, 4], [0, 4, 0, 3, 0, 1]];
-const SONG_NAMES: [&str; 5] = ["Season Round", "Bloom Jig", "Lantern Lull", "Feather Air", "Whale Call"];
-const SONG_HELP: [&str; 5] = ["turns the season", "wakes the flowers", "dawn or dusk", "makes you light", "calls a friend"];
+pub use crate::story::SONGS; use crate::story::{SONG_HELP, SONG_NAMES};
 /// The letter, or on the Playdate the arrow, that stands for a note on signs out in the land.
 fn sign(n: usize) -> &'static [u8; 5] { #[cfg(feature = "mono")] return crate::mono::shape(KEYS[n]); #[cfg(not(feature = "mono"))] crate::font::glyph(KEYS[n]) }
 /// The note keys. On the Playdate: B held, with down, left, up, right or A.
