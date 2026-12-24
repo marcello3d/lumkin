@@ -167,7 +167,16 @@ fn main() {
     let out = env::var("OUT_DIR").unwrap(); let out = Path::new(&out); shape::build(out);
     // The trees take longer, so they are kept from last time unless this file has changed. (The land changes often while it is being worked on.)
     let me = include_str!("build.rs"); let sum = me.bytes().fold(5381u64, |h, b| h.wrapping_mul(33) ^ b as u64).to_string();
-    if fs::read_to_string(out.join("trees.sum")).is_ok_and(|s| s == sum) && out.join("trees.bin").exists() { return; }
+    if fs::read_to_string(out.join("trees.sum")).is_ok_and(|s| s == sum) && out.join("trees4.bin").exists() { return; }
     let mut bin = vec![]; for kind in 0..2 { let t = Tree::grow(kind); for v in 0..VIEWS { t.paint(v, &mut bin); } }
-    fs::write(out.join("trees.bin"), bin).unwrap(); fs::write(out.join("trees.sum"), sum).unwrap();
+    fs::write(out.join("trees4.bin"), small(&bin)).unwrap(); fs::write(out.join("trees.bin"), bin).unwrap(); fs::write(out.join("trees.sum"), sum).unwrap();
+}
+/// The same trees for the Playdate: half a byte to the texel, first the row ends of all sizes, then in leaf, then bare. Fetching them is most of the work of drawing one there.
+/// In leaf: 0 nothing, 1..=10 leaves from dark to light, 11..=13 bark, 14 bark that could carry snow. Bare: the wood as it is.
+fn small(bin: &[u8]) -> Vec<u8> {
+    let mut out = vec![]; let mut at = 0;
+    while at < bin.len() { for size in SIZES { let (tex, ends) = (&bin[at..at + size * size], &bin[at + size * size..at + size * size + 2 * size]); at += size * size + 2 * size; out.extend(ends);
+        let leaf = |t: u8| if t > 15 { 1 + ((t >> 4) - 1) * 9 / 14 } else { match t { 0 | 14 | 15 => 0, 1..=10 => 11 + (t - 1) * 3 / 10, _ => 14 } };
+        for p in tex.chunks(2) { out.push(leaf(p[0]) | leaf(p[1]) << 4); } for p in tex.chunks(2) { out.push(p[0] & 15 | p[1] << 4); } } }
+    out
 }

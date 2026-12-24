@@ -22,6 +22,33 @@ pub const GOODS: [[Icon; 5]; 3] = [[Icon::BREAD, Icon::BITE, Icon::CHEESE, Icon:
 pub const FOUND: [Icon; 8] = [Icon::COMET, Icon::SHELL, Icon::JAR, Icon::BEETLE, Icon::POCKET, Icon::BUTTON, Icon::COMPASS, Icon::MARBLE];
 pub const EMBLEM: [Icon; 6] = [Icon::SUN, Icon::RAIN, Icon::LEAF, Icon::ROCK, Icon::WIND, Icon::STAR];
 pics! {
+    BERRIES
+        ".......####...."
+        "......######..."
+        ".....#o#o##...."
+        "....#..#......."
+        "...#....#......"
+        "..#......#....."
+        ".####....####.."
+        "######..######."
+        "#oo###..#oo###."
+        "#oo###..#oo###."
+        "######..######."
+        "######..######."
+        ".####....####..";
+    MUSIC
+        "....#########"
+        "....#########"
+        "....#########"
+        "....##.....##"
+        "....##.....##"
+        "....##.....##"
+        "....##.....##"
+        "....##.....##"
+        "..####...####"
+        ".#####..#####"
+        ".####...####."
+        "..##.....##..";
     APPLE
         ".........##...."
         "........###...."

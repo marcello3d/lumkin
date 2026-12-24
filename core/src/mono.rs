@@ -215,9 +215,9 @@ static SHADE: [[u8; 4]; 9] = { const B: [[u8; 4]; 4] = [[0, 8, 2, 10], [12, 4, 1
 /// Shades on characters stay clear of the middle ones, which are noisy.
 static FACE: [u8; 9] = [0, 1, 2, 3, 5, 7, 8, 8, 8];
 /// What to look up for one line of pixels: the shade of land, sky and characters for every brightness, and the 3 by 3 dots of every shade for
-/// each of four pixels in a row: upper line in the lowest bits, the others 16 and 32 bits up.
-#[repr(C)] struct Look { land: [[u8; 128]; 2], sky: [[u8; 128]; 2], face: [u8; 128] }
-type Pat = [[u64; 9]; 4];
+/// each of four pixels in a row: the upper line in the lowest bits, the middle one 16 bits up, the lower one in a word of its own.
+struct Look { land: [[u8; 128]; 2], sky: [[u8; 128]; 2], pats: [Pat; 4], night: bool, /** Brightness and number of the pixels of land and sky that were looked at. */ sum: [(i32, i32); 2] }
+type Pat = [[(u32, u32); 9]; 4];
 /// Whether four pixels are plain: 0 they need a closer look, 1 land, 2 sky. A jump is a depth well in front of the least of its four neighbours.
 /// Safety: `z` points into a row that is neither the first nor the last.
 #[inline(always)] unsafe fn plain(z: *const u16) -> u32 {
@@ -243,44 +243,48 @@ type Pat = [[u64; 9]; 4];
 }
 /// The pixels that need a closer look: wherever the depth jumps. Four of them from `x` on, of the row that `g` and `z` point to. Characters are not among them, see `crisp.rs`.
 /// Safety: `up` and `dn` lead to rows of the same picture.
-#[inline(never)] unsafe fn fine(night: bool, g: *const u8, z: *const u16, up: isize, dn: isize, x: usize, look: &Look, pat: &Pat) -> u64 { unsafe {
+#[inline(never)] unsafe fn fine(g: *const u8, z: *const u16, up: isize, dn: isize, x: usize, look: &Look, pat: &Pat) -> (u32, u32) { unsafe {
     // At the top and bottom of the picture one neighbour is missing, and ground that slopes away would pass for an edge: there only the sides count.
-    let (above, below) = if up != 0 && dn != 0 { (up, dn) } else { (0, 0) }; let (mut g, mut z) = (g.add(x), z.add(x)); let (mut za, mut q) = (*z.offset(-((x > 0) as isize)) as u32, *z as u32); let mut d = 0u64; let line = if night { 7 } else { 0 };
+    let (above, below) = if up != 0 && dn != 0 { (up, dn) } else { (0, 0) }; let (mut g, mut z) = (g.add(x), z.add(x)); let (mut za, mut q) = (*z.offset(-((x > 0) as isize)) as u32, *z as u32); let mut d = (0, 0); let line = if look.night { 7 } else { 0 };
     for x in x..x + 4 { let v = *g as usize >> 1; let zb = *z.offset((x + 1 < W) as isize) as u32; let c = x & 1;
         let s = if q == 0 { look.sky[c][v] } else if edge(q, (za, zb, *z.offset(above) as u32, *z.offset(below) as u32)) { line } else { look.land[c][v] };
-        d = d << 3 | pat[x & 3][s as usize]; za = q; q = zb; g = g.add(1); z = z.add(1); }
+        let p = pat[x & 3][s as usize]; d = (d.0 << 3 | p.0, d.1 << 3 | p.1); za = q; q = zb; g = g.add(1); z = z.add(1); }
     d
 } }
-/// Turns the painted scene and its depths into dots, with outlines where something stands in front of something else.
-/// Four pixels at a time: nearly all of them are plain land or sky, and only need looking up.
-/// Writes the three lines of dots of pixel row `y`, and the letters over them. Safety: `out` holds `STRIDE * PH` bytes.
-#[inline(always)] unsafe fn lay(line: &[[u8; STRIDE]; 3], y: usize, out: *mut u8, i: &Ink) { unsafe {
-    for (r, line) in line.iter().enumerate() { let row = y * 3 + r; let to = out.add(row * STRIDE) as *mut u32; let from = line.as_ptr() as *const u32;
-        if !i.used[row] { for k in 0..STRIDE / 4 { to.add(k).write_unaligned(from.add(k).read_unaligned()); } } else { for (k, (on, white)) in i.on[row].iter().zip(&i.white[row]).enumerate() { to.add(k).write_unaligned(from.add(k).read_unaligned() & !on | white & on); } } }
-} }
+/// Rows of the land made into dots at a time. They wait on the stack, which is quick, until the characters are laid over them, and go into slow memory once, finished; more at a time means fetching the code of each step less often.
+const LOT: usize = 16; type Dots = [[u32; LINE]; LOT * 3];
+// They are written by address, so the last lot must end where the picture does.
+const _: () = assert!(H % LOT == 0 && LOT % 4 == 0 && W % 8 == 0 && W * 3 / 8 <= STRIDE);
 /// The scene itself must not be painted in the Playdate's own picture, though that is quick memory and has the room: while one frame begins, the last is still on
-/// its way to the glass, and half painted ground shone through (seen 2026-12-23). Only finished dots go there, all at once at the end.
-pub fn picture(fb: &[u16], zb: &[u16], out: &mut [u8]) {
-    let (night, seam) = scene(fb, zb, out); let i: &'static Ink = ink(); crate::crisp::lay(out, zb, night, seam, &|y| if i.used[y] { Some(&i.on[y]) } else { None });
-}
-#[inline(never)] fn scene(fb: &[u16], zb: &[u16], out: &mut [u8]) -> (bool, u8) {
-    assert!(fb.len() >= W * H / 2 && zb.len() >= W * H && out.len() >= STRIDE * PH); let out = out.as_mut_ptr(); let (f, z) = (fb.as_ptr() as *const u8, zb.as_ptr()); settle(); let i = ink();
+/// its way to the glass, and half painted ground shone through (seen 2026-12-23). Only finished dots go there.
+pub fn picture(fb: &[u16], zb: &[u16], out: &mut [u8]) { settle(); develop(fb, zb, out); }
+#[inline(never)] fn develop(fb: &[u16], zb: &[u16], out: &mut [u8]) {
+    assert!(fb.len() >= W * H / 2 && zb.len() >= W * H && out.len() >= STRIDE * PH); let (f, z) = (fb.as_ptr() as *const u8, zb.as_ptr()); let i = ink();
     let now = light_now(); let night = unsafe { *core::ptr::addr_of!(SKY) } < 110; let seam = ((80 << 9) / 3 / now.1) as u8;
-    let mut look = Look { land: [[0; 128]; 2], sky: [[0; 128]; 2], face: [0; 128] }; let mut pats: [Pat; 4] = [[[0; 9]; 4]; 4];
-    for (y, p) in pats.iter_mut().enumerate() { for (k, p) in p.iter_mut().enumerate() { for (s, p) in p.iter_mut().enumerate() { for r in 0..3 { let n = SHADE[s][y * 3 + r & 3] as u32 >> 4; let row = n << 8 | n << 4 | n; *p |= ((row >> (9 - 3 * k) & 7) as u64) << (16 * r); } } } }
-    for g in 0..128 { let l = g as i32 * 2 + 1; let at = |t: i32| (t >> 8).clamp(0, 8) as u8; let t = shade(now, l); look.face[g] = FACE[at(t) as usize]; for x in 0..2 { look.land[x][g] = at(t + [-32, 32][x]); look.sky[x][g] = at((l - 90) * 32); } }
-    let (mut sum, mut n, mut up_sum, mut up_n) = (0i32, 0i32, 0i32, 0i32);
-    crate::crisp::shades(&look.face, |s, r| SHADE[s][r] >> 4);
-    for y in 0..H { unsafe {
-        let mut line = [[0u8; STRIDE]; 3]; let at = y * W; let (g, z) = (f.add(at), z.add(at)); let pat = &pats[y & 3]; let (up, dn) = (if y > 0 { -(W as isize) } else { 0 }, if y + 1 < H { W as isize } else { 0 }); let inner = up != 0 && dn != 0;
-        let four = |k: usize| -> u64 { let what = if inner { plain(z.add(k)) } else { 0 }; if what == 0 { return fine(night, g, z, up, dn, k, &look, pat); }
-            let t = if what == 2 { &look.sky } else { &look.land }; let h = (g.add(k) as *const u32).read(); let s = |x: u32| pat[x as usize][t[(x as usize + y) & 1][(h >> (x * 8 + 1) & 127) as usize] as usize]; ((s(0) << 3 | s(1)) << 3 | s(2)) << 3 | s(3) };
-        for k in 0..W / 8 { let (a, b) = (four(k * 8), four(k * 8 + 4)); for (r, line) in line.iter_mut().enumerate() { let w = ((a >> (16 * r)) as u32 & 0xfff) << 12 | (b >> (16 * r)) as u32 & 0xfff; line[k * 3] = (w >> 16) as u8; line[k * 3 + 1] = (w >> 8) as u8; line[k * 3 + 2] = w as u8; } }
-        if y & 3 == 0 { for x in 0..W / 4 { let l = (*g.add(x * 4 + 1) & 0xfe) as i32; if *z.add(x * 4 + 1) == 0 { up_sum += l; up_n += 1; } else { sum += l; n += 1; } } }
-        lay(&line, y, out, i);
-    } }
+    let mut look = Look { land: [[0; 128]; 2], sky: [[0; 128]; 2], pats: [[[(0, 0); 9]; 4]; 4], night, sum: [(0, 0); 2] }; let mut face = [0; 128];
+    for (y, p) in look.pats.iter_mut().enumerate() { for (k, p) in p.iter_mut().enumerate() { for (s, p) in p.iter_mut().enumerate() { let row = |r: usize| { let n = SHADE[s][y * 3 + r & 3] as u32 >> 4; (n << 8 | n << 4 | n) >> (9 - 3 * k) & 7 }; *p = (row(0) | row(1) << 16, row(2)); } } }
+    for g in 0..128 { let l = g as i32 * 2 + 1; let at = |t: i32| (t >> 8).clamp(0, 8) as u8; let t = shade(now, l); face[g] = FACE[at(t) as usize]; for x in 0..2 { look.land[x][g] = at(t + [-32, 32][x]); look.sky[x][g] = at((l - 90) * 32); } }
+    let mut o = core::mem::MaybeUninit::uninit(); let o = crate::crisp::Over::start(&mut o, night, seam, &face, |s, r| SHADE[s][r] >> 4); let mut dots: Dots = [[0; LINE]; LOT * 3];
+    // Safety: the lengths were looked at above.
+    for y in (0..H).step_by(LOT) { unsafe { land(&mut look, f, z, y, &mut dots); o.rows(y * 3..(y + LOT) * 3, dots.as_mut_ptr() as *mut u8, z); put(&dots, y * 3, out.as_mut_ptr(), i); } }
     // What is seen holds the nudges for hue as well; on the whole they brighten the land by this much.
+    let [(sum, n), (up_sum, up_n)] = look.sum;
     unsafe { if n > 0 { let mean = *core::ptr::addr_of!(MEAN); *core::ptr::addr_of_mut!(MEAN) = (mean * 7 + (sum / n - EXTRA * 171 / now.1).max(0)) / 8; } if up_n > 25 { *core::ptr::addr_of_mut!(SKY) = up_sum / up_n; } }
-    (night, seam)
 }
+/// Writes finished rows of dots from row `y` on, and the letters over them. Safety: `out` holds `STRIDE * PH` bytes.
+#[inline(never)] unsafe fn put(dots: &Dots, y: usize, out: *mut u8, i: &Ink) { unsafe {
+    for (r, line) in dots.iter().enumerate() { let row = y + r; let to = out.add(row * STRIDE) as *mut u32;
+        if !i.used[row] { for (k, w) in line.iter().enumerate() { to.add(k).write_unaligned(*w); } } else { for (k, ((on, white), w)) in i.on[row].iter().zip(&i.white[row]).zip(line).enumerate() { to.add(k).write_unaligned(w & !on | white & on); } } }
+} }
+/// Turns `LOT` rows of the painted scene from `y0` on, and their depths, into dots, with outlines where something stands in front of something else.
+/// Four pixels at a time: nearly all of them are plain land or sky, and only need looking up. Safety: `f` and `z` lead to whole pictures.
+#[inline(never)] unsafe fn land(look: &mut Look, f: *const u8, z: *const u16, y0: usize, dots: &mut Dots) { unsafe {
+    for y in y0..y0 + LOT {
+        let at = y * W; let (g, z) = (f.add(at), z.add(at)); let pat = &look.pats[y & 3]; let (up, dn) = (if y > 0 { -(W as isize) } else { 0 }, if y + 1 < H { W as isize } else { 0 }); let inner = up != 0 && dn != 0; let line = dots.as_mut_ptr().add((y - y0) * 3) as *mut u8;
+        let four = |k: usize| -> (u32, u32) { let what = if inner { plain(z.add(k)) } else { 0 }; if what == 0 { return fine(g, z, up, dn, k, look, pat); }
+            let t = if what == 2 { &look.sky } else { &look.land }; let h = (g.add(k) as *const u32).read(); let s = |x: u32| *pat[x as usize].get_unchecked(t[(x as usize + y) & 1][(h >> (x * 8 + 1) & 127) as usize] as usize); let ((a, i), (b, j), (c, k), (d, l)) = (s(0), s(1), s(2), s(3)); (((a << 3 | b) << 3 | c) << 3 | d, ((i << 3 | j) << 3 | k) << 3 | l) };
+        for k in 0..W / 8 { let (a, b) = (four(k * 8), four(k * 8 + 4)); let at = line.add(k * 3); let put = |r: usize, w: u32| { let to = at.add(r * STRIDE); *to = (w >> 16) as u8; *to.add(1) = (w >> 8) as u8; *to.add(2) = w as u8; }; put(0, (a.0 & 0xfff) << 12 | b.0 & 0xfff); put(1, a.0 >> 16 << 12 | b.0 >> 16); put(2, a.1 << 12 | b.1); }
+        if y & 3 == 0 { for x in 0..W / 4 { let l = (*g.add(x * 4 + 1) & 0xfe) as i32; let s = &mut look.sum[(*z.add(x * 4 + 1) == 0) as usize]; s.0 += l; s.1 += 1; } }
+    }
+} }
 const EXTRA: i32 = 18;

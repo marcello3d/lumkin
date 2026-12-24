@@ -414,10 +414,9 @@ impl World {
         let away = g.eye.x * g.eye.x + g.eye.z * g.eye.z; let here = |g: &Gfx, p: V3, r: f32, far: f32| { let d = p - g.eye; d.x * d.x + d.z * d.z < far * far && g.sees(p, r) };
         if away < 64. * 64. { for (i, b) in BUSHES.iter().enumerate() {
             if !here(g, *b, 1.2, 42.) { continue; }
-            let m = M::trans(v3(b.x, self.floor(b.x, b.z) + 0.25, b.z)).ry(i as f32 * 2.0);
-            foliage(g, &m, v3(0.72, 0.56, 0.64), self.tint(&BUSH, 0, b.x, b.z), 8, 5, i as u32 + 90);
-            let s = clamp(fruit[i], 0., 1.);
-            if s > 0.15 { for k in 0..5 { let a = k as f32 * 1.256; ell(g, &m.at(v3(0.6 * cos(a), 0.18 + 0.1 * sin(a * 2.), 0.54 * sin(a))), v3(0.13, 0.14, 0.13) * s, rgb(0xc23a2c), 5, 3, 0.12); } }
+            let p = v3(b.x, self.floor(b.x, b.z), b.z); let k = crate::bush::far_size(g, (p - g.eye).dot(g.fw));
+            foliage(g, &M::trans(p + v3(0., 0.28 * k, 0.)).ry(i as f32 * 2.0), v3(0.84, 0.62, 0.78) * k, crate::bush::leaf(fruit[i] >= 1., self.tint(&BUSH, 0, b.x, b.z)), 9, 5, i as u32 + 90);
+            crate::bush::stalks(g, i, p, fruit[i], t);
         } }
         if here(g, TOWER + v3(0., 4., 0.), 4., 95.) {
         // Lamp tower.

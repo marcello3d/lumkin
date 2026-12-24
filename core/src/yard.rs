@@ -113,8 +113,8 @@ impl World {
     #[inline(never)] fn old_isle(&self, g: &mut Gfx, l: &Lit, t: f32, lamp: f32, night: f32, fruit: &[f32; BUSHES.len()], learned: u8, near: usize) {
         let away = g.eye.x * g.eye.x + g.eye.z * g.eye.z; if away > 100. * 100. { return; } let here = |g: &Gfx, p: V3, r: f32, far: f32| { let d = p - g.eye; d.x * d.x + d.z * d.z < far * far && g.sees(p, r) }; let up = v3(0., 1., 0.);
         for (i, b) in BUSHES.iter().enumerate() { if !here(g, *b, 1.2, 42.) { continue; }
-            let p = v3(b.x, self.floor(b.x, b.z) + 0.25, b.z); lump(g, l, p, 0.72, 0.56, 0.3, self.tint(&BUSH, 0, b.x, b.z), 0., LEAFY);
-            let s = clamp(fruit[i], 0., 1.); if s > 0.15 { for k in 0..5 { let a = k as f32 * 1.256; lump(g, l, p + g.rt * (0.52 * cos(a)) + up * (0.1 + 0.3 * sin(a)), 0.13 * s, 0.14 * s, 0.4, rgb(0xc23a2c), 0.12, SMOOTH); } }
+            let p = v3(b.x, self.floor(b.x, b.z), b.z); let k = crate::bush::far_size(g, (p - g.eye).dot(g.fw)); let ripe = fruit[i] >= 1.;
+            let (y, tall) = crate::bush::mound(g, p, ripe); lump(g, l, p + up * (y * k), 0.86 * k, tall * k, 0.3, crate::bush::leaf(ripe, self.tint(&BUSH, 0, b.x, b.z)), 0., LEAFY); crate::bush::stalks(g, i, p, fruit[i], t);
         }
         if here(g, TOWER + up * 4., 4., 95.) {
             let b = v3(TOWER.x, self.floor(TOWER.x, TOWER.z) - 0.2, TOWER.z); let (cream, blue) = (rgb(0xc9bda6), rgb(0x5f7f85)); let glass = rgb(0x8c8674).lerp(rgb(0xffdf8a), clamp(lamp * 3., 0., 1.));

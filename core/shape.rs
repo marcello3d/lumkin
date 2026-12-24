@@ -182,8 +182,10 @@ pub fn build(out: &Path) {
         if m.h[k - 1] > 0 && m.h[k + 1] > 0 && m.h[k - N] > 0 && m.h[k + N] > 0 { tilt[k] = (h(k - 1) - h(k + 1), h(k - N) - h(k + N)); }
         let (a, b) = (i as i32 - 96, j as i32 - 96); let v = (hash(if (0..96).contains(&a) && (0..96).contains(&b) { (a * 128 + b) as u32 } else { (i * 512 + j) as u32 + 40_000 }) * 7.99) as u32;
         words[k] = m.h[k] | m.kind[k] << 10 | v << 14 | (clamp((m.ao[k] - 0.3) * 11.4, 0., 7.) as u32) << 17 | slope6(tilt[k].0) << 20 | slope6(tilt[k].1) << 26; } }
+    // The Playdate's painter does water too: cells under it, and those round the shore, get a kind of their own there.
+    let mono = std::env::var("CARGO_FEATURE_MONO").is_ok(); if mono { for j in 0..N { for i in 0..N { let w = &mut words[j * N + i]; if *w & 1023 != 0 && LOW + (*w & 1023) as f32 * UNIT < WATER + 0.25 && wet(spot(i), spot(j), 0.8) { *w = *w & !(15 << 10) | 13 << 10; } } } }
     for _ in 0..2 { let was = words.clone(); for j in 1..N - 1 { for i in 1..N - 1 { let k = j * N + i; if was[k] == 0 { for q in [k + 1, k - 1, k + N, k - N, k + N + 1, k - N - 1, k + N - 1, k - N + 1] { if was[q] != 0 { words[k] = was[q] & !1023; break; } } } } } }
-    let mut bin = vec![0u8; N * N * 4]; for j in 0..N { for i in 0..N { let k = ((j >> 1) * (N / 4) + (i >> 2)) * 8 + (j & 1) * 4 + (i & 3); bin[k * 4..k * 4 + 4].copy_from_slice(&words[j * N + i].to_le_bytes()); } }
+    let row = N / 4 + mono as usize; let mut bin = vec![0u8; row * N * 16]; for j in 0..N { for i in 0..N { let k = ((j >> 1) * row + (i >> 2)) * 8 + (j & 1) * 4 + (i & 3); bin[k * 4..k * 4 + 4].copy_from_slice(&words[j * N + i].to_le_bytes()); } }
     fs::write(out.join("cells.bin"), bin).unwrap();
 
     // The coarse map: heights fitted so that straight lines between them come as close to the real ground as they can.
@@ -196,10 +198,10 @@ pub fn build(out: &Path) {
     let mut bin = vec![0u8; F * F]; let mut looks = vec![0u32; F * F];
     for q in 0..F { for p in 0..F {
         if land[q * F + p] { bin[q * F + p] = clamp((c[q * F + p] - LOW) / (UNIT * 2.5) + 0.5, 1., 255.) as u8; }
-        let (mut share, mut tone, mut lean, mut all) = ([0f32; KINDS], 0f32, (0f32, 0f32), 0f32);
+        let (mut share, mut tone, mut lean, mut all) = ([0f32; KINDS + 1], 0f32, (0f32, 0f32), 0f32);
         for b in -3i32..4 { for a in -3i32..4 { let (i, j) = (p as i32 * 4 + a, q as i32 * 4 + b); if i < 0 || j < 0 || i >= N as i32 || j >= N as i32 { continue; } let k = j as usize * N + i as usize; if words[k] == 0 { continue; } let w = ((4 - a.abs()) * (4 - b.abs())) as f32; let v = words[k];
             all += w; share[(v >> 10 & 15) as usize] += w; tone += w * (0.88 + 0.034 * (v >> 14 & 7) as f32) * (0.3 + 0.1 * (v >> 17 & 7) as f32); lean.0 += w * tilt[k].0; lean.1 += w * tilt[k].1; } }
-        if all == 0. { continue; } let mut order: Vec<usize> = (0..KINDS).collect(); order.sort_by(|a, b| share[*b].total_cmp(&share[*a])); let (a, b) = (order[0], order[1]);
+        if all == 0. { continue; } let mut order: Vec<usize> = (0..KINDS + 1).collect(); order.sort_by(|a, b| share[*b].total_cmp(&share[*a])); let (a, b) = (order[0], order[1]);
         looks[q * F + p] = a as u32 | (b as u32) << 4 | ((share[b] / (share[a] + share[b]) * 30.) as u32).min(15) << 8 | (clamp(tone / all * 200., 1., 255.) as u32) << 12 | slope6(lean.0 / all) << 20 | slope6(lean.1 / all) << 26;
     } }
     // Past the coarse edge too, colours carry on for one more cell.

@@ -255,6 +255,8 @@ impl Game {
         let (s, of) = WISHES[self.wish_kind()]; g.text("Today:", x, y, 1, rgb(0xff9fc4)); let x = g.text(s, x + 42, y, 1, rgb(0xfffaf0)) + 6; if self.fun.wish_n >= 99 { g.text("done!", 200, y, 1, rgb(0x9fe07a)); } else if of > 1 { let b = [b'0' + self.fun.wish_n.min(9), b'/', b'0' + of]; let _ = x; g.text(core::str::from_utf8(&b).unwrap_or(""), 212, y, 1, rgb(0xb8b4d8)); }
     }
     pub(super) fn mope_by(&self) -> bool { self.fun.mopes.iter().any(|m| { let d = m.p - self.pos; m.on && d.dot(d) < EAR }) }
+    /// A Mope close by wants a note: the note, how many it has heard, how many it wants.
+    pub(super) fn mope_wants(&self) -> Option<(usize, usize, usize)> { if self.room > 0 { return None; } self.fun.mopes.iter().find(|m| { let d = m.p - self.pos; m.on && m.glad <= 0. && d.dot(d) < EAR }).map(|m| (m.tune[m.at as usize % 3] as usize, m.at as usize, m.n as usize)) }
     pub(super) fn vine_here(&self) -> bool { let c = GIFTS[0]; let (dx, dz) = (self.pos.x - c.x, self.pos.z - c.z); self.room == 0 && self.act == Act::Free && !self.mount && self.week() == 0 && self.gift > 0 && self.grow >= 1. && dx * dx + dz * dz < 2.6 && self.pos.y < self.world.floor(c.x, c.z) + 6. }
     // ---- chests that run ----
     pub(super) fn chest_at(&self, k: usize) -> V3 { if self.fun.dash_k as usize == k && self.fun.dashes > 0 { self.fun.dash } else { CHESTS[k] } }
@@ -370,6 +372,9 @@ impl Game {
         let n = self.fun.puffs.count_ones(); let mut fell = false; for _ in 0..500 { self.update(1. / 30., &Input::default()); if self.fade > 0.85 { fell = true; } } (n, self.grounded && !fell)
     }
     pub fn setup_mope(&mut self, x: f32, z: f32, n: u8) { self.fun.mopes[0] = Mope { p: v3(x, self.world.floor(x, z), z), tune: [0, 3, 1], n, on: true, ..NO }; }
+    /// For pictures: the pet `r` metres from berry bush `k`, on the side `a`, facing it; all bushes grown this far.
+    pub fn setup_bush(&mut self, k: usize, r: f32, a: f32, grown: f32) { let c = BUSHES[k % 7]; self.pos = v3(c.x + r * cos(a), 0., c.z + r * sin(a)); self.pos.y = self.world.floor(self.pos.x, self.pos.z); self.fruit = [grown; BUSHES.len()]; self.setup_look(c.x, c.z); }
+    pub fn setup_hungry(&mut self, full: f32) { self.tummy = full; }
     pub fn setup_duel(&mut self) { self.duel_start(); }
     /// Nap in one of several ways with a direction held throughout: (fell asleep, furthest drift asleep, seconds asleep, drift in the second after waking).
     pub fn try_nap(&mut self, how: u8, x: f32, y: f32, run: usize) -> (bool, f32, f32, f32) {

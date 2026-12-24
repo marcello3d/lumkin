@@ -186,7 +186,7 @@ impl Player {
     // ---- songs ----
     pub fn sing(&mut self, s: usize) { self.free(); self.rest(0.2); for n in SONGS[s] { self.tick(Input { notes: 1 << n, ..Default::default() }); self.tick(Input::default()); self.tick(Input::default()); } }
     fn stone(&mut self, s: usize) {
-        self.on_foot(); self.walk(STONES[s], 1.7); if !self.press("E: listen") { if self.g.learned >> s & 1 == 0 && !(self.odd && self.g.gale_bun()) { let t = format!("stone {s} at {:?}, Gale {:?}: hint is '{}'", (STONES[s].x, STONES[s].z), (self.g.steed.x, self.g.steed.z), self.hint()); self.bad(t); } return; }
+        self.on_foot(); self.walk(STONES[s], 1.7); if !self.press(if self.g.learned >> s & 1 == 0 { "E: learn a song" } else { "E: listen" }) { if self.g.learned >> s & 1 == 0 && !(self.odd && self.g.gale_bun()) { let t = format!("stone {s} at {:?}, Gale {:?}: hint is '{}'", (STONES[s].x, STONES[s].z), (self.g.steed.x, self.g.steed.z), self.hint()); self.bad(t); } return; }
         self.rest(3.8); for _ in 0..3 { if let Act::Learn(_) = self.g.act { for n in SONGS[s] { self.tick(Input { notes: 1 << n, ..Default::default() }); self.rest(0.2); } } } self.free();
     }
     /// To the islet by air: a run, a leap, wings if there are any.

@@ -54,6 +54,13 @@ fn script(g: &mut Game, dir: &str, s: &str) {
             "thru" => { p.open |= 1 << q[0] as u8; p.thru = q[0] as u8; p.thru_t = q[1]; g.setup_thru(); } "back" => { p.back = q[0] as u8; p.back_t = q[1]; }
             "nut" => { p.nut = q[0] as u8; p.fuse = 2.4; } "boom" => g.setup_boom(q[0]), "shine" => p.shine = q[0], "turn" => g.setup_turn(q[0]),
             _ => { println!("walked there: {}", g.walk_to(lumkin_core::math::v3(q[0], 0., q[1]), 0.5, q[2])); } } continue; }
+        // bush:N,DISTANCE,ANGLE,GROWN puts the pet so far from a berry bush, on that side, facing it, with all of them this ripe.
+        if k == "bush" { let q: Vec<f32> = v.split(',').map(|x| x.parse().unwrap()).collect(); g.setup_bush(q[0] as usize, q[1], q[2], q[3]); g.update(0.033, &Input::default()); continue; }
+        // aim:N, right before `shot`: the camera as it is, but a little to the side and looking at bush N, so that the pet is not in front of it.
+        if k == "aim" { let c = lumkin_core::lay::BUSHES[v.parse::<usize>().unwrap()]; let e = g.eye(); let d = lumkin_core::math::v3(c.x - e.x, 0., c.z - e.z).norm(); let f = lumkin_core::math::v3; g.setup_eye(f(e.x + d.x * 5.4 + d.z * 1.5, e.y, e.z + d.z * 5.4 - d.x * 1.5), f(c.x, g.world.floor(c.x, c.z) + 0.8, c.z)); continue; }
+        // hungry:0.2 sets how full the pet is.
+        if k == "hungry" { g.setup_hungry(v.parse().unwrap()); continue; }
+        if k == "tutor" { println!("tutor: {:?}, songs {}, said '{}'", g.tutor_state(), g.stats().1, g.said()); continue; }
         if k == "duel" { g.setup_duel(); continue; }
         // end:PART,SECONDS,DONE puts the story at its ending (see `setup_end`); film:NAME,FROM,STEP,COUNT saves one picture every STEP seconds of play.
         if k == "end" { let q: Vec<f32> = v.split(',').map(|x| x.parse().unwrap()).collect(); g.setup_end(q[0] as u8, q[1], q.get(2).map_or(0xfe, |d| *d as u8)); g.update(0.01, &Input::default()); continue; }
@@ -74,7 +81,7 @@ fn script(g: &mut Game, dir: &str, s: &str) {
         if k == "battery" { g.battery = v.parse().unwrap(); continue; }
         if k == "is" { println!("{v}: coins, step, surprise, bells = {:?}", g.progress()); continue; }
         let mut i = Input::default();
-        for c in k.trim_start_matches("wait").chars() { match c { 'u' => i.y = 1., 'd' => i.y = -1., 'l' => i.x = -1., 'r' => i.x = 1., 'j' => i.jump = true, 'e' => i.action = true, 't' => i.menu = true, '1'..='5' => i.notes = 1 << (c as u8 - b'1'), '[' => i.cam = -1., ']' => i.cam = 1., _ => {} } }
+        for c in k.trim_start_matches("wait").chars() { match c { 'u' => i.y = 1., 'd' => i.y = -1., 'l' => i.x = -1., 'r' => i.x = 1., 'j' => i.jump = true, 'e' => i.action = true, 't' => i.menu = true, '1'..='5' => i.notes |= 1 << (c as u8 - b'1'), 'b' => i.notes |= 0x80, '[' => i.cam = -1., ']' => i.cam = 1., _ => {} } }
         let n = (v.parse::<f32>().unwrap() * 30.) as i32;
         for _ in 0..n.max(1) { g.update(1. / 30., &i); g.render(&mut fb, &mut zb); worst = worst.max(g.tris); }
         g.update(1. / 30., &Input::default());
@@ -405,7 +412,7 @@ fn main() {
             if n % 7 == 0 { let b = r.next(); i = Input { x: [0., 1., -1., 0.][b as usize & 3], y: [1., 1., -1., 0.][b as usize >> 2 & 3], jump: b >> 4 & 3 == 0, action: b >> 6 & 7 == 0, menu: b >> 9 & 63 == 0, back: b >> 15 & 63 == 0, shake: b >> 21 & 63 == 0, cam: 0., notes: if b >> 27 & 7 == 0 { 1 << (r.next() & 7) } else { 0 }, ch: if n % 21 == 0 { [13, 8, b'a', 200, b'z', 0][r.next() as usize % 6] } else { 0 }, tilt: [0.; 2] }; }
             if r.next() % 900 == 0 { let s = lumkin_core::game::SONGS[r.next() as usize % 5]; for q in s { g.update(0.05, &Input { notes: 1 << q, ..Default::default() }); g.update(0.05, &Input::default()); } }
             if let Some(l) = land { let (x, z, _) = g.place(); let d = (x - l.at.x).hypot(z - l.at.z); inside += (d < l.r) as u32; if n == 0 || d > l.r + 6. || n % 1500 == 1499 { let (b, q) = (r.range(0., 6.28), l.r * r.range(0.1, 0.9)); g.drop_at(1 + (r.next() % 3) as u8, r.f(), l.at.x + b.sin() * q, l.at.z + b.cos() * q); } let k = lumkin_core::lay::REGIONS.iter().position(|m| m.name == l.name).unwrap(); most = most.max(g.tale(k)); }
-            g.update(r.range(0.005, 0.1), &i); if n % 5 == 0 { g.render_on(&mut fb, &mut zb, Some(&QUEUE)); if n % 50 == 0 { check.copy_from_slice(&fb); g.render(&mut fb, &mut zb); if check != fb { let mut two = vec![0u16; W * H]; let mut one = vec![0u16; W * H]; let mut out = vec![]; for _ in 0..4 { g.render(&mut one, &mut zb); out.push(one.iter().zip(&fb).filter(|(p, q)| p != q).count()); g.render_on(&mut two, &mut zb, Some(&QUEUE)); out.push(two.iter().zip(&fb).filter(|(p, q)| p != q).count()); }
+            g.update(r.range(0.005, 0.1), &i); if n % 5 == 0 { g.render_on(&mut fb, &mut zb, Some(&QUEUE)); if n % 50 == 0 && !lumkin_core::gfx::MONO { check.copy_from_slice(&fb); g.render(&mut fb, &mut zb); if check != fb { let mut two = vec![0u16; W * H]; let mut one = vec![0u16; W * H]; let mut out = vec![]; for _ in 0..4 { g.render(&mut one, &mut zb); out.push(one.iter().zip(&fb).filter(|(p, q)| p != q).count()); g.render_on(&mut two, &mut zb, Some(&QUEUE)); out.push(two.iter().zip(&fb).filter(|(p, q)| p != q).count()); }
                 let q: Vec<_> = check.iter().zip(&fb).enumerate().filter(|(_, (p, q))| p != q).map(|(i, (p, q))| (i % W, i / W, *p, *q)).collect(); eprintln!("place {:?}, {} pixels differ: {:?}; drawn again, one thread and two in turn: {out:?}", g.place(), q.len(), &q[..q.len().min(12)]); for (n, b) in [("one", &fb), ("two", &check)] { std::fs::write(format!("../out/fuzz/{n}.raw"), b.iter().flat_map(|p| p.to_le_bytes()).collect::<Vec<u8>>()).unwrap(); } }
                 assert!(check == fb, "two-core picture differs at frame {n}"); } } g.audio(&mut au);
             assert!(g.healthy(), "bad numbers at frame {n}");

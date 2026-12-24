@@ -35,7 +35,7 @@ fn input(p: &mut Pad, i: &In, scene: Scene, holds: bool, bridge: bool) -> Input 
     if scene != Scene::Play || !on(B) { p.hold = false; } else if holds && !p.b_used { p.hold = true; }
     if on(B) && !p.hold {
         const NOTE: [(u32, u8); 5] = [(DOWN, 0), (LEFT, 1), (UP, 2), (RIGHT, 3), (A, 4)];
-        for (b, n) in NOTE { if on(b) { p.b_used = true; o.notes |= 1 << n; } }
+        o.notes = crate::game::tutor::HELD; for (b, n) in NOTE { if on(b) { p.b_used = true; o.notes |= 1 << n; } }
     } else {
         o.x = on(RIGHT) as i32 as f32 - on(LEFT) as i32 as f32; o.y = on(UP) as i32 as f32 - on(DOWN) as i32 as f32;
         o.jump = on(A);
