@@ -29,3 +29,7 @@ The Cardputer version needs the `esp` Rust toolchain (`tools/deploy.sh build` bu
 ## Credits
 
 Made by Marcello with Claude. The parts used from others are listed with their licenses in `site/notices.txt`; the motion sensor's setup data in `device/src/bmi270_config.rs` is Copyright (c) 2023 Bosch Sensortec GmbH, under the BSD 3-Clause license.
+
+## License
+
+The code is under the [MIT license](LICENSE). The story, characters, pictures and music are under [CC BY-NC-SA 4.0](LICENSE-STORY.md): share them with credit, but do not sell them.

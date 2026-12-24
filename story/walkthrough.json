@@ -1,0 +1,47 @@
+{
+"about": "How to play, step by step, for the design page (tools/story-page.py). The hint gives nothing away; the steps give the answer. In braces: use, jump, menu, walk, look are the keys of either machine, and {n:GFSDAA} is notes by their Cardputer letters. pictures are made by tools/story-shots.py.",
+"chapters": [
+{"title": "Chapter 1: A very small beginning", "steps": [
+ {"title": "The egg", "hint": "It is cold, and it likes company.", "picture": "hatch", "do": ["Tap any keys until the bar is full and the egg hatches.", "Give your Lumkin a name."]},
+ {"title": "Somebody is calling", "hint": "Follow the arrow at the left of the screen. It always knows what comes next.", "picture": "keeper", "do": ["Walk to the Keeper, beside your house under the tower.", "Press {use} to talk, and {use} again for more.", "You learn why nobody can sleep, and you get the map. Open it with {menu}."]},
+ {"title": "Your first treasure", "hint": "Hungry children learn nothing. Who sells food around here?", "picture": "pip", "do": ["Go into the school, the house with the blue roof, and talk to Miss Fern. Her class wants bread.", "Pick up golden bells on the way; bread costs two.", "Buy the bread from Pip in the shop with the red awning, and take it to Miss Fern."]},
+ {"title": "The far west", "hint": "West is to the left on your map.", "picture": "chest", "do": ["Walk west from the meadow, almost to the edge of the home isle.", "Stand beside the treasure chest and press {use}. Inside is the Sun Coin."]},
+ {"title": "Stones that hum", "hint": "Some of the tall stones are not quite silent.", "picture": "song", "do": ["Stand at a humming stone and press {use} to listen.", "Play the notes back, one at a time, as the big sign shows them.", "Four of the five stones are on the home isle. You will need all five songs one day, so learn them whenever you like."]},
+ {"title": "Miss Fern’s secret", "hint": "It is nap time. How would a mouse cross the room?", "picture": "soft", "do": ["Once you have the Sun Coin, talk to Miss Fern in the school again.", "Keep {use} held down and walk across the room.", "If somebody wakes up, start again, more softly."]}
+]},
+{"title": "Chapter 2: Out of the meadow", "steps": [
+ {"title": "The white drifts", "hint": "Anything that runs makes them fly up. Remember nap time.", "picture": "fluffgate", "do": ["Follow the arrow north-west to the wall of white fluff.", "Hold {use} and walk slowly through it."]},
+ {"title": "Three hot buns", "hint": "They will not stay warm for long, so look where the doors are first.", "picture": "buns", "do": ["Talk to Crumb beside the oven.", "Carry the buns to the three round houses. If one goes cold, Crumb swaps it for free.", "Go back and tell Crumb. Something happens to your back!"]},
+ {"title": "The shy sky colt", "hint": "She runs from loud feet, and she has a sweet tooth.", "picture": "gale", "do": ["You now carry a bun for Gale. Find her on the home isle.", "Hold {use} and tiptoe up to her, then press {use}.", "From now on, press {use} beside her to ride."]},
+ {"title": "The cold lantern", "hint": "Another bun, for somebody who is always outside in the evening.", "picture": "sunrise", "do": ["Talk to the Keeper, who gets the second bun.", "Stay close to the lantern, stand still and hold {use} until you shine."]},
+ {"title": "The deep gap", "hint": "Your legs are too short. Whose are not?", "picture": "gap", "do": ["Ride Gale east, to the raised bridge.", "Gallop at the gap and hold {jump} to leap.", "On the far side, use the crank with {use} to let the bridge down. On a Playdate you can turn the real crank."]},
+ {"title": "Three lost lamps", "hint": "They float, and they follow whoever finds them.", "picture": "land-glass", "do": ["Talk to Ollo, the ferry newt, near the bridge.", "Swim to each of the three paper lamps and touch it.", "Lead them to the post on the isle in the lake, then tell Ollo."]},
+ {"title": "The ferns that sleep", "hint": "They think it is night. Who taught you about mornings?", "picture": "ferns", "do": ["Go west to the wall of curled ferns.", "Stand still and hold {use} until you shine."]},
+ {"title": "Hide and seek", "hint": "One giggles, one glows, and one forgot about its hat.", "picture": "land-wood", "do": ["Talk to Nana Burr at the hollow tree.", "Look for the three Nibs around the wood. Play any note and they hum back.", "Lead them home. They teach you to climb, for later."]}
+]},
+{"title": "Chapter 3: Too much light", "steps": [
+ {"title": "Try the lamp", "hint": "There is a song for lamps, and a tower that needs one.", "picture": "flicker", "do": ["Learn Lantern Lull at the humming stone in the north-west of the home isle, if you have not yet.", "Finish the first three lands: Thistledown, Glassmere and Deepwood.", "Stand at the tower and play {n:GFSDAA}. It does not go as planned!"]},
+ {"title": "Something soft", "hint": "What do caterpillars do when they are too small?", "picture": "cocoon", "do": ["Go back to Thistledown and gather three tufts of fluff. Hold {use} and tiptoe, or they blow away.", "Eat berries until the apple bar is more than half full, and nap in your nest until the moon bar is too. If the heart bar is very low, play a little.", "Press {use} at the foot of the tower, and watch."]}
+]},
+{"title": "Chapter 4: A new season", "steps": [
+ {"title": "Something warm to wear", "hint": "You left a lot of silk behind, and you know somebody clever with their paws.", "picture": "land-thistle", "do": ["Talk to Crumb in Thistledown, who knits you a coat."]},
+ {"title": "The cliff in the north", "hint": "The Nibs showed you how. Just keep walking.", "picture": "cliff", "do": ["Go north to the cliffs of Highcrag.", "Walk straight into the cliff and keep going until you are up."]},
+ {"title": "Three torn tails", "hint": "Each one is a little lower than the last.", "picture": "land-crag", "do": ["Follow the winding path to the top and talk to Wick, who teaches you to glide.", "Jump off, hold {jump}, and glide through the three tails.", "Glide into the rising wind to get back up, then give the tails to Wick."]},
+ {"title": "The rocks in the south", "hint": "Mr Moss likes loud things.", "picture": "nuts", "do": ["Talk to Mr Moss, by the ring of old stones on the home isle.", "Go south to the bush beside the rocks, and pick up a boom-nut with {use}."]},
+ {"title": "Boom!", "hint": "Roll it, do not hold it.", "picture": "rocks", "do": ["Carry the nut right up to the rocks and press {use} to roll it.", "Run back a few steps and wait for the bang."]},
+ {"title": "Stones that sing", "hint": "Only the glowing one, and only upward.", "picture": "land-dunes", "do": ["Talk to Oona Slow in the middle of the dunes.", "Hop the eight stones from the lowest to the highest, always onto the one that glows. If you fall, only the last one goes dark.", "Go and tell Oona."]}
+]},
+{"title": "Chapter 5: Up in the air", "steps": [
+ {"title": "The fifth song", "hint": "One stone hums where nobody can walk.", "picture": "islet", "do": ["The last stone stands on a small floating islet in the south-east.", "Glide across from the edge of the home isle. If you cannot glide yet, play Feather Air, {n:AFSGDG}, and leap while it makes you light.", "Learn Whale Call there."]},
+ {"title": "A very big friend", "hint": "You have just learned how to call.", "picture": "whale", "do": ["Out in the open, play Whale Call: {n:AGAFAS}.", "When the whale is here, press {use} to ride.", "Afterwards you can fly: hold {jump}."]},
+ {"title": "Seven moonseeds", "hint": "Two are wet, some are high, and one is right above your bed.", "picture": "seed", "do": ["All seven are on or near the home isle: in the pond, in the lake, on top of the tower, above the hill in the east, in the trees of the north-west, on the way to the islet, and over your own roof.", "Once you have all five songs, the map shows the ones still missing."]},
+ {"title": "The biggest sigh", "hint": "It is not angry. Nobody ever said good night to it.", "picture": "duel", "do": ["With all five songs and all seven moonseeds, play Lantern Lull at the tower: {n:GFSDAA}.", "The Great Mope wakes up. Copy its three tunes, two notes each.", "Then hold one note and hum with it, until the sigh turns into a hum."]}
+]},
+{"title": "Chapter 6: Good night", "steps": [
+ {"title": "Pools that yawn", "hint": "Yawning is catching, but nobody can yawn and hum.", "picture": "yawns", "do": ["Go south-west to Croak Fen.", "Hold one note, any note, and walk in while you hum."]},
+ {"title": "The choir", "hint": "Listen first. Each singer has a different tune.", "picture": "land-fen", "do": ["Talk to Bulla.", "Go to each of the three singers, listen, and play the notes back.", "Go back to Bulla."]},
+ {"title": "The crystal gate", "hint": "The gate is singing already. Sing along!", "picture": "crystals", "do": ["Go south-east to the ring of crystals and stand in front of the gate.", "Look at the sign above it, and hold that same note until the gate opens."]},
+ {"title": "The dancing spark", "hint": "Watch the whole dance before you move.", "picture": "land-shard", "do": ["Talk to Glint in the middle.", "Watch the spark hop from crystal to crystal, then touch the same ones in the same order: two, then three, then four."]},
+ {"title": "All seven lights", "hint": "Now everybody is ready for bed.", "picture": "end", "do": ["When all seven lands have been helped, go to the tower and press {use}.", "Play Lantern Lull one last time: {n:GFSDAA}. Each land answers.", "Hold the last note yourself."]}
+]}
+]}
