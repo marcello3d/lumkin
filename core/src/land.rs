@@ -177,6 +177,8 @@ impl View {
         let mut clear = 0.0; if drop > 0.05 { for (n, b) in band.iter().enumerate() { let z = (ey - b.0) * recip(drop); let end = n as f32 * 8.0 + 8.0; if z < end { clear = z.max(clear); break; } clear = end; } }
         let mut z = clamp((seen * 0.42).max(clear), 0.7, 60.0).max((ey - LOW) * 0.02);
         let fk = recip(env.fog1 - env.fog0); let hz = wide(pack(if crate::gfx::MONO { env.horizon * BOOST } else { env.horizon })); self.n = 0; let reach = reach(focal); let end = (last as f32 * 8.0).min(if crate::gfx::MONO { env.fog1.min(FAR) } else { FAR });
+        // Where a small pool close by crosses the picture, distances lie three times as close: its tips would fall between them, and it would look cut off.
+        let mut pool = [(9e9f32, 0f32); 2]; if crate::gfx::MONO { let mut n = 0; for (c, rad, ..) in crate::lay::POOLS { let (x, y) = (c.x - eye.x, c.z - eye.z); let (d, s) = (x * fw.x + y * fw.z, x * rt.x + y * rt.z); if rad < 6. && n < 2 && d > -rad && d < 17. && s.abs() < d.max(0.) * half + rad + 1. { pool[n] = (d - rad - 0.3, d + rad + 0.3); n += 1; } } }
         while z < end && self.n < STEPS {
             let iz = recip(z); let fog = (clamp((z - env.fog0) * fk, 0.0, crate::gfx::THICK) * 32.0) as u32; let (top, wild) = band[((z * 0.125) as usize).min(BANDS - 1)];
             let best = if top > LOW { clamp(cy - (top - ey) * focal * iz - 1.5, -99., 9999.) } else { -99. };
@@ -184,7 +186,7 @@ impl View {
             self.n += 1;
             // Far off, a step may miss as much of a bump as shows in the picture: rugged land needs short ones.
             let most = if z < reach { 0.45 + z * 0.028 } else { clamp(4.0 * sqrt(0.7 * z * recip(focal * wild + 0.01)), z * 0.08, z * 0.14) };
-            z += if z < seen * 0.88 { z * 0.09 } else { clamp(z * z * 3.4 * recip(focal * above), 0.06, most) * stride };
+            z += if z < seen * 0.88 { z * 0.09 } else { { let by = clamp(z * z * 3.4 * recip(focal * above), 0.06, most) * stride; if pool.iter().any(|p| z + by > p.0 && z < p.1) { by * 0.34 } else { by } } };
         }
         let mut rest = i16::MAX; for s in self.steps[..self.n].iter_mut().rev() { rest = rest.min(s.best); s.rest = rest; }
         // Light from the Lumkin's antennae. Only as much as the brightest ground can take without overflowing, for each colour by itself: moonlight is nearly all blue.

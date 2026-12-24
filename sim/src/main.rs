@@ -108,6 +108,17 @@ fn main() {
             v.sort_by(|a, b| a.0.total_cmp(&b.0)); for q in v.iter().take(30) { print!("({:.1},{:.1}) rise {:.2}  ", q.1, q.2, q.0); } println!(); for h in &lumkin_core::homes::HOUSES { let y = |a: f32, b: f32| w.floor(h.at.x + a, h.at.z + b); println!("house {:?}: {:.2} {:.2} {:.2} {:.2} centre {:.2}", (h.at.x, h.at.z), y(-1.5, -1.5), y(1.5, -1.5), y(-1.5, 1.5), y(1.5, 1.5), y(0., 0.)); } }
         return;
     }
+    // steps: how many instructions `update` takes on this Mac in the Playdate's test scenes.
+    if a.get(1).map(|s| s == "steps").unwrap_or(false) { for (hour, at, to) in [(0.3f32, [5.8f32, 2.4f32], [0f32, 0f32]), (0.3, [10., 8.], [-12., -2.]), (0.8, [-5.5, 0.8], [2.2, 11.4]), (0.3, [2.6, 9.6], [2.2, 11.4])] {
+        let mut g = new_game(7); g.setup(3, 31, 5, hour, at[0], at[1]); g.setup_look(to[0], to[1]); let (mut fb, mut zb) = (vec![0u16; W * H], vec![0u16; W * H]); g.render(&mut fb, &mut zb); for _ in 0..40 { g.update(1. / 30., &Input::default()); }
+        if a.get(2).is_some() { for _ in 0..30_000 { g.setup(3, 31, 5, hour, at[0], at[1]); g.setup_look(to[0], to[1]); for k in 0..240 { g.update(1. / 30., &Input { y: (k > 120) as u8 as f32, ..Default::default() }); } } }
+        let a = tune::instructions(); for _ in 0..100 { g.update(1. / 30., &Input::default()); } let still = tune::instructions() - a; let a = tune::instructions(); for _ in 0..100 { g.update(1. / 30., &Input { y: 1., ..Default::default() }); } println!("at {at:?}: {} instructions standing, {} walking", still / 100, (tune::instructions() - a) / 100); } return; }
+    // same: one number for minutes of sound, and one each for whole stories played (with their sound): any change to them shows. same sound: only the first.
+    if a.get(1).map(|s| s == "same").unwrap_or(false) {
+        println!("sound {:016x}", tune::hash()); if a.get(2).is_some() { return; } use lumkin_core::game::player::Player;
+        let mut all = vec![]; for (s, mode) in [(1u32, "arrow"), (2, "child"), (3, "off"), (4, "spend"), (5, "child"), (6, "off")] { all.push(std::thread::Builder::new().stack_size(1 << 26).spawn(move || { let mut p = Player::new(s, wake); p.g.mute = false; if mode == "off" { p.power = 900; } p.spender = mode == "spend"; p.hatch(); let ok = if mode == "arrow" { p.to_the_end(400.) } else { p.impatient(400.) }; for _ in 0..9000 { p.tick(Input::default()); } format!("story {s} {mode} {ok} {} {:016x}", p.frames, p.trace) }).unwrap()); }
+        for t in all { println!("{}", t.join().unwrap()); } return;
+    }
     if a.get(1).map(|s| s == "tune").unwrap_or(false) { tune::run(a.get(2).map(|s| s.as_str())); return; }
     // home [all]: what a frame costs at home and on the old isle, with nothing bought or with everything.
     if a.get(1).map(|s| s == "home").unwrap_or(false) { tour::home(|| new_game(7), |g| if a.get(2).is_some_and(|s| s == "all") { g.setup_owned([31, 5, 31, 3, 1, 63, 7, 1, 15, 10, 8]); }); return; }
@@ -155,7 +166,7 @@ fn main() {
     if a.get(1).map(|s| s == "story" || s == "robot").unwrap_or(false) {
         use lumkin_core::game::player::Player; let seed: u32 = a.get(2).map_or(1, |s| s.parse().unwrap()); let mode = a.get(3).map_or("arrow", |s| s.as_str()); let many: u32 = a.get(4).map_or(1, |s| s.parse().unwrap()); let mut lost = 0; let mut bells: Vec<u32> = vec![]; let mut left: Vec<(u16, u8, u32, u32)> = vec![]; let t = std::time::Instant::now(); let (mut mins, mut helped) = (0., 0); let mut all = std::collections::BTreeMap::new(); let mut odd = std::collections::BTreeMap::new();
         for s in seed..seed + many {
-            let mut p = Player::new(s, wake); p.say_all = many == 1; p.reload = mode == "save"; if mode == "off" { p.power = 900; } if a.get(5).map_or(false, |s| s == "pics") { std::fs::create_dir_all("shots/story").unwrap(); p.eye = Some(look); } p.hatch(); if !matches!(mode, "arrow" | "child" | "spend") { for _ in 0..[0, 5, 15, 40, 100, 200][s as usize % 6] { p.any(); } } let from = p.minutes();
+            let mut p = Player::new(s, wake); p.say_all = many == 1; p.reload = mode == "save"; #[cfg(feature = "mono")] if std::env::var("PADS").is_ok() { p.pads = Some(lumkin_core::pad::Pad::NEW); } if mode == "off" { p.power = 900; } if a.get(5).map_or(false, |s| s == "pics") { std::fs::create_dir_all("shots/story").unwrap(); p.eye = Some(look); } p.hatch(); if !matches!(mode, "arrow" | "child" | "spend") { for _ in 0..[0, 5, 15, 40, 100, 200][s as usize % 6] { p.any(); } } let from = p.minutes();
             p.spender = mode == "spend"; let ok = if mode == "child" || mode == "off" || mode == "spend" { p.impatient(400.) } else { p.to_the_end(400.) }; lost += !ok as u32; let o = p.g.owned(); if mode == "spend" { left.push((p.got, p.g.progress().3, o[0].count_ones() + o[2].count_ones() + o[5].count_ones(), o[8] as u32 + o[9] as u32 + o[10] as u32)); } mins += p.minutes() - from; for (k, n) in p.earned.iter().chain([&p.got]).enumerate() { if k == bells.len() { bells.push(0); } bells[k] += *n as u32; } helped += p.helped; for l in p.lines() { *all.entry(l.clone()).or_insert(0) += 1; } for c in &p.cut { *odd.entry(c.clone()).or_insert(0) += 1; }
             if many == 1 || !ok || !p.trouble.is_empty() { println!("seed {s}: {} after {:.0} minutes of play ({from:.0} of them odd ones), lifted {} times", if ok { "THE END" } else { "NOT FINISHED" }, p.minutes(), p.helped); for t in p.trouble.iter().take(4) { println!("    {t}"); } }
         }
@@ -442,4 +453,4 @@ fn saves_in(raw: &[u8]) -> Vec<(u32, [u8; SAVE_LEN])> {
 fn new_game(seed: u32) -> Box<Game> { Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), seed, None)) }
 fn wake(seed: u32, save: Option<&[u8; SAVE_LEN]>) -> Box<Game> { Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), seed, save)) }
 /// One picture for each new line of the story, in shots/story.
-fn look(g: &mut Game, line: &str, n: u32) { let (mut fb, mut zb) = (vec![0u16; W * H], vec![0u16; W * H]); g.render(&mut fb, &mut zb); let s: String = line.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect(); png(&format!("shots/story/{n:03}-{s}.png"), &fb, 1); }
+fn look(g: &mut Game, line: &str, n: u32) { let (mut fb, mut zb) = (vec![0u16; W * H], vec![0u16; W * H]); g.render(&mut fb, &mut zb); let s: String = line.chars().map(|c| if c.is_ascii_alphanumeric() { c } else { '-' }).collect(); #[cfg(feature = "mono")] dots(&format!("shots/story/{n:03}-{s}.pbm"), &fb, &zb); #[cfg(not(feature = "mono"))] png(&format!("shots/story/{n:03}-{s}.png"), &fb, 1); }

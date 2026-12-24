@@ -51,7 +51,12 @@ static int fetch(const char *name) {
 static void on_map(void *u) { extra |= 1; }
 static void on_egg(void *u) { extra |= 4; }
 
+#ifdef BENCH
+// The speed test makes sound faster than it is played, which would be an awful noise: do the work, but keep quiet.
+static int sound(void *ctx, int16_t *l, int16_t *r, int n) { lk_sound(l, n); memset(l, 0, n * sizeof *l); return 1; }
+#else
 static int sound(void *ctx, int16_t *l, int16_t *r, int n) { return lk_sound(l, n); }
+#endif
 
 #ifdef BENCH
 extern int lk_bench(uint32_t k); extern uint32_t lk_osc_differs(uint32_t n); extern void lk_bench_frame(uint8_t *frame);

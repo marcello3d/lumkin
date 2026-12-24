@@ -218,7 +218,7 @@ type Pat = [[u64; 9]; 4];
 }
 /// A jump in depth from `q` to the least of its neighbours is an edge only if it is one, and not a slope that is steep all the way.
 #[inline(always)] fn edge(q: u32, (l, r, u, d): (u32, u32, u32, u32)) -> bool {
-    let m = l.min(r).min(u).min(d); q > m + (m >> 3) + 90 && { let step = |p: u32, r: u32| { let m = p.min(r); q * 6 > m * 7 + 540 && ((p + r) as i32 - 2 * q as i32).unsigned_abs() * 9 > q }; step(l, r) || step(u, d) }
+    let m = l.min(r).min(u).min(d); q > m + (m >> 3) + 90 && { let step = |p: u32, r: u32| { let m = p.min(r); q * 5 > m * 6 + 540 && ((p + r) as i32 - 2 * q as i32).unsigned_abs() * 6 > q }; step(l, r) || step(u, d) }
 }
 /// The pixels that need a closer look: characters, what is next to them, and wherever the depth jumps.
 struct Fine { night: bool, seam: u32 }

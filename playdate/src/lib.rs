@@ -12,7 +12,9 @@ static mut GRID: Grid = Grid::ZERO;
 static mut GAME: MaybeUninit<Game> = MaybeUninit::uninit();
 /// The ground is painted two pixels at a time, so each picture must start on a whole word.
 #[repr(C, align(32))] struct Page([u16; W * H]);
-static mut FB: Page = Page([0; W * H]);
+use lumkin_core::gfx::FB as FB_LEN;
+#[repr(C, align(32))] struct Half([u16; FB_LEN]);
+static mut FB: Half = Half([0; FB_LEN]);
 static mut ZB: Page = Page([0; W * H]);
 
 /// Sound made by the game between frames, waiting to be played: up to two seconds. The update thread writes, the sound thread reads.

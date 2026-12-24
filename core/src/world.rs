@@ -309,7 +309,7 @@ impl World {
     fn lilies(&self, g: &mut Gfx, t: f32, c: V3, rad: f32) { for i in 0..3 { let a = i as f32 * 2.1 + 0.4 * sin(t * 0.3 + i as f32); let q = v3(c.x + rad * 0.6 * cos(a), WATER + 0.1, c.z + rad * 0.6 * sin(a)); if g.sees(q, 0.6) { fan(g, q, 0.36, 6, rgb(0x5d7f45), 0.8 + a); } } }
     /// The land from above, north up, `sc` pixels to the metre, with the point `mx, mz` at `cx, cy`. Stays inside the left `most` pixels.
     pub fn map(&mut self, g: &mut Gfx, cx: f32, cy: f32, sc: f32, mx: f32, mz: f32, most: i32) {
-        let (cx, cy, sc) = (cx * SF, cy * SF + crate::gfx::TOP, sc * SF); let isc = recip(sc); let most = most * S as i32; let near = sc > 1.6 * SF; let fb = g.px();
+        let (cx, cy, sc) = (cx * SF, cy * SF + crate::gfx::TOP, sc * SF); let isc = recip(sc); let most = if MONO { (most as f32 * SF) as i32 } else { most * S as i32 }.min(W as i32); let near = sc > 1.6 * SF; let fb = g.px();
         for py in 0..H as i32 { for px in 0..most {
             let (x, z) = ((px as f32 + 0.5 - cx) * isc + mx, (cy - py as f32 - 0.5) * isc + mz); let cell = |v: f32| floor(v * (1.0 / CELL) + (N / 2) as f32 + 0.5) as i32;
             let (i, j) = (cell(x), cell(z)); let w = land::word(i, j); if w.high() == 0 { continue; }
