@@ -1,6 +1,6 @@
 <!DOCTYPE html>
-<html lang="en"><head><meta charset="utf-8"><title>Lumkin game design</title>
-<meta name="claude:search" content="Lumkin game design: quest graph (puzzle dependency chart), state machines, lands, characters and all their dialogue, drawn from story.json">
+<html lang="en" data-m="c"><head><meta charset="utf-8"><title>Lumkin game design</title>
+<meta name="claude:search" content="Lumkin walkthrough with hints and screenshots, map of the regions, and game design: quest graph (puzzle dependency chart), state machines, lands, characters and all their dialogue, drawn from story.json">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;600;700&family=Pixelify+Sans:wght@500;600&display=swap">
@@ -43,13 +43,36 @@ table{border-collapse:collapse;width:100%;background:var(--card)}th,td{text-alig
 .top{display:grid}@media (min-width:760px){.top{grid-template-columns:320px 1fr}.faces.many{grid-column:1/-1}.faces.none{display:none}.none+div,.many+div{grid-column:1/-1}}.top>div:last-child{padding:14px 18px}
 .who details{border-top:1px solid var(--line)}summary{cursor:pointer;padding:11px 18px;font-weight:600}.say{padding:0 18px 14px}.say section{padding:10px 0;border-top:1px solid var(--line)}.say section:first-child{border:0}.say h4{margin:0 0 4px;font-size:14px;color:var(--soft);font-weight:600}.say p{margin:3px 0}
 mark{background:var(--mark);color:inherit}
+kbd{display:inline-block;font:600 .88em/1.35 "Nunito Sans",system-ui,sans-serif;padding:1px 7px;border:1px solid var(--edge);border-bottom-width:3px;border-radius:5px;background:var(--card);white-space:nowrap}.notes{white-space:nowrap}.notes kbd{margin-right:3px;min-width:1.9em;text-align:center}
+[data-m=c] .p,[data-m=p] .c{display:none!important}.vh{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.machine{display:flex;flex-wrap:wrap;align-items:center;gap:8px;border:0;padding:0;margin:14px 0}.machine legend{float:left;margin-right:10px;font-weight:600}.machine label{border:1px solid var(--line);background:var(--card);border-radius:6px;padding:7px 14px;cursor:pointer;min-height:40px}.machine input{position:absolute;opacity:0}.machine label:has(:checked){background:var(--ink);color:var(--bg);border-color:var(--ink)}.machine label:has(:focus-visible){outline:3px solid var(--moment);outline-offset:2px}
+.keys{max-width:620px}.keys table,.keys.tab table{min-width:0}.keys td:first-child{width:55%}
+.chapter,.region,.spoiler{background:var(--card);border:1px solid var(--line);border-radius:8px;margin:12px 0;scroll-margin-top:60px}.chapter>summary,.region>summary,.spoiler>summary{padding:14px 18px;font-weight:700;font-size:18px}.chapter>summary .soft{font-weight:400;font-size:15px;margin-left:6px}
+.steps{list-style:none;margin:0;padding:0 18px 8px}.step{border-top:1px solid var(--line);padding:16px 0}.step h4{margin:0;font-size:18px}.step>p{margin:.25em 0 .4em;max-width:62ch}.step summary{display:inline-block;padding:7px 14px;border:1px solid var(--line);border-radius:6px;background:var(--bg);min-height:40px;font-size:15px}.step details[open]>summary{margin-bottom:12px}
+.how{display:grid;gap:16px}.how ol{margin:0;padding-left:1.4em;max-width:62ch}.how li{margin:0 0 .5em;padding-left:.2em}@media (min-width:820px){.how{grid-template-columns:minmax(0,1fr) 400px}}
+.pic img{display:block;width:100%;height:auto;image-rendering:pixelated;border-radius:6px}.in2{padding:0 18px 18px;display:grid;gap:14px}@media (min-width:820px){.in2{grid-template-columns:400px minmax(0,1fr);align-items:start}.in2 dl{margin:0}}
+.spoiler>.inside{padding:0 18px 18px}.maps{display:grid;gap:18px}@media (min-width:900px){.maps{grid-template-columns:1fr 1fr}}.maps h3{margin-bottom:8px}
+.chart{position:relative;background:#a9c9e4;border-radius:8px;overflow:hidden}.chart img{display:block;width:100%;height:auto;image-rendering:pixelated}
+.pin{position:absolute;transform:translate(-50%,-50%);color:#2c2438;font-weight:700;font-size:13px;line-height:1.15;text-align:center;text-decoration:none}.pin.name,.pin.spot{background:#fffffff0;border-radius:5px;padding:3px 7px;white-space:nowrap}.pin.name:hover{background:#2c2438;color:#fff}.pin.gate{width:14px;height:14px;background:#c22a44;border:2px solid #fff;transform:translate(-50%,-50%) rotate(45deg)}.pin.tune{width:24px;height:24px;border-radius:50%;background:#4d3f9e;color:#fff;border:2px solid #fff;display:grid;place-items:center}
+.sub{display:flex;flex-wrap:wrap;gap:4px 18px;margin:0 0 -30px}.sub a{font-weight:600;padding:6px 0}
 </style></head><body><main>
-<header><div><h1>Lumkin game design</h1><p><strong>__QUESTION__</strong> Every step, lock, character and line, drawn from the game’s own story file.</p><p class="soft">This gives away the whole story.</p><details><summary style="padding:4px 0">The answer to the mystery</summary><p>__ANSWER__ __IDEA__</p></details></div><img src="img/game.png" alt="Lumkin standing in a meadow of pink blossom trees" width="480" height="270"></header>
-<nav aria-label="On this page"><a href="#quests">Quest graph</a><a href="#lands">Seven lands</a><a href="#states">State machines</a><a href="#extras">Missions and songs</a><a href="#cast">Characters and dialogue</a></nav>
+<header><div><h1>Lumkin game design</h1><p>How to play, a map, and the whole design behind the game.</p><p class="soft">Nothing here spoils the story until you open it. Each step starts with a hint, and the answer stays shut until you ask.</p></div><img src="img/game.png" alt="Lumkin standing in a meadow of pink blossom trees" width="480" height="270"></header>
+<nav aria-label="On this page"><a href="#play">How to play</a><a href="#map">Map and regions</a><a href="#design">The full design</a></nav>
+<h2 id="play">How to play</h2>
+<fieldset class="machine"><legend>I am playing on</legend><label><input type="radio" name="m" value="c" checked>Cardputer</label><label><input type="radio" name="m" value="p">Playdate</label></fieldset>
+<div class="tab keys"><table><tbody>__CONTROLS__</tbody></table></div>
+<p>Follow the arrow at the left of the screen when you do not know where to go. Eat berries when the apple bar is low, nap in your nest when the moon bar is low, and sing or play for the heart bar. Nothing can hurt you, and nothing is ever lost for good.</p>
+__WALK__
+<h2 id="map">Map and regions</h2>
+<details class="spoiler"><summary>Show the maps and regions</summary><div class="inside"><p>This names every region. Each one stays shut below until you open it. Red diamonds are the ways in.</p>
+<div class="maps"><div><h3>The whole land</h3>__WIDE__</div><div><h3>The home isle</h3>__HOME__<p class="soft">Notes mark the five humming stones. The one in the open sky stands on a floating islet.</p></div></div>__LANDS__</div></details>
+<h2 id="design">The full design</h2>
+<details class="spoiler"><summary>Show everything, with the whole story and its ending</summary><div class="inside">
+<div class="sub"><a href="#quests">Quest graph</a><a href="#states">State machines</a><a href="#extras">Missions and songs</a><a href="#cast">Characters and dialogue</a></div>
+<p style="margin-top:44px"><strong>__QUESTION__</strong></p><details><summary style="padding:4px 0">The answer to the mystery</summary><p>__ANSWER__ __IDEA__</p></details>
 <h2 id="quests">Quest graph</h2><p>This kind of drawing is called a puzzle dependency chart. An arrow means “this must happen first”. Steps with no arrow between them can be done in any order. Choose a step to see what it needs and what it opens.</p>
 <div class="key">__KEY__</div>
 <div class="map"><div class="scroll">__GRAPH__</div><aside id="info" aria-live="polite"><h3>Choose a step</h3><p class="soft">Its needs and what it opens will show here.</p></aside></div>
-<h2 id="lands">The seven lands</h2><p>Each land is closed by something natural, and a skill gets you past it.</p><div class="lands">__LANDS__</div>
 <h2 id="states">State machines</h2><p>These statecharts show what a thing is doing now, and what makes it change.</p><div class="charts">__CHARTS__</div>
 <h3 style="margin-top:28px">What Lumkin can be busy with</h3><div class="tab"><table><thead><tr><th>Doing</th><th>How it starts</th></tr></thead><tbody>__DOING__</tbody></table></div>
 <h2 id="extras">Missions and songs</h2><p>Six missions follow one another. Each ends at a treasure chest with a coin and a gem.</p><div class="tab"><table><thead><tr><th>Coin</th><th>Asked by</th><th>What they say</th><th>Their clue</th></tr></thead><tbody>__MISSIONS__</tbody></table></div>
@@ -57,6 +80,7 @@ mark{background:var(--mark);color:inherit}
 <h2 id="cast">Characters and dialogue</h2><p>These are the words of the current version. “Conversations” open the speech box. The game reads them from the same story file as this page, so a line changed there changes in both. “Short calls” appear for a moment while you play, and are still written in the game’s code. The small gray name is where to find a speech in the file.</p>
 <div class="pick"><input id="q" type="search" placeholder="Search all lines" aria-label="Search all lines"><button data-s="" aria-pressed="true">All</button><button data-s="talk" aria-pressed="false">Conversations</button><button data-s="call" aria-pressed="false">Short calls</button></div>
 <div id="people"></div>
+</div></details>
 </main>
 <script>{
 const D=__DATA__;const $=(s,e=document)=>e.querySelector(s),$$=(s,e=document)=>[...e.querySelectorAll(s)];
@@ -72,6 +96,10 @@ svg.addEventListener('keydown',e=>{const n=e.target.closest('.node');if(n&&(e.ke
 info.addEventListener('click',e=>{const b=e.target.closest('[data-go]');if(!b)return;if(b.dataset.go){show(b.dataset.go);const n=$(`.node[data-id="${b.dataset.go}"]`,svg),r=n.getBoundingClientRect();if(r.top<70||r.bottom>innerHeight-(innerWidth<1000?info.offsetHeight+20:20))n.scrollIntoView({block:'center',inline:'center'})}else{svg.classList.remove('on');info.className='';info.innerHTML='<h3>Choose a step</h3><p class="soft">Its needs and what it opens will show here.</p>'}});
 const row=(k,v)=>v?`<dt>${k}</dt><dd>${esc(v)}</dd>`:'';
 const put=s=>esc(s.replaceAll('@','Lumkin').replaceAll('#','(number)'));
+// Which machine's keys and pictures to show; and links into something shut open it on the way.
+const root=document.documentElement,pick=v=>{root.dataset.m=v;$$('.machine input').forEach(i=>i.checked=i.value===v)};try{const v=localStorage.getItem('lumkin-machine');if(v==='c'||v==='p')pick(v)}catch{}
+$$('.machine input').forEach(i=>i.addEventListener('change',()=>{pick(i.value);try{localStorage.setItem('lumkin-machine',i.value)}catch{}}));
+document.addEventListener('click',e=>{const a=e.target.closest('a[href^="#"]'),t=a&&document.getElementById(a.getAttribute('href').slice(1));if(!t)return;for(let p=t;p;p=p.parentElement)if(p.tagName==='DETAILS')p.open=true;e.preventDefault();t.scrollIntoView();});
 let status='',words='';
 function people(){const q=words.toLowerCase();$('#people').innerHTML=D.cast.map(c=>{
 const L=D.lines.filter(l=>l.who===c.id&&(!status||l.status===status)&&(!q||(l.say.join(' ')+' '+l.when+' '+c.name+' '+(l.id||'')).toLowerCase().includes(q)));if((q||status)&&!L.length)return'';

@@ -1,4 +1,5 @@
-"""Draws the game design page from story/story.json: story-page.py [OUT_FOLDER]. Needs the portraits in wip/design/cast."""
+"""Draws the walkthrough and game design page from story/story.json and story/walkthrough.json: story-page.py [OUT_FOLDER].
+Needs the portraits in wip/design/cast, and the pictures and the map in wip/design/walk (story-shots.py, story-map.py)."""
 import json,sys,os,html,textwrap
 from PIL import Image
 out=sys.argv[1] if len(sys.argv)>1 else 'wip/design/page'; D=json.load(open('story/story.json')); e=html.escape; os.makedirs(out+'/img',exist_ok=True)
@@ -70,9 +71,39 @@ def chart(m):
     return f'<figure><figcaption><h3>{e(m["title"])}</h3><p>{e(m["note"])}</p></figcaption><div class="wide"><svg viewBox="{x0} 0 {w} {h}" style="max-width:{w}px;min-width:{w*.93:.0f}px" role="img" aria-label="{e(m["title"])}: '+e('; '.join(f"{st[n[l['from']]]['title']} to {st[n[l['to']]]['title']} when {l['when']}" for l in m['links']))+f'">{"".join(o+text)}</svg></div></figure>'
 # --- the rest ----------------------------------------------------------------
 sk={s['id']:s for s in D['skills']}
+# A picture as each machine shows it; the page's switch picks one. Pictures nobody has asked to see are not loaded.
+used=set()
+def pic(k,alt): used.add(k); return f'<div class="pic"><img class="c" src="img/{k}-c.png" alt="{e(alt)}" width="720" height="405" loading="lazy"><img class="p" src="img/{k}-p.png" alt="{e(alt)}, on the Playdate" width="800" height="480" loading="lazy"></div>'
 def land(l):
     c=cast[l['host']]; way=' and '.join(f'{sk[w]["name"]} (from {sk[w]["teacher"]})' for w in l['way'])
-    return f'<article><img src="img/{c["pictures"][0]:02}.jpg" alt="{e(c["name"])}" width="480" height="270" loading="lazy"><div><h3>{e(l["name"])}</h3><p class="soft">Home of {e(c["name"])}</p><dl><dt>In the way</dt><dd>{e(l["gate"])}</dd><dt>Opens with</dt><dd>{e(way)}</dd><dt>The story</dt><dd>{e(". ".join(l["quest"]))}</dd><dt>Clue</dt><dd>“{e(l["clue"])}”</dd><dt>Keepsake</dt><dd>{e(l["keepsake"])}</dd></dl></div></article>'
+    return f'<details class="region" id="land-{l["id"].lower()}"><summary>{e(l["name"])}</summary><div class="in2">{pic("land-"+l["id"].lower(),l["name"]+" from above")}<dl><dt>Home of</dt><dd>{e(c["name"])}</dd><dt>In the way</dt><dd>{e(l["gate"])}</dd><dt>Opens with</dt><dd>{e(way)}</dd><dt>The story</dt><dd>{e(". ".join(l["quest"]))}</dd><dt>Clue</dt><dd>“{e(l["clue"])}”</dd><dt>Keepsake</dt><dd>{e(l["keepsake"])}</dd></dl></div></details>'
+home=f'<details class="region" id="land-isle"><summary>Homelea, the home isle</summary><div class="in2">{pic("land-isle","The home isle from above")}<p>Your house, the school, the shop and the lamp tower stand here, and nearly everything small is hidden here: songs, moonseeds and treasure chests.</p></div></details>'
+# --- the walkthrough ---------------------------------------------------------
+import re
+KEYS=dict(use=('E','B'),jump=('Z','A'),menu=('Tab','Menu, then Map &amp; songs'),walk=('the arrow keys','the D-pad'),look=('[ and ]','the crank')); PAD=dict(A='↓',S='←',D='↑',F='→',G='A')
+both=lambda c,p:f'<kbd class="c">{c}</kbd><kbd class="p">{p}</kbd>'
+def keys(t):
+    def one(m):
+        k=m[1]
+        if k[:2]=='n:': return '<span class="c notes">'+''.join(f'<kbd>{x}</kbd>' for x in k[2:])+'</span><span class="p notes">'+''.join(f'<kbd>{PAD[x]}</kbd>' for x in k[2:])+'</span><span class="p"> (hold <kbd>B</kbd>)</span>'
+        return both(*KEYS[k])
+    return re.sub(r'\{([\w:]+)\}',one,e(t))
+WALK=json.load(open('story/walkthrough.json'))['chapters']
+def step(s,n): return f'<li class="step"><h4>{e(s["title"])}</h4><p>{keys(s["hint"])}</p><details><summary>Show me how<span class="vh">: {e(s["title"])}</span></summary><div class="how"><ol>{"".join(f"<li>{keys(x)}</li>" for x in s["do"])}</ol>{pic(s["picture"],s["title"])}</div></details></li>'
+walk=''.join(f'<details class="chapter"{" open" if not n else ""}><summary>{e(c["title"])} <span class="soft">{len(c["steps"])} steps</span></summary><ol class="steps">{"".join(step(s,i) for i,s in enumerate(c["steps"]))}</ol></details>' for n,c in enumerate(WALK))
+keysrow=lambda what,c,p:f'<tr><td>{what}</td><td>{both(c,p)}</td></tr>'
+controls=''.join([keysrow('Walk and swim','Arrow keys','D-pad'),keysrow('Jump. Later, hold it to glide and fly','Z','A'),keysrow('Use, talk, eat, listen','E','B'),keysrow('Tiptoe or shine, once you have learned how','Hold E','Hold B'),
+ '<tr><td>Play the five notes</td><td><span class="c notes">'+''.join(f'<kbd>{x}</kbd>' for x in 'ASDFG')+'</span><span class="p">Hold <kbd>B</kbd> and press <span class="notes">'+''.join(f'<kbd>{PAD[x]}</kbd>' for x in 'ASDFG')+'</span></span></td></tr>',
+ keysrow('Map, songs and missions','Tab','Menu, then Map &amp; songs'),keysrow('Look around','[ and ]','Crank'),'<tr class="c"><td>Sound on or off, and volume</td><td><kbd>M</kbd> <kbd>-</kbd> <kbd>=</kbd></td></tr><tr class="c"><td>Save before you switch off</td><td><kbd>K</kbd></td></tr>'])
+# --- the maps: x grows to the east, z to the north; the picture has two dots to a metre -----
+MAP=Image.open('wip/design/walk/map.png').convert('RGBA').resize((288,288),Image.BOX)
+def chart_of(name,x0,z0,w,pins,alt):
+    left,upper=int((x0+72)*2),int(143-2*(z0+w)); MAP.crop((left,upper,left+2*w,upper+2*w)).save(f'{out}/img/{name}.png',optimize=True)
+    o=''.join((lambda st:f'<a class="pin {c}" href="#{to}" style="{st}">{e(t)}</a>' if to else f'<span class="pin {c}" style="{st}">{e(t)}</span>')(f'left:{(x-x0)*100/w:.1f}%;top:{(z0+w-z)*100/w:.1f}%') for x,z,t,c,to in pins)
+    return f'<div class="chart"><img src="img/{name}.png" alt="{e(alt)}" width="{2*w}" height="{2*w}" loading="lazy">{o}</div>'
+SPOT=dict(CRAG=(8,48),GLASS=(48,14),WOOD=(-48,4),DUNES=(8,-48),THISTLE=(-34,40),FEN=(-38,-36),SHARD=(46,-36)); GATES=[(7.2,29.8),(29.9,5.4),(-29.8,1.1),(6.6,-29.9),(-23.4,30.2),(-28.1,-23.2),(27.6,-31.1)]
+WIDE=chart_of('map',-69,-69,138,[(x,z,'','gate','') for x,z in GATES]+[(*SPOT[l['id']],l['name'],'name','land-'+l['id'].lower()) for l in D['lands']]+[(-1,13,'Homelea','name','land-isle')],'Map of the whole land: the home isle in the middle, with seven regions around it')
+HOME=chart_of('map-home',-26,-29,56,[(3.4,-.6,'Your house','spot',''),(-4.2,-6.2,'Tower','spot',''),(-12,-1.4,'School','spot',''),(3.4,-9.4,'Shop','spot',''),(7.6,11,'Mr Moss','spot',''),(-6.6,3.6,'Nest','spot','')]+[(x,z,'♪','tune','') for x,z in((8.9,5.6),(.8,9.4),(-15.2,8.8),(11.6,13.6),(24.4,-14.1))],'Map of the home isle, with the houses and the five humming stones')
 row=lambda *a:'<tr>'+''.join(f'<td>{e(x)}</td>' for x in a)+'</tr>'
 # The short calls are written in the code; the story file only lists them, so make sure that it lists what the game says.
 import glob
@@ -85,8 +116,11 @@ scene=lambda when,rows:[dict(who='tale',when=when,say=x,status='talk') for x in 
 said=[dict({k:l[k] for k in('who','when','say')},when=l['when']+(' (on the '+l['only']+')' if 'only' in l else ''),status='call' if l.get('short') else 'talk',**({'id':l['id']} if 'id' in l else {})) for l in D['lines']]+scene('In the cocoon',D['scenes']['cocoon'])+scene('The lamp is lit',D['scenes']['lamp'])+scene('The ending',D['scenes']['show'])
 data=json.dumps(dict(steps=[dict(s,either=s.get('either',[])) for s in D['steps']],cast=D['cast'],lines=said),ensure_ascii=False).replace('<','\\u003c')
 T=open('tools/story-page.html').read()
-for k,v in dict(QUESTION=e(D['question']),ANSWER=e(D['answer']),IDEA=e(D['idea']),KEY=key,GRAPH=graph,LANDS=''.join(map(land,D['lands'])),CHARTS=''.join(map(chart,D['modes'])),DOING=''.join(row(x['name'],x['start']) for x in D['doing']),MISSIONS=''.join(row(m['coin'],cast[m['from']]['name'],m['ask'],m['clue']) for m in D['missions']),SONGS=''.join(row(s['name'],s['help'],' '.join('ASDFG'[n] for n in s['notes'])) for s in D['songs']),DATA=data).items(): assert f'__{k}__' in T,k; T=T.replace(f'__{k}__',v)
+for k,v in dict(CONTROLS=controls,WALK=walk,WIDE=WIDE,HOME=HOME,QUESTION=e(D['question']),ANSWER=e(D['answer']),IDEA=e(D['idea']),KEY=key,GRAPH=graph,LANDS=home+''.join(map(land,D['lands'])),CHARTS=''.join(map(chart,D['modes'])),DOING=''.join(row(x['name'],x['start']) for x in D['doing']),MISSIONS=''.join(row(m['coin'],cast[m['from']]['name'],m['ask'],m['clue']) for m in D['missions']),SONGS=''.join(row(s['name'],s['help'],' '.join('ASDFG'[n] for n in s['notes'])) for s in D['songs']),DATA=data).items(): assert f'__{k}__' in T,k; T=T.replace(f'__{k}__',v)
 open(out+'/index.html','w').write(T)
 for n in sorted({p for c in D['cast'] for p in c['pictures']}): Image.open(f'wip/design/cast/{n:02}-1.png').convert('RGB').save(f'{out}/img/{n:02}.jpg',quality=90)
+for k in used:
+    a=Image.open(f'wip/design/walk/{k}.png').convert('RGB'); a.resize((240,135),Image.NEAREST).save(f'{out}/img/{k}-c.png',optimize=True)
+    Image.open(f'wip/design/walk/{k}.pbm').convert('1').save(f'{out}/img/{k}-p.png',optimize=True)
 Image.open('wip/design/shots/e.png').convert('RGB').save(out+'/img/game.png',optimize=True)
 print(len(T)//1024,'KB,',len(os.listdir(out+'/img')),'pictures;',len(said),'moments')
