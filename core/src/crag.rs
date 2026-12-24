@@ -173,7 +173,7 @@ static HOOPS: [[f32; 4]; 4] = [[0.23, 0.342, 0.312, 0.40], [0.36, 0.366, 0.342, 
 pub(super) fn wick(g: &mut Gfx, m: M, t: f32, hello: f32, d: f32) {
     g.who();
     let coat = rgb(0x8a6a4d); let breath = 0.006 * sin(t * 2.1); let m = m.rz(0.02 * sin(t * 1.1)).rx(0.03);
-    if d > 25. { ell(g, &m.at(v3(0., 0.36, 0.)), v3(0.36, 0.38, 0.33), PATCH[0], 5, 3, 0.); ell(g, &m.at(v3(0., 0.82, 0.05)), v3(0.25, 0.21, 0.24), coat, 5, 3, 0.); return; }
+    if d > 25. { ell(g, &m.at(v3(0., 0.36, 0.)), v3(0.36, 0.38, 0.33), PATCH[0], 5, 3, 0.); ell(g, &m.at(v3(0., 0.82, 0.05)), v3(0.25, 0.21, 0.24), coat, 5, 3, 0.); g.who_end(); return; }
     let (_, near) = crate::sculpt::detail(g, &m);
     wick_body(g, &m, near, coat, t); waistcoat(g, &m, near, breath);
     // One paw minds the cord. The other rests on the belly, or waves to a friend.

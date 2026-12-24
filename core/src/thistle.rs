@@ -249,7 +249,7 @@ static FACE: [[[f32; 5]; 8]; 3] = [
 pub(super) fn folk(g: &mut Gfx, m: &M, k: usize, d: f32, wave: f32, hold: bool, night: f32, t: f32) {
     g.who();
     let (coat, pale, trim) = [(rgb(0x7d8759), rgb(0xcfc6a0), rgb(0x55713f)), (rgb(0x8c8098), rgb(0xbfb2b6), rgb(0xd0c8cc)), (rgb(0x96603f), rgb(0xdcbf94), rgb(0x5c3a30))][k]; let lit = 0.06 * night; let k = k.min(2);
-    if d > 400. { let w = [0.2, 0.28, 0.18][k]; ell(g, &m.at(v3(0., 0.42, 0.)), v3(w, 0.44, w), coat, 5, 3, lit); if d < 1000. { ell(g, &m.at(v3(0., [1.05, 0.95, 0.95][k], 0.)), v3(0.17, 0.17, 0.12), trim, 4, 3, lit); } return; }
+    if d > 400. { let w = [0.2, 0.28, 0.18][k]; ell(g, &m.at(v3(0., 0.42, 0.)), v3(w, 0.44, w), coat, 5, 3, lit); if d < 1000. { ell(g, &m.at(v3(0., [1.05, 0.95, 0.95][k], 0.)), v3(0.17, 0.17, 0.12), trim, 4, 3, lit); } g.who_end(); return; }
     let (_, lod) = sculpt::detail(g, m); let b = 0.012 * sin(t * 2.2); if d < 100. { shadow(g, m.t + v3(0., 0.05, 0.), 0.42, 0.8); }
     let dark = coat * 0.66; let (face, fur) = (&FACE[k], if lod < 2 { FURRY } else { OPAQUE }); let (up, big) = [(0.80, 1.2), (0.72, 1.08), (0.89, 1.26)][k];
     let q = m.scale(v3(1. + b, 1., 1. + b)); body(g, &q, fur, 9, lod, lod > 1 || lod > 0 && k == 2, &BODY[k], &|i| (coat, if i < 1 || i < 2 && k != 1 { coat } else { pale }));
@@ -301,7 +301,7 @@ pub(super) fn crumb(s: &Game, g: &mut Gfx, p: V3, d: f32, night: f32) {
     let t = s.t; let step = s.tales.step[K]; let to = v3(s.pos.x - p.x, 0., s.pos.z - p.z); let near = smooth(9., 6., to.len()); let out = -2.0; let yaw = out + wrap_angle(atan2(to.x, to.z) - out) * near;
     let glad = if step >= READY { abs(sin(t * 4.)) * 0.09 * near } else { 0. }; let b = 0.018 * sin(t * 2.); let m = M::trans(p + v3(0., glad, 0.)).ry(yaw); let lit = 0.06 * night;
     let (coat, pink, linen, flour) = (rgb(0x74666e), rgb(0xc98c80), rgb(0xcfc4ac), rgb(0xe2dacb));
-    if d > 625. { ell(g, &m.at(v3(0., 0.45, 0.)), v3(0.39, 0.5, 0.37), coat, 5, 3, lit); ell(g, &m.at(v3(0., 1.16, 0.)), v3(0.25, 0.17, 0.25), flour, 5, 3, lit); return; }
+    if d > 625. { ell(g, &m.at(v3(0., 0.45, 0.)), v3(0.39, 0.5, 0.37), coat, 5, 3, lit); ell(g, &m.at(v3(0., 1.16, 0.)), v3(0.25, 0.17, 0.25), flour, 5, 3, lit); g.who_end(); return; }
     shadow(g, p + v3(0., 0.05, 0.), 0.58, 0.9); let (_, lod) = sculpt::detail(g, &m); let fur = if lod < 2 { FURRY } else { OPAQUE };
     let q = m.scale(v3(1. + b, 1., 1. + b)); body(g, &q, fur, 10, lod, lod > 1, &MOLE, &|_| (coat, coat * 1.12));
     // The apron: a bib that widens over the belly, its band, and a bow behind.

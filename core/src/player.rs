@@ -24,11 +24,28 @@ pub struct Player {
     /// Bells earned so far, noted every ten minutes of play.
     pub earned: Vec<u16>, pub got: u16,
     /// Spends every bell on hats, toys and signs as soon as there are any: the story must not mind.
-    pub spender: bool,
+    pub spender: bool, /// Plays with the Playdate's buttons only: every key it wants is pressed as those allow.
+    #[cfg(feature = "mono")] pub pads: Option<crate::pad::Pad>, #[cfg(feature = "mono")] down: (bool, u32), /// Everything that happened, as one number: two builds that play alike have the same.
+    pub trace: u64,
     make: fn(u32, Option<&[u8; SAVE_LEN]>) -> Box<Game>,
 }
+impl Game { fn trace(&mut self, h: u64) -> u64 {
+        let mut b = [0i16; 533]; self.audio(&mut b); let mut h = h; let mut f = |x: u32| h = (h ^ x as u64).wrapping_mul(0x100_0000_01b3).rotate_left(5); for w in b.chunks(2) { f(w[0] as u16 as u32 | (*w.last().unwrap_or(&0) as u32) << 16); }
+        for v in [self.pos, self.vel, self.cam, self.cam_look, self.steed, self.pal, self.safe] { for x in [v.x, v.y, v.z] { f(x.to_bits()); } } for x in [self.yaw, self.cam_yaw, self.day, self.glow, self.joy, self.tummy, self.energy, self.walk, self.steed_yaw, self.warmth, self.happy, self.msg_t, self.fade] { f(x.to_bits()); }
+        for p in &self.parts { f(p.p.x.to_bits() ^ p.life.to_bits().rotate_left(9)); } f(self.rng.0); f(self.stage as u32 | (self.bells as u32) << 8 | (self.page as u32) << 16 | (self.room as u32) << 24); h } }
 impl Player {
-    pub fn new(seed: u32, make: fn(u32, Option<&[u8; SAVE_LEN]>) -> Box<Game>) -> Player { Player { g: make(seed, None), rng: Rng(seed.wrapping_mul(7919) | 1), say_all: false, reload: false, power: 0, busy: false, odd: false, cut_nap: false, fresh: true, eye: None, snap: 0, news: false, trouble: vec![], cut: vec![], frames: 0, helped: 0, line: String::new(), line_t: 0., shown: 0., arrow: "", seen: Default::default(), before: 0, earned: vec![], got: 0, spender: false, make } }
+    pub fn new(seed: u32, make: fn(u32, Option<&[u8; SAVE_LEN]>) -> Box<Game>) -> Player { Player { g: make(seed, None), rng: Rng(seed.wrapping_mul(7919) | 1), say_all: false, reload: false, power: 0, busy: false, odd: false, cut_nap: false, fresh: true, eye: None, snap: 0, news: false, trouble: vec![], cut: vec![], frames: 0, helped: 0, line: String::new(), line_t: 0., shown: 0., arrow: "", seen: Default::default(), before: 0, earned: vec![], got: 0, spender: false, #[cfg(feature = "mono")] pads: None, #[cfg(feature = "mono")] down: (false, 0), trace: 0, make } }
+    #[cfg(not(feature = "mono"))] fn feed(&mut self, i: &Input) { self.g.update(DT, i); }
+    #[cfg(feature = "mono")] fn feed(&mut self, i: &Input) {
+        use crate::pad::*; if self.pads.is_none() || i.ch != 0 { self.g.update(DT, i); return; }
+        let mut frame = |g: &mut Game, held: u32, crank: f32, extra: u32| { let o = self.pads.as_mut().unwrap().read(g, DT, crank, held, extra); g.update(DT, &o); }; let g = &mut *self.g;
+        let on = |b: bool, k: u32| if b { k } else { 0 }; let walk = on(i.x > 0.4, RIGHT) | on(i.x < -0.4, LEFT) | on(i.y > 0.4, UP) | on(i.y < -0.4, DOWN); let mut held = walk | on(i.jump, A);
+        let press = i.action || i.back; let fresh = press && !self.down.0; self.down.0 = press;
+        // Nobody can hum and walk at once: first the one, for half a second and a bit, then the other.
+        if i.notes & 31 != 0 { self.down.1 += 1; if walk == 0 || self.down.1 % 90 < 18 { held = B | [DOWN, LEFT, UP, RIGHT, A][(i.notes & 31).trailing_zeros() as usize]; } } else { self.down.1 = 0; }
+        if fresh && i.notes == 0 { if g.at_crank() { for _ in 0..8 { frame(g, 0, 40., 0); } return; } if !g.holds_b() { frame(g, B, 0., 0); held &= !B; } else { held |= B; } } else if press && i.notes == 0 { held |= B; }
+        frame(g, held, i.cam * 57.3 * DT * 2.2, i.menu as u32);
+    }
     pub fn lines(&self) -> impl Iterator<Item = &String> { self.seen.iter() }
     pub fn minutes(&self) -> f32 { self.frames as f32 / 1800. }
     fn note(&mut self, s: String) { if self.say_all { println!("{:6.1}  {s}", self.minutes()); } }
@@ -36,7 +53,7 @@ impl Player {
     pub fn state(&self) -> String { let g = &self.g; format!("can {:03x} open {:02x} done {:02x} stage {} songs {:02x} coins {}.{} seeds {} lit {} at {:.1},{:.1},{:.1} room {} mount {} act {:?} near {:?} arrow '{}'", g.path.can, g.path.open, (1..LANDS).fold(0u8, |a, k| a | (g.done(k) as u8) << k), g.stage, g.learned, g.quest, g.qs, g.seeds.count_ones(), g.lit, g.pos.x, g.pos.y, g.pos.z, g.room, g.mount, g.act, g.near(), g.guide().1) }
     /// One step of play, and a look at the screen.
     pub fn tick(&mut self, i: Input) {
-        let had = self.g.bells; self.g.update(DT, &i); self.frames += 1; self.got += self.g.bells.saturating_sub(had) as u16; if self.frames % 18000 == 0 { self.earned.push(self.got); } let g = &self.g;
+        let had = self.g.bells; self.feed(&i); self.frames += 1; self.trace = self.g.trace(self.trace); self.got += self.g.bells.saturating_sub(had) as u16; if self.frames % 18000 == 0 { self.earned.push(self.got); } let g = &self.g;
         if !g.healthy() { self.bad("bad numbers".to_string()); return; }
         // The rules that must hold at every moment, for a pet that began with this story.
         let new = self.fresh; let broken = if new && g.stage == 3 && !g.can(TRIED) { "grown up without a cocoon" } else if new && g.lit && !(g.stage == 3 && g.can(TRIED | FLY)) { "the lamp burns too early" } else if g.lamp_ready() && new && !g.can(TRIED) { "the lamp is ready without a cocoon" } else if g.can(FLY) && g.stage < 3 { "flies on little wings" } else if g.stage == 2 && new && !g.done(THISTLE) { "wings before Thistledown" } else if new && g.can(ENDED) && g.lights() < 7 { "the end came too soon" } else { "" };
@@ -245,7 +262,7 @@ impl Player {
             WOOD => { if let Some(h) = wood::seek_at(&self.g) { self.go(to, 1., 20., Input::default()); self.go(h, 1.2, 12., Input::default()); self.rest(0.3); } else { self.go(to, 1.4, 40., Input::default()); self.maybe("E: "); } }
             DUNES if self.g.tale(k) == ASKED => { dunes::climb_on(&mut self.g); }
             SHARD if self.g.tale(k) != NEW => { if self.g.tale(k) == READY { self.rest(4.); } else { self.go(to, 2.2, 20., Input::default()); for _ in 0..24 { if shard::answer(&self.g).is_some() { break; } self.rest(0.5); } shard::strike_at(&mut self.g); } }
-            FEN => { if text.starts_with("Play it back") { self.rest(2.5); for w in text.split(' ').skip(4) { if let Some(n) = KEYS.iter().position(|q| w.as_bytes() == [*q]) { self.tick(Input { notes: 1 << n, ..Default::default() }); self.rest(0.25); } } } else { self.go(to, if self.g.tale(k) == ASKED { 3.2 } else { 2. }, 40., Input::default()); if self.g.tale(k) != ASKED { self.maybe("E: "); self.rest(if self.g.tale(k) == READY { 9. } else { 0.3 }); } else { self.rest(1.); } } }
+            FEN => { if text.starts_with("Play it back") { self.rest(2.5); for w in text.split(' ').skip(4) { if let Some(n) = b"ASDFG".iter().position(|q| w.as_bytes() == [*q]) { self.tick(Input { notes: 1 << n, ..Default::default() }); self.rest(0.25); } } } else { self.go(to, if self.g.tale(k) == ASKED { 3.2 } else { 2. }, 40., Input::default()); if self.g.tale(k) != ASKED { self.maybe("E: "); self.rest(if self.g.tale(k) == READY { 9. } else { 0.3 }); } else { self.rest(1.); } } }
             GLASS if text.contains("paper lamp") => { self.go(to, 0.4, 2., Input::default()); }
             GLASS if text.starts_with("Take the raft") => { self.go(to, 1., 20., Input::default()); if !self.maybe("E: ride the raft") { let t = format!("raft: hint '{}' t {} n {}", self.hint(), self.g.tales.t[k], self.g.tales.n[k]); self.note(t); } self.rest(7.5); }
             GLASS if text.starts_with("Lead") => { self.go(to, 0.8, 60., Input::default()); self.rest(3.); }

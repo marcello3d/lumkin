@@ -32,6 +32,7 @@ impl House {
 const GRAIN: u8 = TEXTURED + crate::tex::STONE;
 /// Draws a flat four-cornered panel, trimmed where it passes behind the camera, so big walls and roofs never drop out.
 fn poly(g: &mut Gfx, mode: u8, p: [V3; 4], c: [V3; 4], uv: [(f32, f32); 4]) {
+    #[cfg(feature = "mono")] if g.film { let v = [0, 1, 2, 3].map(|i| g.project(p[i], c[i])); g.tri_mode(OPAQUE, &v[0], &v[1], &v[2], false); g.tri_mode(OPAQUE, &v[0], &v[2], &v[3], false); return; }
     let z = p.map(|p| (p - g.eye).dot(g.fw) - NEAR * 1.02); let sv = |g: &Gfx, p: V3, c: V3, u: f32, v: f32| g.project(p, c).uv(u as i16, v as i16);
     let mut q = [Sv::default(); 6]; let mut n = 0;
     for i in 0..4 {
@@ -41,21 +42,38 @@ fn poly(g: &mut Gfx, mode: u8, p: [V3; 4], c: [V3; 4], uv: [(f32, f32); 4]) {
     }
     for i in 2..n { g.tri_mode(mode, &q[0], &q[i - 1], &q[i], false); }
 }
+/// While filming: the panel with its corners in the order that shows it only from the side `n`.
+#[cfg(feature = "mono")] #[inline(never)]
+pub(crate) fn sheet(g: &mut Gfx, p: [V3; 4], n: V3, c: [V3; 4], mode: u8, (u, w): (f32, f32)) {
+    let v = [(0., 0.), (u, 0.), (u, w), (0., w)]; let v = [0, 1, 2, 3].map(|i| g.project(p[i], c[i]).uv(v[i].0 as i16, v[i].1 as i16)); let front = (p[1] - p[0]).cross(p[2] - p[0]).dot(n) + (p[2] - p[0]).cross(p[3] - p[0]).dot(n) < 0.; let (b, d) = if front { (1, 3) } else { (3, 1) };
+    g.tri_mode(mode, &v[0], &v[b], &v[2], true); g.tri_mode(mode, &v[0], &v[2], &v[d], true);
+}
 /// A flat four-cornered panel facing `n`.
 fn pane(g: &mut Gfx, m: &M, mode: u8, c: [V3; 4], n: V3, col: V3) {
-    let n = (m.x * n.x + m.y * n.y + m.z * n.z).norm(); let p = c.map(|c| m.pt(c)); if (p[0] - g.eye).dot(n) > 0. { return; } let (u, v) = ((c[1] - c[0]).len() * 260., (c[3] - c[0]).len() * 260.);
+    let n = (m.x * n.x + m.y * n.y + m.z * n.z).norm(); let p = c.map(|c| m.pt(c)); if g.away(p[0], n) { return; } let (u, v) = ((c[1] - c[0]).len() * 260., (c[3] - c[0]).len() * 260.);
+    #[cfg(feature = "mono")] if g.film { return sheet(g, p, n, p.map(|p| g.shade(p, n, col)), mode, (u, v)); }
     let l = p.map(|p| g.shade(p, n, col)); poly(g, mode, p, l, [(0., 0.), (u, 0.), (u, v), (0., v)]);
 }
 /// Upright panel facing +z, from its lower left corner.
 fn front(g: &mut Gfx, m: &M, x: f32, y: f32, z: f32, w: f32, h: f32, col: V3) {
     // Small and flat, so one light value serves all four corners.
-    let c = m.pt(v3(x + w * 0.5, y + h * 0.5, z)); let n = m.z; if (c - g.eye).dot(n) > 0. { return; } let col = g.shade(c, n, col);
-    poly(g, OPAQUE, [v3(x, y, z), v3(x + w, y, z), v3(x + w, y + h, z), v3(x, y + h, z)].map(|p| m.pt(p)), [col; 4], [(0., 0.); 4]);
+    let c = m.pt(v3(x + w * 0.5, y + h * 0.5, z)); let n = m.z; if g.away(c, n) { return; } let col = g.shade(c, n, col);
+    let p = [v3(x, y, z), v3(x + w, y, z), v3(x + w, y + h, z), v3(x, y + h, z)].map(|p| m.pt(p));
+    #[cfg(feature = "mono")] if g.film { return sheet(g, p, n, [col; 4], OPAQUE, (0., 0.)); }
+    poly(g, OPAQUE, p, [col; 4], [(0., 0.); 4]);
 }
 /// The same, shining by itself.
 fn bright(g: &mut Gfx, m: &M, x: f32, y: f32, z: f32, w: f32, h: f32, col: V3) { let p = [v3(x, y, z), v3(x + w, y, z), v3(x + w, y + h, z), v3(x, y + h, z)].map(|p| m.pt(p)); let c = p.map(|p| g.fog(p, col)); poly(g, OPAQUE, p, c, [(0., 0.); 4]); }
 fn block(g: &mut Gfx, m: &M, x: f32, y: f32, z: f32, half: (f32, f32), h: f32, col: V3) { cone(g, &square(&m.at(v3(x, y, z)), half.0, half.1), 1., 1., h, 4, col, 0.0); }
 
+fn smoke(g: &mut Gfx, m: &M, t: f32) { for i in 0..3 { let q = (t * 0.22 + i as f32 * 0.333) % 1.; g.dot(m.pt(v3(0.95 + 0.5 * q, 3.25 + 1.3 * q, -0.5)), 2, rgb(0xa8a8ac).lerp(g.env.horizon, q)); } }
+/// The Playdate's way of drawing a house: from its film, unless the lens is so close that walls have to be trimmed. The smoke is always fresh.
+#[cfg(feature = "mono")]
+pub fn stand(g: &mut Gfx, k: usize, y: f32, t: f32, night: f32) {
+    let h = &HOUSES[k]; let m = M::trans(v3(h.at.x, y, h.at.z)).ry(h.yaw); let d = m.t - g.eye; let q = d.dot(d); if d.dot(g.fw) < 3.9 { house(g, k, y, t, night); }
+    else { let bell = k == 0 && q < 380. * g.detail * g.detail; crate::reel::show(g, k as u32, (night * 12.) as u32, if bell { 5 } else if night > 0.2 && q < 100. { 16 } else { 90 }, &m, &mut |g| house(g, k, y, t, night)); }
+    if q < 380. { smoke(g, &m, t); }
+}
 /// A house from outside: stone footing, plastered walls with timber corners, shingled gable roof.
 #[inline(never)]
 pub fn house(g: &mut Gfx, k: usize, y: f32, t: f32, night: f32) {
@@ -98,7 +116,7 @@ pub fn house(g: &mut Gfx, k: usize, y: f32, t: f32, night: f32) {
     }
     }
     block(g, &m, 0.95, 2.1, -0.5, (0.2, 0.2), 1.1, stone);
-    for i in 0..3 { let q = (t * 0.22 + i as f32 * 0.333) % 1.; g.dot(m.pt(v3(0.95 + 0.5 * q, 3.25 + 1.3 * q, -0.5)), 2, rgb(0xa8a8ac).lerp(g.env.horizon, q)); }
+    if !MONO { smoke(g, &m, t); }
     match k {
         // School: a little bell tower on the ridge.
         0 => { block(g, &m, 0., 2.75, 0., (0.26, 0.26), 0.3, h.wall); for x in [-0.2f32, 0.2] { block(g, &m, x, 3.05, 0., (0.04, 0.2), 0.42, wood); } cone(g, &square(&m.at(v3(0., 3.45, 0.)), 0.36, 0.36), 1., 0.02, 0.4, 4, h.roof, 0.0); cone(g, &m.at(v3(0., 3.08, 0.)).rz(0.1 * sin(t * 1.7)), 0.13, 0.05, 0.24, 6, rgb(0xd0a040), 0.1); }

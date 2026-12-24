@@ -179,7 +179,7 @@ fn bent(m: &M, r: &[f32; 5], top: V3, low: V3) -> Ring { let [y, z, a, rx, ry] =
 pub(super) fn oona(g: &mut Gfx, m: M, t: f32, d: f32, turn: f32, lift: f32, hand: f32, awake: bool, night: f32) {
     g.who();
     let (skin, dark, stone, pale, shawl) = (rgb(0x7e8762), rgb(0x5c6549), rgb(0x947857), rgb(0xa2906f), rgb(0x3a6a74)); let b = 0.012 * sin(t * 1.4);
-    if d > 25. { cone(g, &m.at(UP * 0.1), 0.45, 0.6, 0.4, 5, stone, 0.); ell(g, &m.at(v3(0., 0.68, 0.8)), v3(0.16, 0.14, 0.2), skin, 4, 3, 0.); return; }
+    if d > 25. { cone(g, &m.at(UP * 0.1), 0.45, 0.6, 0.4, 5, stone, 0.); ell(g, &m.at(v3(0., 0.68, 0.8)), v3(0.16, 0.14, 0.2), skin, 4, 3, 0.); g.who_end(); return; }
     let (_, near) = crate::sculpt::detail(g, &m); oona_legs(g, &m, near, skin, dark);
     // The shell leans a little towards whoever comes, and flattens into the dial.
     let s = m.at(v3(0., 0.19 + b, 0.)).rx(0.1); plates(g, &s, near, stone); let f = s.at(UP * 0.30); prism(g, &f, 0.495, 0.47, 0.06, if near == 0 { 12 } else { 9 }, pale, 0.05, crate::tex::STONE);

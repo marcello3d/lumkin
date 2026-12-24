@@ -177,10 +177,19 @@ pub struct Gfx<'a> {
     pub eye: V3, pub rt: V3, pub fw: V3, pub cy: f32, pub focal: f32, pub tris: u32,
     /// 1 is full detail. Lower values simplify small and distant things.
     pub detail: f32, fog_k: f32,
+    /// Drawing goes into a film (see `reel.rs`), not into the picture.
+    #[cfg(feature = "mono")] pub film: bool,
+    #[cfg(feature = "mono")] ink: crate::grey::Paint,
 }
+/// Writes one pixel of a picture as it is laid out: 16 bits of colour, or on the Playdate a byte of brightness.
+#[inline] pub fn put(fb: &mut [u16], k: usize, c: V3) { if MONO { let p = &mut fb[k / 2]; let l = (((c.x * 77. + c.y * 151. + c.z * 28.) as i32 >> 8).clamp(0, 255) & 0xfe) as u16; *p = if k & 1 == 0 { *p & 0xff00 | l } else { *p & 0xff | l << 8 }; } else { fb[k] = pack(c); } }
+/// A colour as the picture holds it. On the Playdate that is its brightness, 0 to 255, moved a little for its hue.
 #[inline] pub fn pack(c: V3) -> u16 {
+    #[cfg(feature = "mono")] return (crate::mono::tone().soft(&c) >> 16) as u16;
+    #[cfg(not(feature = "mono"))] {
     let r = clamp(c.x, 0., 255.) as u16; let g = clamp(c.y, 0., 255.) as u16; let b = clamp(c.z, 0., 255.) as u16;
     (r >> 3) << 11 | (g >> 2) << 5 | b >> 3
+    }
 }
 #[inline] fn unpack(p: u16) -> (i32, i32, i32) { ((p >> 11) as i32, (p >> 5 & 63) as i32, (p & 31) as i32) }
 pub const fn rgb(h: u32) -> V3 { v3((h >> 16 & 255) as f32, (h >> 8 & 255) as f32, (h & 255) as f32) }
@@ -197,7 +206,7 @@ impl Target {
             if i >= 0 && (i as usize) < W { let k = j as usize * W + i as usize; if *self.zb.add(k) <= w { *self.fb.add(k) = c; } }
         } },
         Cmd::Card(t) => t.paint(self.fb, self.zb, lo, hi),
-        &Cmd::Land(v) => (*v).paint(self.fb, self.zb),
+        &Cmd::Land(v) => if !MONO { (*v).paint(self.fb, self.zb) },
         &Cmd::Sky { fy, uy, z, h, a } => self.sky(fy, uy, z, h, a, lo, hi),
     } } }
     /// Vertical sky gradient that follows camera pitch; clears depth.
@@ -371,35 +380,46 @@ impl Target {
 impl<'a> Gfx<'a> {
     pub fn new(fb: &'a mut [u16], zb: &'a mut [u16], env: Env, q: Option<&'a Queue>) -> Self {
         assert!(fb.len() >= W * H && zb.len() >= W * H);
-        #[cfg(feature = "mono")] crate::mono::clear();
+        #[cfg(feature = "mono")] crate::mono::begin();
         let fog_k = 1.0 / (env.fog1 - env.fog0);
         let t = Target { fb: fb.as_mut_ptr(), zb: zb.as_mut_ptr() };
         if let Some(q) = q { q.finish(); unsafe { *q.target.get() = t; } q.own.store(0, Relaxed); q.wait.store(0, Relaxed); q.split.store(H as u32 / 2, Relaxed); }
-        Gfx { fog_k, fb: t.fb, t, q, _own: PhantomData, env, eye: V3::default(), rt: v3(1., 0., 0.), fw: v3(0., 0., 1.), cy: H as f32 * 0.5, focal: 150.0 * SF, tris: 0, detail: 1.0 }
+        Gfx { fog_k, fb: t.fb, t, q, _own: PhantomData, env, eye: V3::default(), rt: v3(1., 0., 0.), fw: v3(0., 0., 1.), cy: H as f32 * 0.5, focal: 150.0 * SF, tris: 0, detail: 1.0, #[cfg(feature = "mono")] film: false,
+            #[cfg(feature = "mono")] ink: crate::grey::Paint { fb: t.fb as *mut u8, zb: t.zb, who: 0, tone: crate::mono::tone(), bare: false } }
     }
-    #[inline] fn emit(&mut self, c: Cmd) { count::add(count::CMDS, 1); match self.q { Some(q) => q.push(c), None => unsafe { self.t.run(&c, 0, H as i32) } } }
+    /// The Playdate has one core, so nothing is queued: things are painted as they come.
+    #[cfg(feature = "mono")] fn emit(&mut self, c: Cmd) { match c { Cmd::Sky { .. } => self.ink.bare = true, Cmd::Disc { soft: 0..=2, .. } => {} _ => self.ink.bare = false } let p = &self.ink; unsafe { match c {
+        Cmd::Tri(m, a, b, c) => p.tri(m, &a, &b, &c, (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y)), Cmd::Disc { x, y, r, c, soft, w } => p.disc(x, y, r, c, soft, w), Cmd::Dot { .. } => {}
+        Cmd::Land(_) => {} Cmd::Card(t) => t.paint(self.t.fb, self.t.zb, 0, H as i32), Cmd::Sky { fy, uy, z, h, a } => p.sky(fy, uy, z, h, a),
+    } } }
+    #[cfg(not(feature = "mono"))] #[inline] fn emit(&mut self, c: Cmd) { count::add(count::CMDS, 1); match self.q { Some(q) => q.push(c), None => unsafe { self.t.run(&c, 0, H as i32) } } }
     /// Waits for queued work, then allows drawing straight into the picture (text, panels, fades).
     pub(crate) fn px(&mut self) -> &mut [u16] {
         if let Some(q) = self.q { q.finish(); }
         // Safety: `new` checked the length and holds the borrow; the painter is idle now.
         unsafe { core::slice::from_raw_parts_mut(self.fb, W * H) }
     }
+    /// The picture and its depths, for shapes that paint themselves. Only where one core does it all.
+    #[cfg(feature = "mono")] pub(crate) fn raw(&mut self) -> (*mut u8, *mut u16) { self.ink.bare = false; (self.ink.fb, self.t.zb) }
+    /// The same for what is painted onto the empty sky and leaves no depth.
+    #[cfg(feature = "mono")] pub(crate) fn sky_raw(&mut self) -> *mut u8 { self.ink.fb }
     pub fn planned(&self) -> u32 { self.q.map_or(0, |q| (q.clock)().wrapping_sub(q.own.load(Relaxed)).wrapping_sub(q.wait.load(Relaxed))) }
     /// A speck of something solid: a filled circle that hides what is behind it.
-    pub fn speck(&mut self, p: V3, r: f32, c: V3) { let q = self.project(p, c); if q.w > 0.0 { self.tris += 1; self.disc(q.x, q.y, r, c, 3, q.w as u16); } }
+    pub fn speck(&mut self, p: V3, r: f32, c: V3) { #[cfg(feature = "mono")] if self.film { return crate::reel::spot(self, p, r, c, 0); } let q = self.project(p, c); if q.w > 0.0 { self.tris += 1; self.disc(q.x, q.y, r, c, 3, q.w as u16); } }
     /// A tree, drawn as a picture that faces the camera.
     pub fn card(&mut self, c: crate::trees::Card) { self.tris += 1; self.emit(Cmd::Card(c)); }
     /// Ends the frame: every pixel is done when this returns.
     /// Between these two calls everything drawn is a character, and gets an outline in black and white.
     pub fn who(&mut self) {
-        #[cfg(feature = "mono")] { self.px(); crate::mono::who(unsafe { core::slice::from_raw_parts(self.t.zb, W * H) }); }
+        #[cfg(feature = "mono")] { self.ink.who = 1; }
     }
     pub fn who_end(&mut self) {
-        #[cfg(feature = "mono")] { self.px(); crate::mono::who_end(unsafe { core::slice::from_raw_parts(self.t.zb, W * H) }); }
+        #[cfg(feature = "mono")] { self.ink.who = 0; }
     }
     pub fn finish(&mut self) { self.px(); if let Some(q) = self.q { q.balance(); } }
     /// Paints the ground. `view` and its grid must stay untouched until the frame is finished.
-    pub fn land(&mut self, view: &mut crate::land::View, grid: &crate::land::Grid) { view.plan(grid, &self.env, self.eye, self.fw, self.rt, self.focal, self.cy, self.detail); self.px(); self.emit(Cmd::Land(view)); self.share(); }
+    pub fn land(&mut self, view: &mut crate::land::View, grid: &crate::land::Grid) { view.plan(grid, &self.env, self.eye, self.fw, self.rt, self.focal, self.cy, self.detail); #[cfg(feature = "mono")] { let (_, zb) = self.raw(); unsafe { view.paint(self.t.fb, zb); } }
+        #[cfg(not(feature = "mono"))] { self.px(); self.emit(Cmd::Land(view)); self.share(); } }
     /// Sky and ground cost both cores the same, so they are split evenly. From here on the planner is busy planning and takes fewer rows.
     pub fn share(&mut self) { self.px(); if let Some(q) = self.q { q.base.store(q.wait.load(Relaxed), Relaxed); q.split.store(q.late.load(Relaxed), Relaxed); } }
     pub fn look(&mut self, eye: V3, target: V3) {
@@ -409,7 +429,8 @@ impl<'a> Gfx<'a> {
         self.fw = v3(d.x, 0., d.z).norm(); self.rt = v3(self.fw.z, 0., -self.fw.x);
         self.cy = H as f32 * 0.5 + clamp(d.y * recip(flat), -1.1, 1.1) * self.focal;
     }
-    #[inline] pub fn project(&self, p: V3, c: V3) -> Sv {
+    #[cfg_attr(not(feature = "mono"), inline)] #[cfg_attr(feature = "mono", inline(never))] pub fn project(&self, p: V3, c: V3) -> Sv {
+        #[cfg(feature = "mono")] if self.film { return crate::reel::corner(p, c); }
         let d = p - self.eye;
         let z = d.dot(self.fw);
         if z < NEAR { return Sv::default(); }
@@ -444,16 +465,22 @@ impl<'a> Gfx<'a> {
     #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".rwtext"))]
     #[inline(never)]
     pub fn tri_mode(&mut self, mode: u8, a: &Sv, b: &Sv, c: &Sv, cull: bool) {
+        #[cfg(feature = "mono")] if self.film { return crate::reel::tri(mode, a, b, c, cull); }
         if a.w == 0.0 || b.w == 0.0 || c.w == 0.0 { return; }
         let area = (b.x - a.x) * (c.y - a.y) - (c.x - a.x) * (b.y - a.y);
         if (cull && area > 0.0) || abs(area) < 0.01 { return; }
+        // What lies beside the picture is turned away by the painter.
+        #[cfg(feature = "mono")] { self.tris += 1; self.ink.bare = false; unsafe { self.ink.tri(mode, a, b, c, area) } }
+        #[cfg(not(feature = "mono"))] {
         let (wf, hf) = (W as f32, H as f32);
         if (a.x < 0. && b.x < 0. && c.x < 0.) || (a.x > wf && b.x > wf && c.x > wf) || (a.y < 0. && b.y < 0. && c.y < 0.) || (a.y > hf && b.y > hf && c.y > hf) { return; }
         self.tris += 1;
         self.emit(Cmd::Tri(mode, *a, *b, *c));
+        }
     }
     /// Soft additive glow, depth tested at its centre distance.
     pub fn glow(&mut self, p: V3, radius: f32, c: V3) {
+        #[cfg(feature = "mono")] if self.film { return crate::reel::spot(self, p, radius, c, 1); }
         let s = self.project(p, c);
         if s.w == 0.0 { return; }
         if c.x + c.y + c.z < 12.0 { return; }
@@ -461,8 +488,16 @@ impl<'a> Gfx<'a> {
         self.disc(s.x, s.y, clamp(r, SF, 70.0 * SF), c, 1, (s.w * 1.03).min(65500.) as u16);
     }
     pub fn disc(&mut self, x: f32, y: f32, r: f32, c: V3, soft: u8, w: u16) { self.emit(Cmd::Disc { x, y, r, c, soft, w }); }
+    /// True when a face at `p` with outward side `n` (one long) is turned away. A film also keeps faces that are only just turned away.
+    #[inline] pub fn away(&self, p: V3, n: V3) -> bool {
+        let d = p - self.eye; let q = d.dot(n);
+        #[cfg(feature = "mono")] if self.film { return q > 0.0 && q * q > 0.09 * d.dot(d); }
+        q > 0.0
+    }
     /// False when a ball at `p` cannot touch the screen.
     #[inline] pub fn sees(&self, p: V3, r: f32) -> bool {
+        // A film keeps what is out of the picture now: the view may turn.
+        #[cfg(feature = "mono")] if self.film { return true; }
         let d = p - self.eye; let z = d.dot(self.fw);
         if z < NEAR - r { return false; }
         let z = if z < 0.0 { 0.0 } else { z }; let k = recip(self.focal);
@@ -471,10 +506,12 @@ impl<'a> Gfx<'a> {
     }
     /// Small depth-tested square used for particles and stars.
     pub fn dot(&mut self, p: V3, size: i32, c: V3) {
+        #[cfg(feature = "mono")] if self.film { return crate::reel::spot(self, p, size as f32, c, 2); }
         let s = self.project(p, c);
         if s.w == 0.0 { return; }
         if s.x < -4. || s.y < -4. || s.x > W as f32 || s.y > H as f32 { return; }
-        self.emit(Cmd::Dot { x: s.x as i16, y: s.y as i16, size: (size * S as i32) as i16, w: s.w as u16, c: pack(c) });
+        #[cfg(feature = "mono")] return unsafe { self.ink.dot(s.x as i32, s.y as i32, size, s.w as u16, c) };
+        #[cfg(not(feature = "mono"))] self.emit(Cmd::Dot { x: s.x as i16, y: s.y as i16, size: (size * S as i32) as i16, w: s.w as u16, c: pack(c) });
     }
     pub fn rect(&mut self, x: i32, y: i32, w: i32, h: i32, c: V3) {
         #[cfg(feature = "mono")] return crate::mono::rect(x, y, w, h, c);
@@ -503,8 +540,11 @@ impl<'a> Gfx<'a> {
         if k <= 0.004 { return; }
         #[cfg(feature = "mono")] if k > 0.6 { crate::mono::clear(); }
         let k = (clamp(k, 0., 1.) * 32.) as i32;
+        #[cfg(feature = "mono")] return unsafe { self.ink.fade(to, k) };
+        #[cfg(not(feature = "mono"))] {
         let (tr, tg, tb) = unpack(pack(to));
         for p in self.px().iter_mut() { let (r, g, b) = unpack(*p); *p = ((r + ((tr - r) * k >> 5)) << 11 | (g + ((tg - g) * k >> 5)) << 5 | (b + ((tb - b) * k >> 5))) as u16; }
+        }
     }
     pub fn text(&mut self, s: &str, x: i32, y: i32, sc: i32, c: V3) -> i32 {
         #[cfg(feature = "mono")] { crate::mono::text(s, x, y, sc, c); return x + s.len() as i32 * 6 * sc; }
@@ -529,11 +569,18 @@ impl<'a> Gfx<'a> {
     }
     /// Text and bars that let the picture through: `k` from 0, unseen, to 1, solid.
     pub fn text_soft(&mut self, s: &str, x: i32, y: i32, sc: i32, c: V3, k: f32) {
-        let mut x = x; for ch in s.bytes() { for (i, col) in crate::font::glyph(ch).iter().enumerate() { let mut j = 0; while j < 8 { let mut n = 0; while j + n < 8 && col >> (j + n) & 1 == 1 { n += 1; } if n > 0 { self.rect_soft(x + i as i32 * sc, y + j * sc, sc, n * sc, c, k); } j += n + 1; } } x += 6 * sc; }
+        // Dots are there or not: the words come once they are half there, with an edge of their own instead of the shadow that is asked for first.
+        #[cfg(feature = "mono")] { if k > 0.45 { if c.y > 90. { crate::mono::text(s, x, y, sc, c); } else { crate::mono::text_raw(s, x, y, sc, c); } } }
+        #[cfg(not(feature = "mono"))]
+        { let mut x = x; for ch in s.bytes() { for (i, col) in crate::font::glyph(ch).iter().enumerate() { let mut j = 0; while j < 8 { let mut n = 0; while j + n < 8 && col >> (j + n) & 1 == 1 { n += 1; } if n > 0 { self.rect_soft(x + i as i32 * sc, y + j * sc, sc, n * sc, c, k); } j += n + 1; } } x += 6 * sc; } }
     }
     pub fn rect_soft(&mut self, x: i32, y: i32, w: i32, h: i32, c: V3, k: f32) {
-        let q = (clamp(k, 0., 1.) * 32.) as i32; if q == 0 { return; } let (tr, tg, tb) = unpack(pack(c)); let fb = self.px(); let m = S as i32;
+        let q = (clamp(k, 0., 1.) * 32.) as i32; if q == 0 { return; }
+        #[cfg(feature = "mono")] return unsafe { let f = |v: i32, t: f32| (v as f32 * SF + t) as i32; let (x0, y0) = (f(x, 0.), f(y, TOP)); self.ink.wash(x0, y0, f(x + w, 0.).max(x0 + 1), f(y + h, TOP).max(y0 + 1), c, q) };
+        #[cfg(not(feature = "mono"))] {
+        let (tr, tg, tb) = unpack(pack(c)); let fb = self.px(); let m = S as i32;
         for j in (y * m).max(0)..((y + h) * m).min(H as i32) { for i in (x * m).max(0)..((x + w) * m).min(W as i32) { let p = &mut fb[j as usize * W + i as usize]; let (r, g, b) = unpack(*p); *p = ((r + ((tr - r) * q >> 5)) << 11 | (g + ((tg - g) * q >> 5)) << 5 | (b + ((tb - b) * q >> 5))) as u16; } }
+        }
     }
     pub fn text_c(&mut self, s: &str, y: i32, sc: i32, c: V3) { let x = (240 - s.len() as i32 * 6 * sc + sc) / 2; self.text(s, x, y, sc, c); }
 }

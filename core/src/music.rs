@@ -161,7 +161,7 @@ impl Band {
     pub fn air(&self) -> (i32, i32, f32) { let g = self.air.2 * (1. - self.deep() * (0.5 + 0.25 * (sin(self.swell.0) + sin(self.swell.1)))); (self.air.0 as i32, self.air.1 as i32, g * 4.) }
     fn deep(&self) -> f32 { AIRS[self.spot as usize].deep }
 
-    pub fn tick(&mut self, p: &mut Pool) {
+    pub fn tick(&mut self, p: &mut Plan) {
         for t in [&mut self.since, &mut self.played, &mut self.scene, &mut self.kept_t] { *t += DT; }
         self.travel(); self.breeze(p);
         // The player's notes come first: the band steps back at once and returns slowly.
@@ -186,7 +186,7 @@ impl Band {
     /// How long a new place must be wanted, how long the old tune takes to go, and how long it must have played.
     fn pace(&self) -> (f32, f32, f32) { match self.cue.tune { Tune::Land(_) if self.cue.asleep || self.now == SLEEP as u8 => (0.3, 1.4, 0.), Tune::Land(_) if self.now < 9 => (1., 1.7, 5.), Tune::Race => (0., 0.4, 0.), Tune::Land(_) | Tune::Indoors => (0.2, 0.9, 1.), _ => (0., 0.8, 0.) } }
     /// Goes from one theme to the next: waits until the pet has really crossed over, fades, and takes up a tune that was left not long ago.
-    fn travel(&mut self) {
+    #[cfg_attr(feature = "mono", inline(never))] fn travel(&mut self) {
         let Some(k) = place(self.cue.tune) else { self.leaving = false; return }; let to = if self.cue.asleep { SLEEP } else { k } as u8;
         if self.now == 255 { self.visits[to as usize & 15] = 0; self.now = to; self.spot = k as u8; self.pos = START; self.since = 0.; return; }
         let pace = self.pace(); if self.leaving {
@@ -215,7 +215,7 @@ impl Band {
         if told || later || t.echo > 0 { l |= SECOND; } if told || later { l |= DRUMS; } if told { l |= FULL | BELLS; } if self.cue.season == 3 && self.now < 9 { l |= BELLS; } l
     }
     /// One unit of the theme.
-    fn step(&mut self, p: &mut Pool, t: &Theme, unit: f32) {
+    #[cfg_attr(feature = "mono", inline(never))] fn step(&mut self, p: &mut Plan, t: &Theme, unit: f32) {
         let u = self.pos.unit; if u == 0 { self.layers = self.arrange(t); self.pos.at = [0; 2]; self.pos.wait = [0, t.echo]; } if self.now == 14 && self.busy() { self.layers &= !(TUNE | SECOND); }
         let part = &t.parts[t.form[self.pos.part as usize % t.form.len()] as usize]; let l = self.layers; let bar = t.bar as u16; let on = u % bar; let night = self.cue.night && self.now < 9;
         if on == 0 {
@@ -264,7 +264,7 @@ impl Band {
         }
     }
     /// Wind, water, and those who live there.
-    fn breeze(&mut self, p: &mut Pool) {
+    fn breeze(&mut self, p: &mut Plan) {
         let a = &AIRS[self.spot as usize]; let winter = self.cue.season == 3 && self.spot < 9; let listen = self.cue.tune == Tune::Listen;
         let loud = a.loud * if listen || self.cue.asleep { 0.5 } else if winter { 1.25 } else { 1. }; let k = DT * 0.9;
         self.air.0 += (a.lo as f32 - self.air.0) * k; self.air.1 += (a.hi as f32 - self.air.1) * k; self.air.2 += (loud - self.air.2) * k;
@@ -278,7 +278,7 @@ impl Band {
         let r = self.rng.f(); self.pitch = match who.0 { CRICKET => 2500. + 250. * r, BIRD => 1350. + 500. * r, CROAK => 130. + 80. * r, _ => 700. + 500. * r }; self.chirps = 1 + (self.rng.next() >> 7) as u8 % if who.0 == DRIP { 2 } else { 3 }; self.chirp = 0.;
     }
     fn voice(&self) -> u8 { let a = &AIRS[self.spot as usize]; if self.cue.night { a.night.0 } else { a.day.0 } }
-    fn call(&mut self, p: &mut Pool) {
+    #[cfg_attr(feature = "mono", inline(never))] fn call(&mut self, p: &mut Plan) {
         let who = self.voice(); let v = 0.6 + 0.4 * self.rng.f(); let (gate, loud) = match who { CRICKET => (130, 0.0065), BIRD => (55, 0.011), CROAK => (90, 0.022), DRIP => (40, 0.02), _ => return };
         p.strike(who, self.pitch, gate, loud * v * if self.cue.asleep { 0.6 } else { 1. }, true);
     }

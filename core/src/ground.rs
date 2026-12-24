@@ -185,8 +185,16 @@ impl Game {
         if px > 11. { loft(g, FURRY, &[0, 1, 2], seg, 0, &mut |i| { let (t, r) = [(0.12, 0.17), (0.34, 0.232), (0.56, 0.165)][i]; Ring { c: m.pt(chest.lerp(top, t)), x: m.x * (r * lerp(fat, 1., 0.3)), y: m.dir(side) * (r * 1.1), top: rgb(0xd4585a), low: rgb(0xb8444c) } }); }
     }
     /// The cliff's skin of rock, over the plain slope of the ground: broken faces in ledges, darker at the foot, with snow wherever it can lie.
-    #[inline(never)]
     fn draw_cliff(&self, g: &mut Gfx) {
+        if !MONO { self.cliff_part(g, 0, 96, true); return; }
+        // In twelve pieces, each filmed on its own, and only those that turn towards the eye.
+        let c = REGIONS[CRAG].at; let (ex, ez) = (g.eye.x - c.x, g.eye.z - c.z); if ex * ex + ez * ez < 16.5 * 16.5 { return; }
+        for k in 0..12 { let a = (k as f32 + 0.5) * (TAU / 12.); let o = v3(cos(a), 0., sin(a)); let r = cliff(a).0; let mid = v3(c.x + o.x * r, 2.4, c.z + o.z * r);
+            if (g.eye - mid).dot(o) < -5. || !g.sees(mid, 6.) { continue; } show(g, 100 + k as u32, (self.dark() * 8.) as u32, 120, &M::trans(mid), &mut |g| self.cliff_part(g, k * 8, k * 8 + 8, false)); }
+        self.cliff_part(g, 0, 0, true);
+    }
+    #[inline(never)]
+    fn cliff_part(&self, g: &mut Gfx, from: usize, to: usize, holds: bool) {
         const N: usize = 96; const STEP: f32 = TAU / N as f32; let c = REGIONS[CRAG].at; let (ex, ez) = (g.eye.x - c.x, g.eye.z - c.z); if ex * ex + ez * ez < 16.5 * 16.5 { return; }
         // For each row: how far down the slope, how far up the face, how much it stands out, how much it wavers, and the stone above it.
         const ROW: [(f32, f32, f32, f32, V3); 5] = [(-0.16, -0.06, 0.06, 0.1, rgb(0x8d8078)), (0.27, 0.27, 0.10, 0.34, rgb(0xa99a8b)), (0.52, 0.56, 0.24, 0.36, rgb(0x9d958f)), (0.66, 0.80, 0.02, 0.26, rgb(0xb9aea3)), (0.93, 1.0, 0.16, 0.16, rgb(0xdfe7f0))];
@@ -197,21 +205,23 @@ impl Game {
             let q = lip - if rough { 1.6 } else { 0.8 }; out[5] = v3(c.x + ox * q, y(lip - 0.8) - if rough { 0.3 } else { 0.05 }, c.z + oz * q); out };
         // The glow of the wings falls softly on flat stone: each facet has one tone, and would flash like glass.
         let lamp = g.env.lamp; g.env.lamp = lamp * 0.3;
-        let mut last: Option<(usize, [V3; 6])> = None; let mut i = 0;
-        while i < N {
+        let mut last: Option<(usize, [V3; 6])> = None; let mut i = from;
+        while i < to {
             let a = (i as f32 + 0.5) * STEP; let r = cliff(a).0; let q = v3(c.x + r * cos(a), 2.4, c.z + r * sin(a)); let d = g.eye - q; let far = d.x * d.x + d.z * d.z; let rough = far > 30. * 30.; let step = if rough && i & 1 == 0 { 2 } else { 1 }; let (n, k) = (i, (i + step) % N); i += step;
             if (d.x * cos(a) + d.z * sin(a)) < -0.8 || far < 7. && g.eye.y > LEDGE + 0.5 || !g.sees(q, 2.9) { continue; }
             let p = match last { Some((j, p)) if j == n => p, _ => col(n, rough) }; let q = col(k, rough); let (w, mut j) = (worn(a), 0); let f = q;
             while j < 5 { let m = if rough && j < 4 { j + 2 } else { j + 1 };
                 // Every facet has one tone. This side of the mountain never sees the sun, so the open sky models it.
-                let mut facet = |a: V3, b: V3, e: V3, k: usize| { let u = (b - a).cross(e - a).norm(); if (g.eye - a).dot(u) <= 0. { return; } let sky = 0.74 + 0.34 * clamp(u.y, 0., 1.) + 0.2 * clamp(u.x * 0.8 - u.z * 0.3, -1., 1.) + 0.16 * hash((n * 31 + j * 7 + k) as u32 + 7000);
+                let mut facet = |a: V3, b: V3, e: V3, k: usize| { let u = (b - a).cross(e - a).norm(); if g.away(a, u) { return; } let sky = 0.74 + 0.34 * clamp(u.y, 0., 1.) + 0.2 * clamp(u.x * 0.8 - u.z * 0.3, -1., 1.) + 0.16 * hash((n * 31 + j * 7 + k) as u32 + 7000);
                     let ink = ROW[j].4.lerp(tan, 0.6 * w); let lies = if j == 4 { 1. - 0.7 * w } else { 0.55 * smooth(0.5, 0.75, u.y) * (1. - w) }; let bright = lerp(lerp(1.75, 1.0, smooth(-0.1, 0.45, u.dot(g.env.sun_dir))), 1.12, self.dark()); let l = g.shade((a + b + e) * (1. / 3.), u, ink.lerp(snow, lies) * (sky * bright).min(if j == 4 { 1. } else { 9. }));
-                    let uv = |q: V3, x: i16| (x, (q.y * -340.) as i16); let v = [a, b, e].map(|q| { let near_p = { let (r, s) = (q - p[0], q - f[0]); r.x * r.x + r.z * r.z < s.x * s.x + s.z * s.z }; let (x, y) = uv(q, ((n * 5 % 16 + if near_p { 0 } else { 5 }) * 64) as i16); g.project(q, l).uv(x, y) }); g.tri_mode(TEXTURED + tex::STONE, &v[0], &v[1], &v[2], false); };
+                    let uv = |q: V3, x: i16| (x, (q.y * -340.) as i16); let v = [a, b, e].map(|q| { let near_p = { let (r, s) = (q - p[0], q - f[0]); r.x * r.x + r.z * r.z < s.x * s.x + s.z * s.z }; let (x, y) = uv(q, ((n * 5 % 16 + if near_p { 0 } else { 5 }) * 64) as i16); g.project(q, l).uv(x, y) });
+                    #[cfg(feature = "mono")] if g.film { g.tri_mode(TEXTURED + tex::STONE, &v[0], &v[2], &v[1], true); return; }
+                    g.tri_mode(TEXTURED + tex::STONE, &v[0], &v[1], &v[2], false); };
                 if (n + j) & 1 == 0 { facet(p[j], p[m], q[m], 0); facet(p[j], q[m], q[j], 1); } else { facet(p[j], p[m], q[j], 0); facet(q[j], p[m], q[m], 1); }
                 j = m; }
             last = Some((k, q));
         }
-        g.env.lamp = lamp;
+        g.env.lamp = lamp; if !holds { return; }
         // Where the path meets it, paws have worn holds into the stone, left and right.
         let o = v3(cos(gate), 0., sin(gate)); let s = v3(-o.z, 0., o.x); let (lip, foot) = cliff(gate); let d = path::GATE[CRAG] - g.eye; if d.x * d.x + d.z * d.z > 20. * 20. || d.x * o.x + d.z * o.z > 0. { return; }
         let (low, top) = (self.world.floor(c.x + o.x * (foot + 0.2), c.z + o.z * (foot + 0.2)), self.world.floor(c.x + o.x * (lip - 0.35), c.z + o.z * (lip - 0.35)));

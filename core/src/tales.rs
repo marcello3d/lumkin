@@ -57,7 +57,7 @@ impl Game {
     }
     pub(super) fn draw_keeps(&self, g: &mut Gfx) {
         for (k, (c, _, col)) in KEEPS.iter().enumerate().skip(1) { let d = v3(c.x - g.eye.x, 0., c.z - g.eye.z); if d.dot(d) > 32. * 32. { continue; }
-            let y = self.world.seat(g, v3(c.x, self.world.floor(c.x, c.z), c.z)); if g.sees(v3(c.x, y + 0.4, c.z), 1.) { chest(g, M::trans(v3(c.x, y, c.z)).ry(k as f32 * 0.9), self.tales.chests >> k & 1 == 1, *col, self.t); } }
+            let y = self.world.seat(g, v3(c.x, self.world.floor(c.x, c.z), c.z)); if g.sees(v3(c.x, y + 0.4, c.z), 1.) { let m = M::trans(v3(c.x, y, c.z)).ry(k as f32 * 0.9); let open = self.tales.chests >> k & 1 == 1; show(g, 20 + k as u32, open as u32, 20, &m, &mut |g| chest(g, m, open, *col, self.t)); } }
     }
     /// Where the arrow points while the pet is in a region whose story is not over.
     pub(super) fn tale_goal(&self) -> Option<(Option<V3>, &'static str)> {

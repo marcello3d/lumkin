@@ -165,7 +165,7 @@ pub(super) fn puff(g: &mut Gfx, m: M, k: usize, t: f32, d: f32) {
     let y = [0.225, 0.245, 0.185][k]; let z = [0.108, 0.1, 0.156][k];
     let old = shine(g, if k == GLIM { 0.4 } else { 0. });
     skin(g, &h, SOFT, 10, 3, near, &PIPS[k], &|i| if i < 3 { (dark, c) } else if i < 6 { (c, face) } else { (c, c) });
-    if near == 3 { if k == TUFT { ell(g, &h.at(v3(0., 0.31, 0.)), v3(0.2, 0.1, 0.2), rgb(0xc8682c), 5, 3, 0.); } restore(g, old); return; }
+    if near == 3 { if k == TUFT { ell(g, &h.at(v3(0., 0.31, 0.)), v3(0.2, 0.1, 0.2), rgb(0xc8682c), 5, 3, 0.); } restore(g, old); g.who_end(); return; }
     let limb = [rgb(0x6c7438), rgb(0x9aa87c), rgb(0x6a4c34)][k];
     for s in [-1.0f32, 1.] {
         if near > 1 && k == GLIM { continue; } if near < 2 { foot(g, &m.at(v3([0.06, 0.045, 0.085][k] * s, 0., 0.)).ry(0.3 * s), v3(0., 0., 0.03), 0.034, 0.05, 0.085, limb, near.max(1)); }
@@ -233,7 +233,7 @@ pub(super) fn nana(g: &mut Gfx, m: M, t: f32, hello: f32, d: f32) {
     // The head hangs low and forward.
     let h = m.at(v3(0., 0.705 + b, 0.175)).rx(0.1).rz(0.05 * sin(t * 0.7)).ry(0.06 * sin(t * 0.43)); let face = rgb(0xb0926a);
     skin(g, &h, SOFT, 10, 3, near, &[[-0.18, 0.05, 0.02, 0.02], [-0.165, 0.045, 0.085, 0.08], [-0.1, 0.02, 0.17, 0.155], [-0.02, 0.0, 0.195, 0.175], [0.08, -0.01, 0.18, 0.17], [0.15, -0.02, 0.12, 0.12], [0.18, -0.02, 0.02, 0.02]], &|i| (bark, if i == 2 { face.lerp(rgb(0xc87858), 0.25) } else { face }));
-    if near == 3 { ell(g, &h.at(v3(0., 0.1, -0.05)), v3(0.22, 0.14, 0.2), hair, 5, 3, 0.); return; }
+    if near == 3 { ell(g, &h.at(v3(0., 0.1, -0.05)), v3(0.22, 0.14, 0.2), hair, 5, 3, 0.); g.who_end(); return; }
     // Moss for hair, parted over the brow and gathered in a bun, with a fern uncurling from it.
     drape(g, &h.at(v3(0., 0.01, -0.02)), FURRY, v3(0.213, 0.2, 0.198), 12, 4, near, &|x, z| if z > 0. { lerp(-0.2, 0.66, smooth(0., 0.85, z)) } else if z > -0.2 { -0.25 } else { -0.55 - 0.1 * x * x }, hair, hair * 0.85);
     skin(g, &h.at(v3(0., 0.17, -0.13)).rx(-0.5), FURRY, 9, 2, near, &[[-0.04, 0., 0.09, 0.09], [0.02, 0., 0.12, 0.12], [0.08, 0., 0.105, 0.105], [0.125, 0., 0.05, 0.05], [0.135, 0., 0.01, 0.01]], &|_| (hair, hair));

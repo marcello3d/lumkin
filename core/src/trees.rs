@@ -38,6 +38,8 @@ static DITHER: [[i32; 4]; 4] = [[0, 128, 32, 160], [192, 64, 224, 96], [48, 176,
 #[inline(always)] fn blend(a: u32, b: u32, k: u32) -> u16 {
     // k out of 16. Channels stay apart: red and blue in one word, green in another.
     let rb = ((a & 0xff00ff) * (16 - k) + (b & 0xff00ff) * k) >> 4; let g = ((a & 0xff00) * (16 - k) + (b & 0xff00) * k) >> 4;
+    // The Playdate's pictures hold brightness only, and `paint` has made it out of the colours already.
+    if crate::gfx::MONO { return (rb & 0xfe) as u16; }
     ((rb >> 8 & 0xf800) | (g >> 5 & 0x7e0) | (rb >> 3 & 31)) as u16
 }
 impl Card {
@@ -50,7 +52,7 @@ impl Card {
         let (y0, y1) = ((self.at.1 >> 16).max(lo), ((self.at.1 >> 16) + tall + 2).min(hi).min(H as i32));
         if y0 >= y1 { return; }
         // Leaves: 32 steps, of which 8..=23 are the picture's own; the rest leave room for sunlight. Then ten of bark, and five of snow.
-        let mut ink = [0u16; 48]; let c = &self.ink;
+        let mut ink = [0u16; 48]; let mut c = self.ink; if crate::gfx::MONO { for c in &mut c { *c = crate::gfx::pack(crate::gfx::rgb(*c)) as u32; } }
         for i in 0..32u32 { ink[i as usize] = if i < 5 { blend(c[0], c[0], 0) } else if i < 15 { blend(c[0], c[1], (i - 5) * 16 / 10) } else if i < 26 { blend(c[1], c[2], (i - 15) * 16 / 11) } else { blend(c[2], c[2], 0) }; }
         for i in 1..16u32 { ink[32 + i as usize] = if i < 11 { blend(c[3], c[4], (i - 1) * 16 / 9) } else { blend(c[5], c[6], [4, 8, 12, 8, 16][i as usize - 11]) }; }
         let base = |v: u8| v as usize * SIDE + START[self.level as usize];
@@ -79,7 +81,7 @@ impl Card {
             let (u, du) = if self.flip { (end - u, -self.step.0) } else { (u, self.step.0) };
             // Safety: 0 <= y < H, 0 <= x0 < x1 <= W, and u stays inside the row.
             unsafe {
-                let at = y as usize * W + x0 as usize; let s = Span { fb: fb.add(at), zb: zb.add(at), x: x0 as usize, n: n as usize, u, du, w: self.w, glow, slope, a: ra, b: rb, ink: &ink, dith: DITHER[y as usize & 3], fade: self.fade as i32 * 16 };
+                let at = y as usize * W + x0 as usize; let s = Span { fb: if crate::gfx::MONO { (fb as *mut u8).add(at) as *mut u16 } else { fb.add(at) }, zb: zb.add(at), x: x0 as usize, n: n as usize, u, du, w: self.w, glow, slope, a: ra, b: rb, ink: &ink, dith: DITHER[y as usize & 3], fade: self.fade as i32 * 16 };
                 if !plain { let big = (self.level == 0) as u32; s.mixed(&TURN[v as usize >> big & 7], big, self.turn, self.cover); } else if self.cover == 0 { s.bare(); } else { s.leafy(); }
             }
         }
@@ -96,7 +98,7 @@ impl Span<'_> {
                 // In leaf, snow that has nothing behind it is not there.
                 if t > 15 || t.wrapping_sub(1) < if LEAFY { 13 } else { 15 } {
                     let j = if t > 15 { ((((t >> 4) << 8) as i32 + (g >> 8) + *dith.get_unchecked(k)) >> 8) as usize & 31 } else { 32 + t };
-                    *zb.add(i) = w; *fb.add(i) = *ink.get_unchecked(j);
+                    *zb.add(i) = w; let c = *ink.get_unchecked(j); if crate::gfx::MONO { *(fb as *mut u8).add(i) = c as u8; } else { *fb.add(i) = c; }
                 }
             }
             u += du; g += slope;

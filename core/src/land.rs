@@ -12,6 +12,8 @@ pub const N: usize = 288; pub const CELL: f32 = 0.5;
 pub const R: usize = 64; pub const F: usize = 72; pub const WIDE: usize = 4;
 /// Heights are stored in steps of `UNIT` metres above `LOW`; the coarse map's steps are two and a half times as big.
 pub const LOW: f32 = -2.6; pub const UNIT: f32 = 8.4 / 255.0;
+/// Blocks in a row of the table of cells. On the Playdate one of them is empty: 73 spreads neighbours over the whole data cache, 72 would crowd them into an eighth of it.
+pub const ROW: usize = N / 4 + crate::gfx::MONO as usize;
 const FAR: f32 = 128.0; const REACH: f32 = 18.0;
 const STEPS: usize = 128;
 const BANDS: usize = 16;
@@ -25,7 +27,8 @@ static BLOCKS: [u8; 648] = *include_bytes!(concat!(env!("OUT_DIR"), "/blocks.bin
 #[derive(Clone, Copy)] pub struct Word(pub u32);
 impl Word {
     #[inline(always)] pub fn high(self) -> u32 { self.0 & 1023 }
-    #[inline(always)] pub fn kind(self) -> usize { (self.0 >> 10 & 15) as usize }
+    /// (On the Playdate, cells under water have a number of their own, for the painter.)
+    #[inline(always)] pub fn kind(self) -> usize { let k = (self.0 >> 10 & 15) as usize; if crate::gfx::MONO && k == 13 { crate::lay::SAND as usize } else { k } }
     /// How bright the ground is by itself: some of it chance, some of it shade from what stands on it.
     #[inline(always)] pub fn tone(self) -> f32 { (0.88 + 0.034 * (self.0 >> 14 & 7) as f32) * (0.3 + 0.1 * (self.0 >> 17 & 7) as f32) }
     pub fn y(self) -> f32 { LOW + self.high() as f32 * UNIT }
@@ -36,7 +39,7 @@ impl Word {
 #[inline(always)] pub fn word(i: i32, j: i32) -> Word {
     if i as u32 >= N as u32 || j as u32 >= N as u32 { return Word(0); } count::add(count::FLASH, 1);
     // Blocks four wide and two deep, so that rows and columns alike touch few lines of the cache.
-    let k = ((j as usize >> 1) * (N / 4) + (i as usize >> 2)) * 8 + ((j as usize & 1) << 2 | i as usize & 3);
+    let k = ((j as usize >> 1) * ROW + (i as usize >> 2)) * 8 + ((j as usize & 1) << 2 | i as usize & 3);
     // Safety: i and j are inside the land, and the table is aligned.
     Word(unsafe { *(CELLS.0.as_ptr() as *const u32).add(k) })
 }
@@ -48,6 +51,9 @@ impl Rough {
     pub fn lean(self) -> (f32, f32) { lean(self.0) }
     pub fn none(self) -> bool { self.0 == 0 }
 }
+#[cfg(feature = "mono")] pub fn cells_ptr() -> *const u32 { CELLS.0.as_ptr() as *const u32 }
+/// Heights and looks of the coarse map.
+#[cfg(feature = "mono")] pub fn coarse_ptr() -> (*const u8, *const u32) { const { assert!(F * F % 4 == 0) }; let p = COARSE.0.as_ptr(); (p, p.wrapping_add(F * F) as *const u32) }
 pub fn rough(k: usize) -> Rough { assert!(k < F * F); count::add(count::FLASH, 1); let p = F * F + k * 4; let b = &COARSE.0; Rough(u32::from_le_bytes([b[p], b[p + 1], b[p + 2], b[p + 3]])) }
 
 /// Takes the heights of the coarse map out of flash. The rest is filled in as it is seen.
@@ -82,7 +88,7 @@ impl Grid {
 }
 pub fn spot(i: i32) -> f32 { (i - (N / 2) as i32) as f32 * CELL }
 /// First position past the coarse map, in 1/65536 of its cells.
-const TOP: i32 = ((F - 1) << 16) as i32;
+pub(crate) const TOP: i32 = ((F - 1) << 16) as i32;
 /// Four corners weighed by where the point lies between them, times 65536; 0 where less than half the neighbourhood is land.
 #[inline(always)]
 fn blend([a, b, c, d]: [u32; 4], u: i32, v: i32) -> u32 {
@@ -97,7 +103,7 @@ fn blend([a, b, c, d]: [u32; 4], u: i32, v: i32) -> u32 {
     a * wa + b * wb + c * wc + d * wd
 }
 /// Height in the window, 256 to the step. (The kind of ground in the low bits adds less than 8 mm.)
-#[inline(always)]
+#[cfg(not(feature = "mono"))] #[inline(always)]
 fn sample(h: &[u16; R * R], u: i32, v: i32) -> u32 {
     let (i, j) = ((u >> 16) as usize & R - 1, (v >> 10) as usize & (R - 1) << 6); let (i1, j1) = (i + 1 & R - 1, j + R & (R - 1) << 6);
     // Safety: rows and columns wrap round inside the window.
@@ -111,22 +117,24 @@ fn sample_far(h: &[u8; F * F], u: i32, v: i32) -> u32 {
     blend(unsafe { let p = h.as_ptr(); [*p.add(k) as u32, *p.add(k + 1) as u32, *p.add(k + F) as u32, *p.add(k + F + 1) as u32] }, u, v) * 5 >> 9
 }
 /// The next column to paint. The Playdate has one core, and its outside memory refuses locked steps: they would retry for ever.
-#[inline(always)] fn take(n: &AtomicU32) -> u32 { if cfg!(target_arch = "arm") { let v = n.load(Relaxed); n.store(v + 1, Relaxed); v } else { n.fetch_add(1, Relaxed) } }
+#[cfg(not(feature = "mono"))] #[inline(always)] fn take(n: &AtomicU32) -> u32 { if cfg!(target_arch = "arm") { let v = n.load(Relaxed); n.store(v + 1, Relaxed); v } else { n.fetch_add(1, Relaxed) } }
 
 /// `look` is brightness kept out of 32, with the texture's level of detail above it. `far` runs from 0, only the window, to 32, only the coarse map.
 /// `best` is the highest row that land at this distance could reach, and `rest` the highest from here on.
-#[derive(Clone, Copy)] struct Step { z: i32, scale: i32, fog: u32, w: u16, best: i16, rest: i16, look: u8, far: u8 }
+#[derive(Clone, Copy)] pub(crate) struct Step { pub z: i32, pub scale: i32, pub fog: u32, pub w: u16, pub best: i16, pub rest: i16, pub look: u8, pub far: u8 }
 /// Everything the painter needs for one frame, worked out beforehand.
-pub struct View { grid: *const Grid, n: usize, steps: [Step; STEPS], eye: (i32, i32), fw: (f32, f32), rt: (f32, f32), cy: i32, eye_h: i32, lamp: u32, lamp_at: (i32, i32),
+pub struct View { grid: *const Grid, pub(crate) n: usize, pub(crate) steps: [Step; STEPS], pub(crate) eye: (i32, i32), pub(crate) fw: (f32, f32), pub(crate) rt: (f32, f32), pub(crate) cy: i32, pub(crate) eye_h: i32, pub(crate) lamp: u32, pub(crate) lamp_at: (i32, i32),
+    #[cfg(feature = "mono")] pub look: crate::turf::Look,
     /// Next pair of columns nobody has claimed yet.
     next: AtomicU32 }
 // Safety: the pointer is only read by `paint`, during the frame whose `plan` set it.
 unsafe impl Send for View {}
-const SPREAD: u32 = 0x07e0_f81f;
-#[inline(always)] fn wide(c: u16) -> u32 { (c as u32 | (c as u32) << 16) & SPREAD }
+pub(crate) const SPREAD: u32 = 0x07e0_f81f;
+/// On the Playdate a colour is one brightness, which needs no pulling apart.
+#[inline(always)] pub(crate) fn wide(c: u16) -> u32 { if crate::gfx::MONO { c as u32 } else { (c as u32 | (c as u32) << 16) & SPREAD } }
 /// Texture brightness out of 32, for near, middle and far. All three average the same.
 #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".data"))]
-static TONE: [[u8; 16]; 3] = [[19, 20, 21, 22, 23, 24, 25, 25, 26, 27, 28, 29, 30, 31, 32, 32], [23, 23, 24, 24, 25, 25, 25, 26, 26, 26, 27, 27, 28, 28, 29, 29], [26; 16]];
+pub(crate) static TONE: [[u8; 16]; 3] = [[19, 20, 21, 22, 23, 24, 25, 25, 26, 27, 28, 29, 30, 31, 32, 32], [23, 23, 24, 24, 25, 25, 25, 26, 26, 26, 27, 27, 28, 28, 29, 29], [26; 16]];
 /// Baked colours are raised by this much to make up for the texture's average.
 pub const BOOST: f32 = 32.0 / 26.0;
 /// Tables the painter reads for every pixel live in RAM: flash is slower, and shared by both cores.
@@ -134,8 +142,8 @@ pub const BOOST: f32 = 32.0 / 26.0;
 pub static GRASS: [u8; 4096] = TEXELS;
 const TEXELS: [u8; 4096] = crate::tex::texture(0);
 #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".data"))]
-static JIT: [[u16; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
-static GLOW: [u8; 128] = { let mut t = [0u8; 128]; let mut i = 0; while i < 128 { let q = i as f32 * 0.25 + 1.4; let a = 1.0 / (1.0 + q * 0.55) - 0.054; t[i] = if a > 0.0 { (a * 50.0) as u8 } else { 0 }; i += 1; } t };
+#[cfg(not(feature = "mono"))] static JIT: [[u16; 4]; 4] = [[0, 8, 2, 10], [12, 4, 14, 6], [3, 11, 1, 9], [15, 7, 13, 5]];
+pub(crate) static GLOW: [u8; 128] = { let mut t = [0u8; 128]; let mut i = 0; while i < 128 { let q = i as f32 * 0.25 + 1.4; let a = 1.0 / (1.0 + q * 0.55) - 0.054; t[i] = if a > 0.0 { (a * 50.0) as u8 } else { 0 }; i += 1; } t };
 
 /// How far ahead the window is used, for a given focal length: as far as it can reach to both edges of the picture, whichever way we look.
 pub fn reach(focal: f32) -> f32 { (14.6 * 2.0 / W as f32 * focal).min(REACH) }
@@ -147,7 +155,7 @@ pub fn corner(grid: &Grid, eye: V3, fw: V3, rt: V3, focal: f32) -> (i32, i32) {
     (fit(grid.i0, b[0], b[1]), fit(grid.j0, b[2], b[3]))
 }
 impl View {
-    pub const fn new() -> View { View { grid: core::ptr::null(), n: 0, steps: [Step { z: 0, scale: 0, fog: 0, w: 0, best: 0, rest: 0, look: 0, far: 0 }; STEPS], eye: (0, 0), fw: (0., 1.), rt: (1., 0.), cy: 0, eye_h: 0, lamp: 0, lamp_at: (0, 0), next: AtomicU32::new(0) } }
+    pub const fn new() -> View { View { grid: core::ptr::null(), n: 0, steps: [Step { z: 0, scale: 0, fog: 0, w: 0, best: 0, rest: 0, look: 0, far: 0 }; STEPS], eye: (0, 0), fw: (0., 1.), rt: (1., 0.), cy: 0, eye_h: 0, lamp: 0, lamp_at: (0, 0), #[cfg(feature = "mono")] look: crate::turf::Look::new(), next: AtomicU32::new(0) } }
     pub fn plan(&mut self, grid: &Grid, env: &Env, eye: V3, fw: V3, rt: V3, focal: f32, cy: f32, detail: f32) {
         // A slow device looks at the ground up to half as often again.
         let stride = (1.0 + 1.15 * clamp(1.0 - detail, 0., 0.45)) * (1.0 / SF); let k = 65536.0 / CELL; let mid = ((N / 2) as i32) << 16;
@@ -168,7 +176,7 @@ impl View {
         let mut was = 0.7; for d in [1.2f32, 1.6, 2.1, 2.8, 3.6, 4.6, 6., 8., 10.5, 13.5] { if d > seen { break; } if [-0.7f32, 0., 0.7].iter().any(|s| { let s = s * d * half; grid.height(eye.x + fw.x * d + rt.x * s, eye.z + fw.z * d + rt.z * s).is_some_and(|y| y > ey - drop * d * 1.10) }) { seen = was; break; } was = d; }
         let mut clear = 0.0; if drop > 0.05 { for (n, b) in band.iter().enumerate() { let z = (ey - b.0) * recip(drop); let end = n as f32 * 8.0 + 8.0; if z < end { clear = z.max(clear); break; } clear = end; } }
         let mut z = clamp((seen * 0.42).max(clear), 0.7, 60.0).max((ey - LOW) * 0.02);
-        let fk = recip(env.fog1 - env.fog0); let hz = wide(pack(env.horizon)); self.n = 0; let reach = reach(focal); let end = (last as f32 * 8.0).min(FAR);
+        let fk = recip(env.fog1 - env.fog0); let hz = wide(pack(if crate::gfx::MONO { env.horizon * BOOST } else { env.horizon })); self.n = 0; let reach = reach(focal); let end = (last as f32 * 8.0).min(FAR);
         while z < end && self.n < STEPS {
             let iz = recip(z); let fog = (clamp((z - env.fog0) * fk, 0.0, 0.85) * 32.0) as u32; let (top, wild) = band[((z * 0.125) as usize).min(BANDS - 1)];
             let best = if top > LOW { clamp(cy - (top - ey) * focal * iz - 1.5, -99., 9999.) } else { -99. };
@@ -190,6 +198,11 @@ impl View {
     #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".rwtext"))]
     #[inline(never)]
     pub unsafe fn paint(&self, fb: *mut u16, zb: *mut u16) {
+        #[cfg(feature = "mono")] return unsafe { crate::turf::paint(self, fb as *mut u8, zb) };
+        #[cfg(not(feature = "mono"))] unsafe { self.paint_columns(fb, zb) }
+    }
+    #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".rwtext"))]
+    #[cfg(not(feature = "mono"))] #[inline(always)] unsafe fn paint_columns(&self, fb: *mut u16, zb: *mut u16) {
         const HI: i32 = H as i32;
         let grid = unsafe { &*self.grid };
         let (ru, rv) = ((self.rt.0 * 0.0625) as i32, (self.rt.1 * 0.0625) as i32);
@@ -247,10 +260,11 @@ impl View {
         }
     }
 }
-static RECIP: [i32; 16] = { let mut t = [4096; 16]; let mut i = 1; while i < 16 { t[i] = 4096 / i as i32; i += 1; } t };
+#[cfg(not(feature = "mono"))] static RECIP: [i32; 16] = { let mut t = [4096; 16]; let mut i = 1; while i < 16 { t[i] = 4096 / i as i32; i += 1; } t };
 
-#[repr(C)]
+#[cfg(not(feature = "mono"))] #[repr(C)]
 struct Run<'a> { f: *mut u32, z: isize, n: u32, row: u32, at: u32, step: u32, side: u32, lit: *const u16, jit: &'a [(u32, u32, u32); 4], tone: &'a [u8; 16], keep: u32, add: u32, depth: u32, fall: u32 }
+#[cfg(not(feature = "mono"))]
 /// Fills one two-pixel-wide run of ground, bottom to top. One copy per level of detail (3 is the coarse map) keeps every value in a register.
 #[inline(never)]
 #[cfg_attr(target_arch = "xtensa", unsafe(link_section = ".rwtext"))]

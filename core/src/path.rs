@@ -47,7 +47,8 @@ pub struct Path {
     /// Lands whose ring has been passed, by bit of region number. Tufts gathered for the cocoon.
     pub open: u8, pub fluff: u8,
     /// How long E has been held; whether it began as a tap on nothing; tiptoeing now; light left; the note held, and for how long.
-    pub hold: f32, tap: bool, pub soft: bool, pub shine: f32, pub hum: f32, pub hum_n: u8,
+    pub hold: f32, tap: bool, pub soft: bool, pub shine: f32, pub hum: f32, pub hum_n: u8, /// On the Playdate nobody can hum and walk at once, so there a hum rings on: seconds left, and its note.
+    pub echo: f32, pub echo_n: u8,
     /// Lesson under way: 1 Soft Feet, 2 Little Sunrise. Progress of it.
     pub lesson: u8, pub lesson_n: f32,
     /// A boom-nut: 0 none, 1 carried, 2 rolling. Where, how fast, and how long until it goes off. Seconds since the last boom, for the looks.
@@ -67,7 +68,7 @@ pub struct Path {
     /// The waiting line that is up now, and for how long it has been: if something else is said over it at once, it is said again.
     cur: &'static str, cur_t: f32,
 }
-impl Path { pub const fn new() -> Path { Path { can: 0, open: 0, fluff: 0, hold: 0., tap: false, soft: false, shine: 0., hum: 0., hum_n: 9, lesson: 0, lesson_n: 0., nut: 0, nut_at: V3 { x: 0., y: 0., z: 0. }, nut_v: V3 { x: 0., y: 0., z: 0. }, fuse: 0., boom_t: 99., climb: 0., mane: 0., shy: 0., back: 0, back_t: 99., thru: 0, thru_a: 0., thru_t: 99., flick: 99., stir: 0., woke: 0, gust: 0, lines: [""; 6], lines_n: 0, cur: "", cur_t: 0. } } }
+impl Path { pub const fn new() -> Path { Path { can: 0, open: 0, fluff: 0, hold: 0., tap: false, soft: false, shine: 0., hum: 0., hum_n: 9, echo: 0., echo_n: 9, lesson: 0, lesson_n: 0., nut: 0, nut_at: V3 { x: 0., y: 0., z: 0. }, nut_v: V3 { x: 0., y: 0., z: 0. }, fuse: 0., boom_t: 99., climb: 0., mane: 0., shy: 0., back: 0, back_t: 99., thru: 0, thru_a: 0., thru_t: 99., flick: 99., stir: 0., woke: 0, gust: 0, lines: [""; 6], lines_n: 0, cur: "", cur_t: 0. } } }
 
 impl Path { /// Forget the lines that are still waiting.
     pub fn hush(&mut self) { self.lines_n = 0; } }
@@ -87,8 +88,8 @@ impl Game {
     pub fn closed(&self, k: usize) -> bool { self.path.open >> k & 1 == 0 && !self.done(k) }
     /// Has the pet what it takes to get in, at this very moment? The bridge and the rockfall are opened by hand: see `crank` and `boom`.
     fn passing(&self, k: usize) -> bool {
-        let p = &self.path;
-        match k { WOOD => p.shine > 0., THISTLE => p.soft, FEN => p.hum > 0.2, SHARD => p.hum > 0.2 && p.hum_n == self.shard_note() && self.by(GATE[k], 6.), _ => false }
+        let p = &self.path; let on = self.shard_note();
+        match k { WOOD => p.shine > 0., THISTLE => p.soft, FEN => p.hum > 0.2 || p.echo > 0., SHARD => (p.hum > 0.2 && p.hum_n == on || p.echo > 0. && p.echo_n == on) && self.by(GATE[k], 6.), _ => false }
     }
     /// The note the crystals of Shard Hollow are ringing today.
     pub fn shard_note(&self) -> u8 { (self.days * 3 + 2) % 5 }
@@ -102,6 +103,7 @@ impl Game {
         // Notes held down: a hum, once it has been taught.
         let n = i.notes.trailing_zeros() as u8; if i.notes != 0 && n == p.hum_n { p.hum += dt; } else { p.hum = 0.; p.hum_n = if i.notes != 0 { n } else { 9 }; }
         if p.can & HUM == 0 && self.act != Act::Lull { p.hum = 0.; }
+        if MONO { if p.hum > 0.4 { p.echo = 5.; p.echo_n = p.hum_n; } else { p.echo = (p.echo - dt).max(0.); } }
         let was = p.hold; p.hold = if i.action { p.hold + dt } else { 0. };
         // A tap on nothing is a hop for joy, but only once it is clear that E is not being held.
         if p.tap && (!i.action || p.hold > 0.35) { p.tap = false; if !i.action && free && !moving { self.hop_for_joy(); } }
@@ -394,9 +396,12 @@ impl Game {
         if self.lit { if !self.can(HUM) { return Some((Some(TOWER), "Ask the Great Mope at the tower")); } if !self.done(FEN) || !self.done(SHARD) { return land(near(FEN, SHARD)); } }
         None
     }
+    /// The Playdate has too few buttons: does holding B mean holding E right now, and not music?
+    #[cfg(feature = "mono")] pub fn holds_b(&self) -> bool { self.scene == Scene::Play && self.act == Act::Free && self.page == 0 && self.fun.run == 0 && (self.path.lesson > 0 || self.room == 0 && self.hold_here()) }
+    #[cfg(feature = "mono")] pub fn at_crank(&self) -> bool { self.scene == Scene::Play && self.act == Act::Free && self.page == 0 && self.near() == Near::Crank }
     /// Is this a place where E is held down for the story? Then the whale, who can be called to from anywhere, has to wait.
     pub(super) fn hold_here(&self) -> bool {
-        let by = |c: V3, r: f32| { let (dx, dz) = (self.pos.x - c.x, self.pos.z - c.z); dx * dx + dz * dz < r * r }; let edge = |k: usize| self.closed(k) && self.way_known(k) && by(REGIONS[k].at, REGIONS[k].r + RIM + 3.5);
+        let by = |c: V3, r: f32| { let (dx, dz) = (self.pos.x - c.x, self.pos.z - c.z); dx * dx + dz * dz < r * r }; let edge = |k: usize| self.closed(k) && self.way_known(k) && by(REGIONS[k].at, REGIONS[k].r + RIM + if MONO { 8. } else { 3.5 });
         self.path.lesson > 0 || edge(THISTLE) || edge(WOOD) || self.gale_bun() && by(self.steed, 8.) || self.wants_cocoon() && self.path.fluff < TUFTS && by(self.tuft_next(), 5.)
     }
     /// The words under the picture for story things that E does.
@@ -416,6 +421,7 @@ impl Game {
                 CRAG if self.stage < 3 => None, CRAG => Some(if self.mount { "E: hop off, then climb" } else { "walk up the cliff to climb" }),
                 GLASS => if Self::within(k, self.pos) { Some("the crank lets the bridge down") } else { Some(if self.mount { "gallop, then Z: leap the gap!" } else { "Gale could leap this gap" }) },
                 WOOD => Some(if self.path.shine > 0. { "walk to the ferns, all aglow" } else if self.mount { "E: hop off, then shine" } else { "stand still, hold E: shine!" }), THISTLE => Some(if self.mount { "E: hop off, then tiptoe" } else { "hold E: tiptoe through" }),
+                FEN | SHARD if self.path.echo > 0. && self.path.hum <= 0. && self.passing(k) => Some("now walk in, quick!"),
                 SHARD if by(GATE[k], 6.) => Some(SINGS[self.shard_note() as usize]), DUNES | SHARD => None, _ => Some("hold A to hum, and walk in") }; }
         None
     }

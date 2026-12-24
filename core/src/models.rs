@@ -4,6 +4,12 @@ use crate::math::*;
 pub use crate::people::{keeper, person};
 pub use crate::spirits::{mope, pal, whale};
 
+/// Draws one thing. On the Playdate it is filmed and shown from the film, see `reel.rs`: `id` names it, a new `state` or `every` frames make a new film, `m` is where it stands.
+#[inline(always)]
+pub fn show(g: &mut Gfx, id: u32, state: u32, every: u32, m: &M, draw: &mut dyn FnMut(&mut Gfx)) {
+    #[cfg(feature = "mono")] crate::reel::show(g, id, state, every, m, draw);
+    #[cfg(not(feature = "mono"))] { let _ = (id, state, every, m); draw(g); }
+}
 /// Ellipsoid. `glow` mixes from lit (0) to fully self-lit (1).
 pub fn ell(g: &mut Gfx, m: &M, r: V3, c: V3, seg: usize, rings: usize, glow: f32) { ball(OPAQUE, g, m, r, c, seg, rings, glow, 0.0, 0) }
 /// See-through ellipsoid.
@@ -79,7 +85,7 @@ fn solid(mode: u8, g: &mut Gfx, m: &M, a: f32, b: f32, h: f32, seg: usize, c: V3
         let n = (m.x * ((circ[j].0 + circ[k].0) * 0.5 * h) + m.z * ((circ[j].1 + circ[k].1) * 0.5 * h) + m.y * (a - b)).norm();
         let (p0, q0, p1, q1) = (pt(lo, a, j), pt(lo, a, k), pt(hi, b, j), pt(hi, b, k));
         // Faces turned away from the eye need no lighting at all.
-        if (p0 - g.eye).dot(n) < 0.0 {
+        if !g.away(p0, n) {
             let (cl, ch) = (lit(g, p0, n), lit(g, p1, n));
             let (a0, b0, a1, b1) = (g.project(p0, cl), g.project(q0, cl), g.project(p1, ch), g.project(q1, ch));
             let (u0, u1) = ((j * 340) as i16, (j * 340 + 340) as i16); let v = (h * 300.0) as i16;
@@ -429,7 +435,8 @@ fn face(g: &mut Gfx, h: &M, p: &Pose, near: usize, big: f32) {
 /// Eyes a few dots wide. Lids and rings would only turn into a squint, so each is a round dark bead, laid on whole dots so that both keep the same shape.
 /// The catch of light always has dark all round it: on the rim it would bite a corner out of the eye and make it frown.
 #[inline(never)]
-fn beads(g: &mut Gfx, h: &M, e: &crate::sculpt::Eyes) {
+pub(crate) fn beads(g: &mut Gfx, h: &M, e: &crate::sculpt::Eyes) {
+    #[cfg(feature = "mono")] if g.film { return crate::reel::eyes(g, h, e); }
     let size = h.y.len(); let big = e.r.1 * crate::sculpt::detail(g, h).0 * recip(SF);
     for s in [-1.0f32, 1.0] {
         let p = h.pt(v3(e.at.x * s, e.at.y, e.at.z)); let n = h.dir(v3(e.n.x * s, e.n.y, e.n.z)).norm(); let v = (g.eye - p).norm(); let turn = n.dot(v); if turn < 0.3 { continue; }
@@ -493,7 +500,7 @@ pub fn egg(g: &mut Gfx, p: V3, warm: f32, t: f32) {
     let w = sin(t * 14.0) * 0.12 * warm * if sin(t * 2.0) > 0.2 { 1.0 } else { 0.2 };
     let m = M::trans(p).rz(w);
     ell(g, &m.at(v3(0., 0.52, 0.)), v3(0.42, 0.55, 0.42), rgb(0xe9ddff).lerp(rgb(0xffe6b0), warm), 11, 8, 0.1 + 0.4 * warm);
-    for i in 0..7 { let a = i as f32 * 0.9; let y = 0.28 + 0.09 * i as f32; let r = 0.42 * sqrt(1.0 - ((y - 0.52) / 0.55) * ((y - 0.52) / 0.55)); ell(g, &m.at(v3(r * cos(a), y, r * sin(a))), v3(0.07, 0.07, 0.07), rgb(0x8f7bd8), 5, 3, 0.2); }
+    for i in 0..7 { let a = i as f32 * 0.9; let y = 0.28 + 0.09 * i as f32; let r = 0.42 * sqrt(1.0 - ((y - 0.52) / 0.55) * ((y - 0.52) / 0.55)); ell(g, &m.at(v3(r * cos(a), y, r * sin(a))), v3(0.07, 0.07, 0.07), if crate::gfx::MONO { rgb(0x4a3c86) } else { rgb(0x8f7bd8) }, 5, 3, 0.2); }
     g.glow(p + v3(0., 0.5, 0.), 1.5, rgb(0xffc070) * (0.55 * warm));
 }
 /// A smooth tube built ring by ring. Each ring is lit once its neighbours are known, so bends shade correctly.

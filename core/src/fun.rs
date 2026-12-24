@@ -46,8 +46,9 @@ impl Game {
         self.say(a, core::str::from_utf8(&d[k..]).unwrap_or("")); let mut m = self.msg_n; for c in b.bytes() { if m < 40 { self.msg[m] = c; m += 1; } } self.msg_n = m;
     }
     pub(super) fn fun(&mut self, dt: f32) {
-        self.fun.cap_t = (self.fun.cap_t - dt * 2.5).max(0.); if self.act == Act::Free && self.near() == Near::None { self.fun.told_t -= dt; }
-        let s = self.guide().1; if s != self.fun.told && self.scene_t > 22. && self.lit_t <= 6. { self.fun.told = s; self.fun.told_t = 7.; }
+        self.fun.cap_t = (self.fun.cap_t - dt * 2.5).max(0.); if self.fun.told_t > 0. && self.act == Act::Free && self.near() == Near::None { self.fun.told_t -= dt; }
+        // The Playdate looks for something new to say a few times a second.
+        if self.scene_t > 22. && self.lit_t <= 6. && (!crate::gfx::MONO || self.turn & 7 == 0) { let s = if self.fun.run > 0 { "Race through the rings!" } else { self.aim().1 }; if s != self.fun.told { self.fun.told = s; self.fun.told_t = 7.; } }
         self.fun.show_t = (self.fun.show_t - dt).max(0.); self.runaway(dt);
         if self.fun.wish_t > 0. && self.act == Act::Free && self.msg_t <= 0. && self.fun.run == 0 { self.fun.wish_t -= dt; if self.fun.wish_t <= 0. { if self.fun.wish_n < 99 { self.say("Today's wish: ", WISHES[self.wish_kind()].0); self.msg_t = 6.; } else { self.say("Today's wish came true! 8 bells", ""); self.msg_t = 5.; } } }
         self.caps(); self.race(dt); self.mopes(dt); self.water(dt);
@@ -105,8 +106,8 @@ impl Game {
     pub(super) fn sink(&self) -> f32 { if self.mount { 0.75 } else if self.act == Act::Sleep { 0.16 } else { swim_depth(self.stage) - 0.025 * sin(self.t * 2.4) } }
     pub(super) fn water(&mut self, dt: f32) {
         for r in self.fun.rings.iter_mut() { if r.1 < RIPPLE { r.1 += dt; } }
-        let wet_now = self.in_water(); let bed = self.world.floor(self.pos.x, self.pos.z);
-        let afloat = if wet_now && !self.mount && self.act != Act::Sleep { let d = swim_depth(self.stage); clamp((WATER - bed - 0.65 * d) * recip(0.35 * d), 0., 1.) } else { 0. };
+        let wet_now = self.in_water();
+        let afloat = if wet_now && !self.mount && self.act != Act::Sleep { let bed = self.world.floor(self.pos.x, self.pos.z); let d = swim_depth(self.stage); clamp((WATER - bed - 0.65 * d) * recip(0.35 * d), 0., 1.) } else { 0. };
         self.fun.swim += (afloat - self.fun.swim) * (dt * 7.).min(1.);
         self.fun.ring_t -= dt;
         if wet_now && self.fun.ring_t <= 0. {
@@ -289,14 +290,15 @@ impl Game {
     pub(super) fn draw_fun(&self, g: &mut Gfx) {
         for (k, c) in CAPS.iter().enumerate() { let d = *c - g.eye; if d.x * d.x + d.z * d.z > 700. { continue; } let p = v3(c.x, self.world.floor(c.x, c.z), c.z); if !g.sees(p + v3(0., 0.5, 0.), 1.) { continue; }
             let s = if self.fun.cap == k { self.fun.cap_t * sin(self.fun.cap_t * 14.) * 0.35 } else { 0.02 * sin(self.t * 2. + k as f32) };
+            show(g, 70 + k as u32, 0, if self.fun.cap == k && self.fun.cap_t > 0. { 1 } else { 5 }, &M::trans(p), &mut |g| {
             cone(g, &M::trans(p), 0.2, 0.15, 0.42, 6, rgb(0xe8dcc0), 0.); let col = [rgb(0xf08a5c), rgb(0x58b8b0), rgb(0xe8b04a)][k % 3];
             let top = p + v3(0., 0.46 * (1. - s), 0.); ell(g, &M::trans(top), v3(0.78 * (1. + s * 0.5), 0.24 * (1. - s), 0.78 * (1. + s * 0.5)), col, 10, 5, 0.08);
-            ell(g, &M::trans(top + v3(0., 0.15, 0.)), v3(0.34, 0.14, 0.34), col.lerp(rgb(0xffffff), 0.55), 7, 4, 0.15); }
+            ell(g, &M::trans(top + v3(0., 0.15, 0.)), v3(0.34, 0.14, 0.34), col.lerp(rgb(0xffffff), 0.55), 7, 4, 0.15); }); }
         if self.fun.show_t > 0. && self.fun.show > 0 { self.draw_show(g); }
         if self.whale_t > 0. { for k in 0..12 { if self.fun.puffs >> k & 1 == 0 { let p = self.puff_at(k); if g.sees(p, 1.6) { g.glow(p, 1.7, rgb(0xbfe4ff) * 0.45); for z in 0..3 { let a = z as f32 * 2.1 + self.t; g.speck(p + v3(0.55 * cos(a), 0.3 * sin(a * 1.3), 0.55 * sin(a)), 3.4, rgb(0xf4fbff)); } } } } }
         // The starting posts, and the gates while a race is on.
         let p = v3(RIDE[0].x, self.world.floor(RIDE[0].x, RIDE[0].z), RIDE[0].z);
-        if g.sees(p + v3(0., 1.4, 0.), 2.6) { for s in [-1.7f32, 1.7] { let q = p + v3(s * 0.5, 0., s * 0.866); cone(g, &M::trans(q), 0.1, 0.07, 2.5, 5, rgb(0xb98a5a), 0.); cone(g, &M::trans(q + v3(0., 2.5, 0.)).rz(0.25 * sin(self.t * 3. + s)), 0.24, 0.02, 0.55, 5, if s < 0. { rgb(0x4aa8c8) } else { rgb(0xf0b040) }, 0.2); } }
+        if g.sees(p + v3(0., 1.4, 0.), 2.6) { show(g, 77, 0, 3, &M::trans(p), &mut |g| for s in [-1.7f32, 1.7] { let q = p + v3(s * 0.5, 0., s * 0.866); cone(g, &M::trans(q), 0.1, 0.07, 2.5, 5, rgb(0xb98a5a), 0.); cone(g, &M::trans(q + v3(0., 2.5, 0.)).rz(0.25 * sin(self.t * 3. + s)), 0.24, 0.02, 0.55, 5, if s < 0. { rgb(0x4aa8c8) } else { rgb(0xf0b040) }, 0.2); }); }
         if self.fun.run > 0 { let last = if self.fun.run == 1 { 2 * RIDE.len() } else { SKY.len() - 1 }; let from = self.fun.gate as usize;
             for k in from..=(from + 1).min(last) { self.ring(g, self.gate_at(k), if k > 0 { self.gate_at(k - 1) } else { self.pos }, k == from); } }
         else if let Near::Race(2) = self.race_near() { for k in 0..2 { self.ring(g, SKY[k], TOWER, k == 0); } }

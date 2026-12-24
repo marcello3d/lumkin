@@ -6,6 +6,7 @@ use crate::land::{self, Grid, View, CELL, F, N, R, UNIT};
 pub use crate::lay::*;
 use crate::tex;
 use crate::trees::{Card, VIEWS};
+#[cfg(feature = "mono")] #[path = "yard.rs"] mod yard;
 
 /// How far a change of season has to spread before it is done, and where `wave` rests afterwards.
 const WAVE_DONE: f32 = 145.; pub const WAVE_MAX: f32 = 200.;
@@ -148,6 +149,8 @@ impl World {
         let push = |p: &mut V3, c: V3, r: f32| { let (dx, dz) = (p.x - c.x, p.z - c.z); let d = dx * dx + dz * dz; if d < r * r && d > 1e-6 { let k = r * inv_sqrt(d); p.x = c.x + dx * k; p.z = c.z + dz * k; } };
         let cell = |v: f32| clamp((v + 72.) * 0.125, 0., (BLOCKS - 1) as f32) as usize;
         for q in cell(p.z - 1.2)..=cell(p.z + 1.2) { for k in cell(p.x - 1.2)..=cell(p.x + 1.2) { for n in block(q * BLOCKS + k) {
+            // Nothing is as much as 4 m wide, so most are passed over after a look at one number.
+            let b = &GROWTH[n * 8..][..2]; if abs(p.x - i16::from_le_bytes([b[0], b[1]]) as f32 * 0.01) > 4. { continue; }
             let t = thing(n); let (r, tall) = match t.what { 0 => (if t.look < 22 { 0.45 } else { 0.38 * t.s }, 5.0 * t.s), 1 => (0.62 * t.s, 0.9 * t.s), 2 => (0.72 * t.s, 0.9 * t.s), _ => (0.4 * t.s, 0.6 * t.s) };
             if p.y < t.p.y + tall { push(p, t.p, r); }
         } } }
@@ -162,7 +165,8 @@ impl World {
         push(HILL, 0.3);
         push(crate::finds::FOLK[1], 0.5);
         if self.basin > 0. { push(crate::game::shop::SITES[0].at, self.basin); }
-        for h in &crate::homes::HOUSES { h.collide(p, self.floor(h.at.x, h.at.z)); }
+        // No wall is further than 2.7 m from the middle of its house.
+        for h in &crate::homes::HOUSES { let (x, z) = (p.x - h.at.x, p.z - h.at.z); if x * x + z * z < 7.3 { h.collide(p, self.floor(h.at.x, h.at.z)); } }
     }
     pub fn set_season(&mut self, s: u8, from: V3) { self.prev = self.season; self.season = s & 3; self.wave = 0.0; self.origin = from; }
     #[inline] fn mix(&self, x: f32, z: f32) -> f32 {
@@ -172,11 +176,22 @@ impl World {
     }
     pub fn tint(&self, t: &[[V3; 2]; 4], k: usize, x: f32, z: f32) -> V3 { t[self.prev as usize][k].lerp(t[self.season as usize][k], self.mix(x, z)) }
 
+    /// The Playdate's painter lights the ground as it goes. It only needs the colours of each kind of ground, brought up to date a few at a time.
+    #[cfg(feature = "mono")]
+    fn hues(&mut self, e: &Env, t: f32) {
+        let l = &mut self.view.look; l.light(e); l.t = t; l.ice = self.season == 3; let busy = self.wave <= WAVE_DONE; l.wave = if busy { self.wave.max(0.01) * (1. / CELL) } else { -1. }; l.from = (self.origin.x * (1. / CELL) + (N / 2) as f32, self.origin.z * (1. / CELL) + (N / 2) as f32);
+        l.deep = if l.ice { rgb(0xb8dcf0) } else { rgb(0x35687a) }.mulv(e.sky_amb + e.sun * 0.35); l.sky = e.zenith.lerp(e.horizon, 0.4);
+        let full = ((e.sky_amb + e.gnd_amb) * 0.5 + (e.sky_amb - e.gnd_amb) * 0.5 + e.sun * e.sun_dir.y) * (land::BOOST / crate::turf::LEVEL);
+        for _ in 0..if core::mem::take(&mut self.fresh) || busy { 2 * KINDS } else { 1 } { l.row = (l.row + 1) % (2 * KINDS); let (old, k) = (l.row / KINDS, l.row % KINDS); let c = GROUND[if old > 0 { self.prev } else { self.season } as usize][k].mulv(full);
+            for (i, v) in l.tint[old][k].iter_mut().enumerate() { let c = c * i as f32; *v = pack(if k > PATH as usize && k != SNOW as usize { ease(c) } else { c }); } }
+    }
     pub fn terrain(&mut self, g: &mut Gfx, t: f32) {
-        self.bake(g, t); g.land(&mut self.view, self.grid); self.cliffs(g);
+        #[cfg(feature = "mono")] self.hues(&g.env, t);
+        if !MONO { self.bake(g, t); } g.land(&mut self.view, self.grid); self.cliffs(g); 
     }
     /// The rocky underside of the land, seen from beyond the rim, and the wall inside the Sky Well.
     fn cliffs(&self, g: &mut Gfx) {
+        #[cfg(feature = "mono")] { self.walls(g); if MONO { return; } }
         const ROCK: [V3; 6] = [rgb(0x6f6a48), rgb(0x86705a), rgb(0x7a685a), rgb(0x64585a), rgb(0x4e4852), rgb(0x3a3646)];
         // How far in towards the middle, and how deep, each layer lies.
         const UNDER: [(f32, f32); 4] = [(0.98, -2.2), (0.92, -7.0), (0.72, -15.0), (0.30, -25.0)];
@@ -256,7 +271,7 @@ impl World {
         const SIDES: usize = 16; const OUT: [f32; 2] = [0.6, 1.0];
         for (n, (c, rad, _, _)) in POOLS.into_iter().enumerate() {
             let d = c - g.eye; let d = d.x * d.x + d.z * d.z; if d > (95. + rad) * (95. + rad) || !g.sees(c, rad) { continue; }
-            let ice = self.icy(c); let deep = if ice { rgb(0xb8dcf0) } else if n > MERE { rgb(0x3f6a5c) } else { rgb(0x35687a) };
+            let ice = self.icy(c); if MONO { if ice || d > 400. || n == MERE { continue; } self.lilies(g, t, c, rad); continue; } let deep = if ice { rgb(0xb8dcf0) } else if n > MERE { rgb(0x3f6a5c) } else { rgb(0x35687a) };
             if n == MERE { self.mere(g, t, ice, deep); } else {
             // Water mirrors more sky at a shallow angle, and each ripple tilts it a little. The shallows are paler.
             let at = |g: &Gfx, x: f32, z: f32, shore: f32| {
@@ -286,10 +301,12 @@ impl World {
         // Rings spreading from a paddling paw, a splash or a fish.
         let pale = g.env.horizon * 0.5;
         for &(c, age) in rings { if age >= RIPPLE { continue; }
-            let k = 1.0 - age / RIPPLE; let r = 0.22 + 0.85 * age; let col = pale * (k * k * 0.9); let n = if S > 1 { 20 } else { 10 }; let edge = |g: &Gfx, j: usize, r: f32, c2: V3| { let a = j as f32 * TAU / n as f32; let p = v3(c.x + r * cos(a), WATER + 0.05, c.z + r * sin(a)); g.project(p, if wet(p.x, p.z, 0.) { c2 } else { V3::default() }) };
+            let k = 1.0 - age / RIPPLE; let r = 0.22 + 0.85 * age; let col = pale * (k * k * 0.9); let n = if S > 1 { 20 } else { 10 }; let edge = |g: &Gfx, j: usize, r: f32, c2: V3| { let a = j as f32 * TAU / n as f32; let p = v3(c.x + r * cos(a), WATER + if MONO { 0.1 } else { 0.05 }, c.z + r * sin(a)); g.project(p, if wet(p.x, p.z, 0.) { c2 } else { V3::default() }) };
             for j in 0..n { let (a, b) = (edge(g, j, r, col), edge(g, j + 1, r, col)); let (x, y) = (edge(g, j, r - 0.1 - 0.1 * age, V3::default()), edge(g, j + 1, r - 0.1 - 0.1 * age, V3::default())); g.tri::<ADD>(x, a, b, false); g.tri::<ADD>(x, b, y, false); }
         }
     }
+    /// What floats on a pool. The Playdate's ground already has the water in it, with depths that are a little rough: hence a hand's breadth above it, or leaves would flicker.
+    fn lilies(&self, g: &mut Gfx, t: f32, c: V3, rad: f32) { for i in 0..3 { let a = i as f32 * 2.1 + 0.4 * sin(t * 0.3 + i as f32); let q = v3(c.x + rad * 0.6 * cos(a), WATER + 0.1, c.z + rad * 0.6 * sin(a)); if g.sees(q, 0.6) { fan(g, q, 0.36, 6, rgb(0x5d7f45), 0.8 + a); } } }
     /// The land from above, north up, `sc` pixels to the metre, with the point `mx, mz` at `cx, cy`. Stays inside the left `most` pixels.
     pub fn map(&mut self, g: &mut Gfx, cx: f32, cy: f32, sc: f32, mx: f32, mz: f32, most: i32) {
         let (cx, cy, sc) = (cx * SF, cy * SF + crate::gfx::TOP, sc * SF); let isc = recip(sc); let most = most * S as i32; let near = sc > 1.6 * SF; let fb = g.px();
@@ -299,7 +316,7 @@ impl World {
             let y = w.y(); let (a, b) = w.lean(); let slope = (a * 0.5 + b * 0.3) * (UNIT * if near { 1.0 } else { 0.8 }); let step = if near { 1 } else { 2 };
             let rim = [(-step, 0), (step, 0), (0, -step), (0, step)].iter().any(|d| land::word(i + d.0, j + d.1).high() == 0);
             let c = if y < WATER && wet(x, z, 0.) { if self.icy(v3(x, 0., z)) { rgb(0xc4dcec) } else { rgb(0x4f86a0) * (1.0 - 0.12 * clamp(WATER - y, 0., 2.)) } } else { self.hue(x, z, 1.3, |g| g[w.kind()]) * (w.tone() * if rim { 0.55 } else { clamp(0.88 + 0.05 * y.min(5.) + 0.6 * slope, 0.5, 1.3) }) };
-            fb[py as usize * W + px as usize] = pack(c);
+            put(fb, py as usize * W + px as usize, c);
         } }
         let on = |x: f32, z: f32| (cx + (x - mx) * sc, cy - (z - mz) * sc); let inside = |x: f32, r: f32| x + r < most as f32;
         let grass = self.grass(ISLET); let (x, y) = on(ISLET.x, ISLET.z); if inside(x, ISLET_R * sc) { g.disc(x, y, ISLET_R * sc, grass, 0, 65000); }
@@ -307,7 +324,7 @@ impl World {
             let k = thing(n); if k.what != 0 && !(near && k.what == 1) { continue; } let r = if k.what == 1 { 0.5 } else { 0.9 } * k.s * sc; let (x, y) = on(k.p.x, k.p.z); if !inside(x, r + SF) || x < -r || y < -r || y > H as f32 + r { continue; }
             let c = self.tint(&LEAF, 0, k.p.x, k.p.z) * if self.kind(k.p.x, k.p.z) == MOSS { 0.8 } else { 1.0 };
             if near { let o = SF.min(0.4 * r); g.disc(x + o, y + o, r, c * 0.45, 0, 65000); g.disc(x, y, r, c * 0.85, 0, 65000); }
-            else { let (x, y) = (x as usize, y as usize); let fb = g.px(); for (dx, dy, k) in [(0, 0, 0.9), (1, 0, 0.7), (0, 1, 0.62), (1, 1, 0.45)] { if x + dx < most as usize && y + dy < H { fb[(y + dy) * W + x + dx] = pack(c * k); } } }
+            else { let (x, y) = (x as usize, y as usize); let fb = g.px(); for (dx, dy, k) in [(0, 0, 0.9), (1, 0, 0.7), (0, 1, 0.62), (1, 1, 0.45)] { if x + dx < most as usize && y + dy < H { put(fb, (y + dy) * W + x + dx, c * k); } } }
         }
         for k in 0..PILLARS { let p = pillar(k); let (x, y) = on(p.x, p.z); let r = (0.5 * sc).max(0.7); if inside(x, r) { g.disc(x, y, r, rgb(0xb5b0a6), 0, 65000); } }
     }
@@ -316,6 +333,7 @@ impl World {
     /// One tree: works out size, side and colours, then hands a single picture to the painter.
     /// `i` decides how it looks, and `who` tells it from every other tree in view.
     pub fn tree(&mut self, g: &mut Gfx, i: usize, who: u16, p: V3, s: f32, t: f32, pet: V3) {
+        #[cfg(feature = "mono")] { self.one_tree(g, i, p, s, t, pet); if MONO { return; } }
         let q = g.project(p, V3::default()); let k = g.focal * q.w * (1.0 / (65000.0 * NEAR)); if q.w == 0.0 || k > g.focal { return; }
         let h = |n: u32| hash(i as u32 * 16 + n + 500);
         let (wide, tall) = (3.7 * s * k * (0.92 + 0.16 * h(0)), 3.6 * s * k * (0.90 + 0.2 * h(1)));
@@ -374,7 +392,7 @@ impl World {
                 if n < MOST { self.list[n] = i as u16; } n += 1;
             }
         } }
-        self.crowd = n;
+        self.crowd = n; 
         for q in 0..n.min(MOST) {
             let i = self.list[q] as usize; let k = thing(i); let d = v3(k.p.x - g.eye.x, 0., k.p.z - g.eye.z); let far = d.len(); let y = self.seat(g, k.p); let p = v3(k.p.x, y, k.p.z);
             let most = if k.what == 0 { reach } else { 45f32.min(reach) }; let s = k.s * smooth(most, most - 9., far); if s < 0.1 { continue; } let look = k.look as u32;
@@ -384,13 +402,14 @@ impl World {
                 1 => self.tree(g, look as usize, i as u16, p - v3(0., 0.62 * s, 0.), s * 0.46, t, pet),
                 2 => { let c = rgb(0x8c867e).lerp(rgb(0x9b8f86), hash(look + 40)).lerp(rgb(0xdfe6ee), if p.y > 9. || self.icy(p) { 0.45 } else { 0. }); let (a, b) = if far < 14. { (7, 4) } else { (5, 3) }; rough(g, &M::trans(p + v3(0., 0.2 * s, 0.)).ry(look as f32 * 2.), v3(0.8, 0.62, 0.7) * s, c, a, b, 0.16, look + 300, tex::STONE); }
                 _ => { let (a, b) = if far < 14. { (6, 4) } else { (5, 3) }; foliage(g, &M::trans(p + v3(0., 0.15 * s, 0.)).ry(look as f32 * 2.), v3(0.42, 0.36, 0.42) * s, rgb(0x9a8a4e), a, b, look + 90); }
-            }
+            } 
         }
     }
     /// Where something that stands at `p` meets the ground as it is drawn this frame.
     pub fn seat(&self, g: &Gfx, p: V3) -> f32 { self.grid.drawn(p.x, p.z, p.y, (p - g.eye).dot(g.fw), land::reach(g.focal)) }
     pub fn scenery(&mut self, g: &mut Gfx, t: f32, lamp: f32, night: f32, fruit: &[f32; BUSHES.len()], learned: u8, near: usize, pet: V3) {
-        let bark = rgb(0x7a6552); self.growth(g, t, pet);
+        #[cfg(feature = "mono")] { self.yard(g, t, lamp, night, fruit, learned, near, pet); if MONO { return; } }
+        let bark = rgb(0x7a6552); self.growth(g, t, pet); 
         // Everything from here to the islet stands on the old isle, and only shows from fairly near. The tower can be seen from anywhere.
         let away = g.eye.x * g.eye.x + g.eye.z * g.eye.z; let here = |g: &Gfx, p: V3, r: f32, far: f32| { let d = p - g.eye; d.x * d.x + d.z * d.z < far * far && g.sees(p, r) };
         if away < 64. * 64. { for (i, b) in BUSHES.iter().enumerate() {
@@ -453,7 +472,7 @@ impl World {
         if here(g, ISLET - v3(0., 1.5, 0.), 3.2, 80.) { let m = M::trans(ISLET);
         cone(g, &M { y: v3(0., -1., 0.), x: v3(-1., 0., 0.), ..m }, ISLET_R, 0.2, 3.4, 9, rgb(0x74645a), 0.0);
         fan(g, ISLET, ISLET_R + 0.05, 12, self.grass(ISLET), 0.0); }
-        crate::wide::landmarks(self, g, t, night, pet);
+        crate::wide::landmarks(self, g, t, night, pet); 
         // Grass, reeds, barley and flowers bend with the wind. For each kind of ground: how many spots have a tuft, how tall it is, and its colours.
         struct T { much: f32, tall: f32, c: [u32; 4] } const G: [u32; 4] = [0x748f48, 0x5c7a38, 0x9c8244, 0xc4ced8]; const fn k(much: f32, tall: f32, c: [u32; 4]) -> T { T { much, tall, c } }
         static KIND: [T; KINDS] = [k(0.75, 1.0, G), k(0.85, 1.35, G), k(0.75, 1.0, G), k(0.12, 0.7, G), k(0., 0., G), k(0.10, 0.8, G), k(0.06, 1.0, [0xb09a58; 4]), k(0.7, 1.15, [0x4c6e38, 0x3c5c2e, 0x86683a, 0xa8b8bc]), k(1.0, 2.3, [0xa8b04e, 0xdcb850, 0xbe9450, 0xd8dce0]), k(0.7, 2.1, [0x62784a, 0x566e40, 0x7c6e44, 0xa8b4b4]), k(0.15, 0.8, [0x7a88a0; 4]), k(1.0, 1.1, G), k(0., 0., G)];
@@ -478,6 +497,7 @@ impl World {
             }
             if i % 3 == 0 && self.season < 2 && kind.tall < 1.4 && kind.much > 0.5 { g.dot(p + v3(b, h + 0.03, 0.), 2, SONG_COL[(i % 5) as usize]); }
         }
+        
     }
 }
 /// Trees and small things that are drawn at once before the far ones make room.
@@ -508,6 +528,7 @@ pub fn daylight(t: f32, season: u8) -> (Env, f32) {
     (e, night)
 }
 pub fn sky_things(g: &mut Gfx, t: f32, day: f32, night: f32) {
+    #[cfg(feature = "mono")] { yard::heavens(g, t, day, night); if MONO { return; } }
     if night > 0.05 { for i in 0..70u32 {
         let (a, e) = (hash(i + 7) * TAU, 0.05 + 1.1 * hash(i + 900));
         let d = v3(cos(a) * cos(e), sin(e), sin(a) * cos(e));

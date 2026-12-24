@@ -8,6 +8,8 @@ WHAT=${*:-sim device}
 mkdir -p build
 OUT=Source; PDX=Lumkin.pdx; F=; D=
 [ "$WHAT" = bench ] && { WHAT=device; OUT=build/bench; PDX=LumkinTest.pdx; F="--features bench"; D=-DBENCH=1; mkdir -p $OUT; sed "s/^name=.*/name=Lumkin Test/; s/^bundleID=.*/&.test/" Source/pdxinfo > $OUT/pdxinfo; }
+# PUBLIC=1 makes a copy for strangers, playdate/build/public/Lumkin.pdx: no names or paths from this Mac.
+MAP=; [ -n "$PUBLIC" ] && { WHAT=device; OUT=build/public/src; PDX=build/public/Lumkin.pdx; rm -rf build/public; mkdir -p $OUT; grep -v "^author=" Source/pdxinfo > $OUT/pdxinfo; MAP="--remap-path-prefix=$(cd .. && pwd)=lumkin --remap-path-prefix=$HOME=home"; }
 for w in $WHAT; do case $w in
 sim)
   cargo build --release --offline --target-dir build/rust
@@ -15,7 +17,7 @@ sim)
     main.c "$SDK/C_API/buildsupport/setup.c" build/rust/release/liblumkin.a -o Source/pdex.dylib ;;
 device)
   # The Playdate loads a game at any address, so every address must be a whole word it can adjust: no-movt.
-  CARGO_TARGET_THUMBV7EM_NONE_EABIHF_RUSTFLAGS="-C target-cpu=cortex-m7 -C target-feature=+no-movt,-fp64 -C relocation-model=static" \
+  CARGO_TARGET_THUMBV7EM_NONE_EABIHF_RUSTFLAGS="-C target-cpu=cortex-m7 -C target-feature=+no-movt,-fp64 -C relocation-model=static $MAP" \
     cargo +esp build --release --offline --target-dir build/rust -Z build-std=core --target thumbv7em-none-eabihf $F
   # The kit's recipe drops unwinding tables only under their plain name; Rust's have longer ones.
   # The gap that alignment leaves between .data and .bss would shift the part that is cleared at start, and its last bytes would hold rubbish: no gap.

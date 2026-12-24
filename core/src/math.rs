@@ -18,8 +18,9 @@ impl V3 {
     #[inline] pub fn mulv(self, o: V3) -> V3 { v3(self.x * o.x, self.y * o.y, self.z * o.z) }
     #[inline] pub fn lerp(self, o: V3, t: f32) -> V3 { self + (o - self) * t }
 }
-/// Fast 1/x. The ESP32-S3 has no usable divide instruction, so hot code multiplies by this instead.
+/// Fast 1/x. The ESP32-S3 has no usable divide instruction, so hot code multiplies by this instead. The Playdate has one, and it is both quicker and shorter there.
 #[inline(always)] pub fn recip(x: f32) -> f32 {
+    if cfg!(feature = "mono") { return 1.0 / x; }
     let y = f32::from_bits(0x7EF3_11C7u32.wrapping_sub(x.to_bits()));
     let y = y * (2.0 - x * y); let y = y * (2.0 - x * y);
     y * (2.0 - x * y)
@@ -37,9 +38,12 @@ pub static ARC: [[(f32, f32); 9]; 9] = {
     t
 };
 #[inline] pub fn inv_sqrt(x: f32) -> f32 {
+    // The Playdate's chip has a square root of its own. The tiny number keeps the answer finite for 0, as it is below.
+    #[cfg(all(feature = "mono", target_arch = "arm"))] { let y: f32; unsafe { core::arch::asm!("vsqrt.f32 {y}, {x}", y = lateout(sreg) y, x = in(sreg) x + 1e-37, options(pure, nomem, nostack, preserves_flags)); } return 1.0 / y; }
+    #[cfg(not(all(feature = "mono", target_arch = "arm")))] {
     let y = f32::from_bits(0x5f37_59df - (x.to_bits() >> 1));
     let y = y * (1.5 - 0.5 * x * y * y);
-    y * (1.5 - 0.5 * x * y * y)
+    y * (1.5 - 0.5 * x * y * y) }
 }
 #[inline] pub fn sqrt(x: f32) -> f32 { if x <= 0.0 { 0.0 } else { x * inv_sqrt(x) } }
 #[inline] pub const fn floor(x: f32) -> f32 { let i = x as i32 as f32; if i > x { i - 1.0 } else { i } }

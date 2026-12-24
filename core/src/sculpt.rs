@@ -57,7 +57,7 @@ pub fn leaf(g: &mut Gfx, root: V3, tip: V3, side: V3, wide: f32, up: V3, c: V3, 
 }
 /// A pair of eyes, given by the one on the right-hand side of the picture's owner's +x. `at` must lie on the skin and `n` point straight out of it.
 /// `r` is half-width and half-height. No white by default: set `white` for people only. `open` 1 is wide, 0 shut. `slant` tips the upper lid: above 0 kind and droopy outside.
-pub struct Eyes { pub at: V3, pub n: V3, pub r: (f32, f32), pub white: V3, pub iris: V3, pub pupil: f32, pub lid: V3, pub open: f32, pub slant: f32 }
+#[derive(Clone, Copy)] pub struct Eyes { pub at: V3, pub n: V3, pub r: (f32, f32), pub white: V3, pub iris: V3, pub pupil: f32, pub lid: V3, pub open: f32, pub slant: f32 }
 #[inline(never)]
 pub fn eyes(g: &mut Gfx, h: &M, e: &Eyes) {
     let (px, _) = detail(g, h);

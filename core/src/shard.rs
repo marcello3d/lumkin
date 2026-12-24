@@ -268,7 +268,7 @@ pub(super) fn glint(g: &mut Gfx, m: M, t: f32, hello: f32, d: f32, warm: f32, ni
     g.who();
     let b = 0.008 * sin(t * 2.); let warm = warm * (0.75 + 0.35 * night + 0.15 * sin(t * 3.1));
     let shell = m.at(v3(0., 0.2, -0.2)).rx(-0.18 + 0.03 * sin(t * 1.3));
-    if d > 25. { ell(g, &m.at(v3(0., 0.2, 0.1)), v3(0.24, 0.2, 0.5), rgb(0xc08a62), 5, 3, 0.); ell(g, &shell.at(UP * 0.36), v3(0.4, 0.42, 0.4), rgb(0xc4dcec), 5, 3, 0.2 * warm); return; }
+    if d > 25. { ell(g, &m.at(v3(0., 0.2, 0.1)), v3(0.24, 0.2, 0.5), rgb(0xc08a62), 5, 3, 0.); ell(g, &shell.at(UP * 0.36), v3(0.4, 0.42, 0.4), rgb(0xc4dcec), 5, 3, 0.2 * warm); g.who_end(); return; }
     cut(g, &shell, 0.42, 0.52, 0.2, warm); let two = shell.at(v3(0., 0.47, -0.03)).rx(0.2); cut(g, &two, 0.25, 0.3, 0.7, warm * 0.8); cone(g, &two.at(v3(0., 0.262, 0.01)).rx(0.6), 0.1, 0.01, 0.22, 5, rgb(0xe6d2ee), 0.25);
     g.glow(shell.pt(UP * 0.4), 0.85, rgb(0xffd080) * ((0.1 + 0.26 * night) * warm));
     // The neck nods along.

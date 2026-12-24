@@ -164,7 +164,7 @@ pub(super) fn ollo(s: &Game, g: &mut Gfx, p: V3, d: f32, night: f32) {
     let glad = if step >= READY { abs(sin(t * 4.)) * 0.08 * near } else { 0. }; let breath = 0.02 * sin(t * 2.1); let m = M::trans(p + v3(0., glad, 0.)).ry(yaw);
     let (back, belly, reed, coral) = (rgb(0x597a58), rgb(0xd6a670), rgb(0xb89a5c), rgb(0xc4705a)); let lit = 0.06 * night;
     if d > 625. {
-        ell(g, &m.at(v3(0., 0.34, 0.)), v3(0.24, 0.36, 0.24), back, 5, 3, lit); ell(g, &m.at(v3(0., 0.84, 0.08)), v3(0.25, 0.15, 0.25), back * 1.1, 5, 3, lit); cone(g, &m.at(v3(0., 0.94, 0.)), 0.34, 0.03, 0.24, 5, reed, lit); return;
+        ell(g, &m.at(v3(0., 0.34, 0.)), v3(0.24, 0.36, 0.24), back, 5, 3, lit); ell(g, &m.at(v3(0., 0.84, 0.08)), v3(0.25, 0.15, 0.25), back * 1.1, 5, 3, lit); cone(g, &m.at(v3(0., 0.94, 0.)), 0.34, 0.03, 0.24, 5, reed, lit); g.who_end(); return;
     }
     shadow(g, p + v3(0., 0.05, 0.), 0.55, 0.9); let (_, lod) = sculpt::detail(g, &m);
     // Neck, belly and tail in one curve; the tail sways, and its end is coral.

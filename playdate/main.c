@@ -9,7 +9,7 @@ extern void lk_frame(const LkIn *in, uint8_t *frame);
 extern int lk_sound(int16_t *out, int n);
 extern int lk_save(uint8_t *out, int now);
 extern const int lk_save_len;
-extern uint32_t lk_spent[13];
+extern uint32_t lk_spent[13], lk_missed(uint32_t *waiting);
 
 static PlaydateAPI *pd;
 static uint32_t extra;
@@ -28,8 +28,7 @@ void lk_fail(const uint8_t *file, uint32_t line) {
 }
 static uint8_t save[256];
 
-static void store(int now) {
-    if (!lk_save(save, now)) return;
+static void keep(void) {
     // Written beside the old one first, so a flat battery can never leave half a pet.
     SDFile *f = pd->file->open("pet.new", kFileWrite);
     if (!f) return;
@@ -39,6 +38,7 @@ static void store(int now) {
     pd->file->unlink("pet.sav", 0);
     pd->file->rename("pet.new", "pet.sav");
 }
+static void store(int now) { if (lk_save(save, now)) keep(); }
 static int fetch(const char *name) {
     SDFile *f = pd->file->open(name, kFileReadData);
     if (!f) return 0;
@@ -49,45 +49,42 @@ static int fetch(const char *name) {
     return n == lk_save_len || n == 64;
 }
 static void on_map(void *u) { extra |= 1; }
-static void on_sound(void *u) { extra |= 2; }
 static void on_egg(void *u) { extra |= 4; }
 
 static int sound(void *ctx, int16_t *l, int16_t *r, int n) { return lk_sound(l, n); }
 
 #ifdef BENCH
-extern int lk_bench(uint32_t k); extern void lk_bench_frame(uint8_t *frame);
-// Draws every test scene ten times and reports where the time went, in microseconds a frame.
+extern int lk_bench(uint32_t k); extern uint32_t lk_osc_differs(uint32_t n); extern void lk_bench_frame(uint8_t *frame);
+// How long writing a save takes: the sound that is ready must last through it.
+static void bench_store(void) {
+    float sum = 0, most = 0; for (int i = 0; i < 10; i++) { pd->system->resetElapsedTime(); keep(); float t = pd->system->getElapsedTime(); sum += t; if (t > most) most = t; }
+    char w[80]; snprintf(w, sizeof w, "scene saves: %d most %d", (int)(sum * 1e5f), (int)(most * 1e6f)); SAY(w);
+    snprintf(w, sizeof w, "scene synth: %d of 500 blocks differ from the plain sum", (int)lk_osc_differs(500)); SAY(w);
+}
+// Draws every still test scene ten times, and those where the pet runs and the view turns sixty times, and reports where the time went, in microseconds a frame.
 static int update(void *u) {
     static const char *const NAME[] = { "sky", "clouds", "land", "scenery", "creatures", "sparkles", "hud", "fade", "update", "render", "dots", "sound", "tris" };
-    static int k = -1, n = 10; static uint32_t total; static char w[256];
-    if (n == 10) {
-        if (k >= 0) { int m = snprintf(w, sizeof w, "scene %d: %d", k, (int)(total / 10)); for (int i = 0; i < 13; i++) m += snprintf(w + m, sizeof w - m, " %s %d", NAME[i], (int)(lk_spent[i] / 10)); SAY(w); }
-        k++; if (k > 0 && k < 99 && !lk_bench(k)) { SAY("all done"); k = 99; } else if (k == 0) lk_bench(0);
-        for (int i = 0; i < 13; i++) lk_spent[i] = 0; total = 0; n = 0;
+    static int k = -1, n = 10, all = 10; static uint32_t total, most; static char w[256];
+    if (n == all) {
+        if (k >= 0) { int m = snprintf(w, sizeof w, "scene %d: %d", k, (int)(total / all)); for (int i = 0; i < 13; i++) m += snprintf(w + m, sizeof w - m, " %s %d", NAME[i], (int)(lk_spent[i] / all)); snprintf(w + m, sizeof w - m, " most %d", (int)most); SAY(w); }
+        k++; if (k > 0 && k < 99 && !lk_bench(k)) { bench_store(); SAY("all done"); k = 99; } else if (k == 0) lk_bench(0);
+        for (int i = 0; i < 13; i++) lk_spent[i] = 0; total = 0; most = 0; n = 0; all = k > 4 ? 60 : 10;
     }
     if (k >= 99) { k = 98; n = 0; return 0; }
-    pd->system->resetElapsedTime(); lk_bench_frame(pd->graphics->getFrame()); total += lk_now(); n++;
+    pd->system->resetElapsedTime(); lk_bench_frame(pd->graphics->getFrame()); uint32_t t = lk_now(); total += t; if (t > most) most = t; n++;
     pd->graphics->markUpdatedRows(0, LCD_ROWS - 1); return 1;
 }
 #else
 static int update(void *u) {
-    static float times[30]; static int at;
     float dt = pd->system->getElapsedTime(); pd->system->resetElapsedTime();
-    PDButtons held; pd->system->getButtonState(&held, NULL, NULL);
-    LkIn in = { dt, 0, 0, pd->system->isCrankDocked() ? 0 : pd->system->getCrankChange(), held, extra };
+    // A short tap during a slow frame is up again by now, but counts.
+    PDButtons held, down; pd->system->getButtonState(&held, &down, NULL);
+    LkIn in = { dt, 0, 0, pd->system->isCrankDocked() ? 0 : pd->system->getCrankChange(), held | down, extra | (uint32_t)down << 8 };
     extra = 0;
     static int first; if (first < 3) SAY("frame");
     lk_frame(&in, pd->graphics->getFrame());
     if (first < 3) { first++; SAY("drawn"); }
     pd->graphics->markUpdatedRows(0, LCD_ROWS - 1);
-    times[at] = pd->system->getElapsedTime();
-    if (++at == 30) {
-        float sum = 0, most = 0; for (int i = 0; i < 30; i++) { sum += times[i]; if (times[i] > most) most = times[i]; }
-static const char *const NAME[] = { "sky", "clouds", "land", "scenery", "creatures", "sparkles", "hud", "fade", "update", "render", "dots", "sound", "tris" };
-        static char w[256]; int n = snprintf(w, sizeof w, "work %d most %d fps %d:", (int)(sum / 30 * 1e6f), (int)(most * 1e6f), (int)(pd->display->getFPS() + 0.5f));
-        for (int i = 0; i < 13; i++) { n += snprintf(w + n, sizeof w - n, " %s %d", NAME[i], (int)(lk_spent[i] / 30)); lk_spent[i] = 0; }
-        static int told; if (told < 8) { told++; SAY(w); } else pd->system->logToConsole("%s", w); at = 0;
-    }
     store(0);
     return 1;
 }
@@ -98,7 +95,8 @@ __declspec(dllexport)
 int eventHandler(PlaydateAPI *p, PDSystemEvent event, uint32_t arg) {
     if (event == kEventInit) {
         pd = p; began = pd->system->getCurrentTimeMilliseconds(); char w[48]; snprintf(w, sizeof w, "- begin, stack near %p", (void *)w); SAY(w);
-        pd->display->setRefreshRate(50);
+        // An even 30 a second. A picture that takes longer is followed by the next at once.
+        pd->display->setRefreshRate(30);
 #ifdef BENCH
         int ok = 0;
 #else
@@ -112,10 +110,12 @@ int eventHandler(PlaydateAPI *p, PDSystemEvent event, uint32_t arg) {
 #endif
              ok ? save : NULL); SAY(ok ? "world made, pet found" : "world made, new egg");
         pd->system->addMenuItem("map & songs", on_map, NULL);
-        pd->system->addMenuItem("sound on/off", on_sound, NULL);
         pd->system->addMenuItem("new egg", on_egg, NULL);
         pd->sound->addSource(sound, NULL, 0);
         pd->system->resetElapsedTime();
+#ifdef BENCH
+        pd->system->setAutoLockDisabled(1); // or it sleeps before the next test
+#endif
         pd->system->setUpdateCallback(update, NULL);
     } else if (pd && (event == kEventTerminate || event == kEventLock || event == kEventPause || event == kEventLowPower)) {
 #ifndef BENCH

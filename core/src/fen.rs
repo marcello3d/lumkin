@@ -173,7 +173,7 @@ fn tiles(g: &mut Gfx, notes: &[u8], all: usize, n: usize, answer: bool, at: (f32
         let q = *q as usize; let now = if answer { i == n } else { i + 1 == n }; let gone = answer && i < n; let x = x0 + i as i32 * (w + 1); let y = y0 - if now { (2.4 * abs(sin(t * 5.))) as i32 } else { 0 };
         let mut card = |x: i32, y: i32, w: i32, h: i32, c: V3| { let v = |x: i32, y: i32| Sv { x: x as f32 * SF, y: y as f32 * SF, w: 60000., c, u: 0, v: 0 }; g.tri::<OPAQUE>(v(x, y), v(x + w, y), v(x + w, y + h), false); g.tri::<OPAQUE>(v(x, y), v(x + w, y + h), v(x, y + h), false); };
         card(x - 1, y - 1, w + 2, h + 2, if now { white } else { ink }); let c = NOTE_COL[TONE[q]]; card(x, y, w, h, if gone { rgb(0x4a4468) } else { c });
-        for (i, col) in crate::font::glyph(KEYS[q]).iter().enumerate() { for j in 0..7 { if col >> j & 1 == 1 { g.dot(spot(x + 3 + i as i32 * size, y + 3 + j * size), size, if gone { c } else { ink }); } } }
+        for (i, col) in sign(q).iter().enumerate() { for j in 0..7 { if col >> j & 1 == 1 { g.dot(spot(x + 3 + i as i32 * size, y + 3 + j * size), size, if gone { c } else { ink }); } } }
     }
 }
 /// A big round leaf with a notch, its rim turned up.
@@ -196,7 +196,7 @@ pub(super) fn singer(g: &mut Gfx, m: &M, k: usize, d: f32, sing: f32, glad: f32,
     g.who();
     use super::thistle::{blade, body, dab, frill, grin, limb, maw, on, spine, toes}; use crate::sculpt;
     let k = k.min(2); let coat = [rgb(0xaa6450), rgb(0x5a7888), rgb(0x98803f)][k]; let pale = coat.lerp(rgb(0xe8dcc0), 0.62); let dark = coat * 0.7; let lit = 0.07 * night; let b = 0.012 * sin(t * 2.1);
-    if d > 625. { let (w, h) = [(0.2, 0.25), (0.31, 0.32), (0.17, 0.42)][k]; ell(g, &m.at(v3(0., h, 0.)), v3(w, h, w), coat, 5, 3, lit); return; }
+    if d > 625. { let (w, h) = [(0.2, 0.25), (0.31, 0.32), (0.17, 0.42)][k]; ell(g, &m.at(v3(0., h, 0.)), v3(w, h, w), coat, 5, 3, lit); g.who_end(); return; }
     let (_, lod) = sculpt::detail(g, m); let two = |_: usize| (coat, pale); let open = sing.max(glad * 0.5); let front = m.z.dot(g.eye - m.t) > 0.;
     match k {
         0 => { let mut r = NIB; r[5][0] += 0.02 * sin(t * 1.6); r[6][0] += 0.04 * sin(t * 1.6); spine(g, m, sculpt::SOFT, 9, 2, lod, &r, &two); }
@@ -249,7 +249,7 @@ pub(super) fn bulla(s: &Game, g: &mut Gfx, p: V3, d: f32, song: f32, night: f32)
     let t = s.t; let step = s.tales.step[K]; let to = v3(s.pos.x - p.x, 0., s.pos.z - p.z); let near = if song > 0. { 0. } else { smooth(9., 6., to.len()) }; let out = atan2(POOL.x - p.x, POOL.z - p.z); let yaw = out + wrap_angle(atan2(to.x, to.z) - out) * near;
     let b = 0.02 * sin(t * 1.7); let m = M::trans(p + v3(0., if song > 0. { 0.05 * abs(sin(t * 6.28)) } else { 0. }, 0.)).ry(yaw).rz(if song > 0. { 0.07 * sin(t * 6.28) } else { 0. }); let lit = 0.06 * night;
     let (coat, pale, moss, gold) = (rgb(0x76794b), rgb(0xcbbd92), rgb(0x5f7440), rgb(0xc8923a)); let (leafy, hem) = (rgb(0x46643f), rgb(0x82703f));
-    if d > 625. { ell(g, &m.at(v3(0., 0.42, 0.)), v3(0.58, 0.44, 0.5), leafy, 6, 3, lit); ell(g, &m.at(v3(0., 0.90, 0.1)), v3(0.48, 0.25, 0.4), coat * 1.08, 5, 3, lit); return; }
+    if d > 625. { ell(g, &m.at(v3(0., 0.42, 0.)), v3(0.58, 0.44, 0.5), leafy, 6, 3, lit); ell(g, &m.at(v3(0., 0.90, 0.1)), v3(0.48, 0.25, 0.4), coat * 1.08, 5, 3, lit); g.who_end(); return; }
     // What is turned away from the camera is not worth drawing.
     let side = m.z.dot((g.eye - p).norm()); let (front, back) = (side > -0.2, side < 0.05); shadow(g, p + v3(0., 0.05, 0.), 0.8, 0.9); let (_, lod) = sculpt::detail(g, &m);
     let q = m.scale(v3(1. + b, 1., 1. + b)); body(g, &q, sculpt::SOFT, 11, lod, lod > 0, &TOAD, &|i| if lod > 0 && i > 5 { (leafy, pale) } else { (coat, if i < 1 { coat } else { pale }) });

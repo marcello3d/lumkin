@@ -160,6 +160,34 @@ pub fn landmarks(w: &mut World, g: &mut Gfx, t: f32, night: f32, pet: V3) {
         if k < 3 || near && night > 0.3 { g.glow(m.pt(up * (h * 0.5)), h * 0.55, c * (0.10 + 0.22 * night)); }
     } }
 }
+/// The same for the Playdate, of simple shapes. (From inside, the hollow tree is still the full one.)
+#[cfg(feature = "mono")] #[inline(never)] pub fn marks(w: &mut World, g: &mut Gfx, l: &crate::props::Lit, t: f32, night: f32, pet: V3) {
+    use crate::props::*; let up = v3(0., 1., 0.); let far = |g: &Gfx, p: V3| { let d = p - g.eye; d.x * d.x + d.z * d.z };
+    for k in [CRAG, WOOD, DUNES, THISTLE, FEN, SHARD] {
+        let m = REGIONS[k].at; let (at, see, h, r) = match k { CRAG => (m, 100., 12., 6.), WOOD => (m, 95., 6.5, 8.5), DUNES => (m, 95., 2.8, 7.5), THISTLE => (MILL, 100., 4.5, 7.), FEN => (m, 85., 2., 12.), _ => (m, 95., 2., 9.5) }; let d = far(g, at); if d > see * see || !g.sees(at + up * h, r) { continue; }
+        let c = v3(at.x, w.floor(at.x, at.z), at.z);
+        match k {
+            CRAG => { let mut y = -0.12; for (k, (r, h)) in [(0.74f32, 0.36f32), (0.58, 0.32), (0.44, 0.3), (0.29, 0.28)].into_iter().enumerate() { lump(g, l, c + v3(0.05 * sin(k as f32 * 2.), y + h * 0.5, 0.), r, h * 0.62, 0., rgb(0x8f8a86).lerp(rgb(0xdfe6ee), 0.12 * k as f32), 0., STONY); y += h; }
+                let top = c + up * 3.1; post(g, l, c + up, top, 0.045, 0.03, rgb(0x6a5442), 0., SMOOTH, false); let ink = l.flat(g, top, rgb(0xd8743c)); let v = |g: &Gfx, p: V3| g.project(p, ink); let (a, b, e) = (v(g, top), v(g, top - up * 0.5), v(g, top + v3(1.5, 0.12 * sin(t * 4.1) - 0.3, 0.77 + 0.12 * sin(t * 3.3)))); g.tri::<OPAQUE>(a, b, e, false); }
+            WOOD => { let bark = rgb(0x6d5846); let b = c - up * 0.2;
+                if d < 12. * 12. { hollow(g, &M::trans(b), 8, bark, true); lump(g, l, b + v3(-0.9, 1.9 + 0.05 * sin(t), 0.), 0.16, 0.2, 0., rgb(0xffcf6a), 0.7 + 0.3 * night, SMOOTH); }
+                else { post(g, l, b, b + up, 2.75, 2.1, bark, 0., STONY, false); post(g, l, b + up, b + up * 4.8, 2.1, 1.75, bark, 0., STONY, false); post(g, l, b + up * 4.8, b + up * 6.6, 1.75, 2.2, bark, 0., STONY, false); if g.eye.x > c.x { lump(g, l, b + v3(2.1, 1.1, 0.), 0.75, 1.3, 1., rgb(0x3a2c24).lerp(rgb(0xffb050), 0.6 * night), 0.3 * night, SMOOTH); } }
+                if d < 26. * 26. { g.glow(b + v3(-0.9, 1.9, 0.), 1.5, rgb(0xffb050) * (0.35 + 0.5 * night)); }
+                let inside = { let d = pet - c; d.x * d.x + d.z * d.z < 7.5 && pet.y < c.y + 4. }; if !inside { for (k, (x, y, z, s)) in [(-1.7f32, 4.6f32, -1.2f32, 2.3f32), (1.6, 4.9, -0.5, 2.15), (0., 5.3, 1.6, 2.4)].into_iter().enumerate() { let p = c + v3(x, y, z); if far(g, p) > 30. { w.tree(g, 41 + k * 7, 60_000 + k as u16, p, s, t, pet); } } } }
+            DUNES => for k in 0..STEPS { let (p, h) = step(k); let y = w.seat(g, v3(p.x, w.floor(p.x, p.z), p.z)); let b = v3(p.x, y - 0.3, p.z); post(g, l, b, b + up * (h + 0.3), 0.66, 0.5, rgb(0xbc8a59), 0., STONY, true); if d < 900. { post(g, l, b + up * (h - 0.35), b + up * (h - 0.13), 0.57, 0.55, rgb(0x3f8a96), 0.1, SMOOTH, false); }
+                if k == STEPS - 1 { lump(g, l, b + up * (h + 0.72), 0.5, 0.5, 0., rgb(0xf0bc4a), 0.15 + 0.3 * night, SMOOTH); } },
+            THISTLE => { let b = c - up * 0.2; let f = (REGIONS[THISTLE].at - MILL).norm(); let s = v3(f.z, 0., -f.x);
+                for (y, h, r0, r1, c) in [(0., 1.6, 1.55, 1.25, rgb(0x9b8f84)), (1.6, 3.4, 1.32, 0.9, rgb(0xe6dcc6)), (5.0, 1.3, 1.12, 0.05, rgb(0x7b5a86))] { post(g, l, b + up * y, b + up * (y + h), r0, r1, c, 0., STONY, false); }
+                if faces(g, b + f, f) { pane(g, l, b + f * 1.45 + up * 0.85, f, 0.42, 0.8, 0.3, rgb(0x5f4632), 0.); pane(g, l, b + f * 1.1 + up * 3.2, f, 0.22, 0.28, 0.3, rgb(0xffd070), 0.15 + 0.8 * night); }
+                let hub = b + f * 1.45 + up * 4.7; let (pale, pink) = (l.flat(g, hub, rgb(0xe9dcc0)), l.flat(g, hub, rgb(0xb98ac0))); for k in 0..5 { let a = t * 0.55 + k as f32 * (TAU / 5.); let (sn, cs) = (sin(a), cos(a)); let (o, q) = (s * cs + up * sn, up * cs - s * sn); let ink = if k & 1 == 0 { pale } else { pink }; let v = |g: &Gfx, p: V3| g.project(p, ink);
+                    let (a, b, d, e) = (v(g, hub + o * 0.2), v(g, hub + o * 1.5 + q * 0.62), v(g, hub + o * 3.3 + q * 0.12), v(g, hub + o * 1.7 - q * 0.3)); g.tri::<OPAQUE>(a, b, d, false); g.tri::<OPAQUE>(a, d, e, false); } }
+            FEN => for (k, (x, z, h)) in RUSH.into_iter().enumerate() { let p = v3(x, w.floor(x, z), z); let top = p + v3(0.09 * h * sin(t * 0.7 + k as f32), h, 0.07 * h * cos(t * 0.6 + k as f32 * 2.)); post(g, l, p, top - up * 0.7, 0.1, 0.08, rgb(0x6c8446), 0., SMOOTH, false); lump(g, l, top - up * 0.35, 0.2, 0.62, 0., rgb(0x7a4a2c), 0., SMOOTH); },
+            _ => { let near = d < 28. * 28.; for (k, (x, z, h, r, lean, hue)) in GEMS.into_iter().enumerate() { if !near && k > 2 { break; } let p = v3(x, w.floor(x, z) - 0.3, z); let a = k as f32 * 1.7; let tip = p + v3(-lean * h * cos(a), h, lean * h * sin(a)); let mid = p.lerp(tip, 0.62);
+                let c = [rgb(0x9a7cf0), rgb(0x62c8dc), rgb(0xe08ccc)][hue as usize]; let shine = 0.22 + 0.4 * night + 0.06 * sin(t * 1.3 + k as f32 * 2.); post(g, l, p, mid, r * 0.72, r, c * 0.85, shine, SMOOTH, false); post(g, l, mid, tip, r, 0.03, c.lerp(v3(255., 255., 255.), 0.25), shine + 0.12, SMOOTH, false);
+                if near && k < 3 { g.glow(p.lerp(tip, 0.5), h * 0.55, c * (0.10 + 0.22 * night)); } } }
+        }
+    }
+}
 /// A thick hollow trunk: an outer and an inner wall with a doorway towards the east, and a rim on top.
 fn hollow(g: &mut Gfx, m: &M, n: usize, c: V3, near: bool) {
     // Radius and height of the outer wall, from the roots up.
