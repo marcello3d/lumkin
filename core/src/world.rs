@@ -156,11 +156,11 @@ impl World {
         } } }
         crate::wide::collide(self, p);
         // The rest stands on the old isle.
-        if p.x * p.x + p.z * p.z > 27. * 27. { return; }
+        if p.x * p.x + p.z * p.z > 27. * 27. { crate::game::between::collide(p); for b in &BUSHES[7..] { push(p, *b, 0.75); } return; }
         let mut push = |c: V3, r: f32| { let (dx, dz) = (p.x - c.x, p.z - c.z); let d = dx * dx + dz * dz; if d < r * r && d > 1e-6 { let k = r * inv_sqrt(d); p.x = c.x + dx * k; p.z = c.z + dz * k; } };
         if p.y < 5.4 { push(TOWER, 1.45); }
         for s in STONES { push(s, 0.6); }
-        for b in BUSHES { push(b, 0.75); }
+        for b in &BUSHES[..7] { push(*b, 0.75); }
         for k in 0..PILLARS { push(pillar(k), 0.55); }
         push(HILL, 0.3);
         push(crate::finds::FOLK[1], 0.5);
@@ -416,7 +416,7 @@ impl World {
         let bark = rgb(0x7a6552); self.growth(g, t, pet); 
         // Everything from here to the islet stands on the old isle, and only shows from fairly near. The tower can be seen from anywhere.
         let away = g.eye.x * g.eye.x + g.eye.z * g.eye.z; let here = |g: &Gfx, p: V3, r: f32, far: f32| { let d = p - g.eye; d.x * d.x + d.z * d.z < far * far && g.sees(p, r) };
-        if away < 64. * 64. { for (i, b) in BUSHES.iter().enumerate() {
+        if away < 84. * 84. { for (i, b) in BUSHES.iter().enumerate() {
             if !here(g, *b, 1.2, 42.) { continue; }
             let p = v3(b.x, self.floor(b.x, b.z), b.z); let k = crate::bush::far_size(g, (p - g.eye).dot(g.fw));
             foliage(g, &M::trans(p + v3(0., 0.28 * k, 0.)).ry(i as f32 * 2.0), v3(0.84, 0.62, 0.78) * k, crate::bush::leaf(fruit[i] >= 1., self.tint(&BUSH, 0, b.x, b.z)), 9, 5, i as u32 + 90);

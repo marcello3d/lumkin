@@ -216,6 +216,7 @@ pub fn build(out: &Path) {
     for k in 0..48 { m.stroke(ring(k), ring(k + 1), 0.8); }
     // Contact shade under anything that stands on the ground.
     for t in TREES { m.under(v3(t.0, 0., t.1), 1.3 * t.2, 0.5, false); } for s in STONES { m.under(s, 0.8, 0.45, false); } for h in HOMES { m.under(h, 2.5, 0.5, false); } for b in BUSHES { m.under(b, 1.0, 0.45, false); } for k in 0..PILLARS { m.under(pillar(k), 0.8, 0.45, false); }
+    for c in SIGHTS { m.under(c, 0.9, 0.4, false); }
     m.under(TOWER, 1.9, 0.5, false); m.under(NEST, 1.6, 0.5, false); m.under(v3(-14.4, 0., 8.4), 5.5, 0.30, false);
     for &(x, z, r, k) in SHADE { m.under(v3(x, 0., z), r, k, true); } m.under(REGIONS[WOOD].at, 13.0, 0.22, true);
     for j in 0..N { for i in 0..N { let (x, z) = (spot(i), spot(j)); let c = REGIONS[CRAG].at; let q = far(x, z, c); if q < 17. || q > 20.4 { continue; } let (_, foot) = cliff(atan2(z - c.z, x - c.x)); m.ao[j * N + i] *= 1.0 - 0.3 * smooth(foot + 1.1, foot - 0.2, q) * smooth(foot - 1.1, foot - 0.5, q); } }
@@ -228,7 +229,7 @@ pub fn build(out: &Path) {
         if if k == 0 { x * x + z * z < 29. * 29. } else { let q = zone(x, z); q.k == k && q.w >= 1. } { spots.push((n * 8 + 9000, k, x, z, ox, oz)); } } }
     for n in 0..ALL * ALL { let s = n * 8 + 90_000; let (x, z) = ((n % ALL) as f32 * STEP - 125. + 1.7 * hash(s), (n / ALL) as f32 * STEP - 125. + 1.7 * hash(s + 1)); if !known(x, z) { spots.push((s, 8, x, z, x, z)); } }
     for (seed, land, x, z, ox, oz) in spots {
-        let h = |k: u32| hash(seed + k); let r = sqrt(x * x + z * z); if r < 23.4 || r > 84. && r > edge(atan2(z, x)) - 2.2 || far(x, z, ISLET) < 9.0 || { let g = far(x, z, REGIONS[GLASS].at); g > GAP_IN - 1.7 && g < GAP_IN + MOAT + 1.9 } || { let g = far(x, z, REGIONS[CRAG].at); g > 15.8 && g < 20.6 } || KEEP.iter().any(|k| far(x, z, v3(k.0, 0., k.1)) < k.2) || wet(x, z, 0.9) { continue; }
+        let h = |k: u32| hash(seed + k); let r = sqrt(x * x + z * z); if r < 23.4 || r > 84. && r > edge(atan2(z, x)) - 2.2 || far(x, z, ISLET) < 9.0 || { let g = far(x, z, REGIONS[GLASS].at); g > GAP_IN - 1.7 && g < GAP_IN + MOAT + 1.9 } || { let g = far(x, z, REGIONS[CRAG].at); g > 15.8 && g < 20.6 } || KEEP.iter().any(|k| far(x, z, v3(k.0, 0., k.1)) < k.2) || wet(x, z, 0.9) || SIGHTS.iter().any(|c| far(x, z, *c) < 3.0) || BUSHES[7..].iter().any(|c| far(x, z, *c) < 2.4) || far(x, z, v3(SIGHTS[10].x + 4.2, 0., SIGHTS[10].z + 1.6)) < 2. { continue; }
         // The canyon wall and the ring of crystals (see `rings.rs`) stand here, 1.2 metres outside those lands.
         if [DUNES, SHARD].iter().any(|k| abs(far(x, z, REGIONS[*k].at) - REGIONS[*k].r - 1.2) < 1.3) { continue; }
         let wood = isle(x, z) > 0.8;

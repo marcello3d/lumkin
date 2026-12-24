@@ -200,11 +200,11 @@ impl Game {
     /// The bush of boom-nuts, and the nut the pet carries or has rolled.
     #[inline(never)]
     fn nuts(&self, g: &mut Gfx) {
-        let t = self.t; let c = path::NUTS; let d = flat(c, g.eye);
+        let t = self.t; for c in [path::NUTS, between::NUTS2] { let d = flat(c, g.eye);
         if d < 40. { let p = v3(c.x, self.world.floor(c.x, c.z), c.z); let p = v3(c.x, self.world.seat(g, p), c.z); if g.sees(p + UP * 0.6, 1.4) {
             for (i, (x, y, z, r)) in [(-0.25f32, 0.3f32, 0.1f32, 0.62f32), (0.35, 0.42, -0.12, 0.55)].into_iter().enumerate() { foliage(g, &M::trans(p + v3(x, y, z)), v3(r, r * 0.85, r), self.world.tint(&NUTTY, i, c.x, c.z), if d < 12. { 7 } else { 5 }, if d < 12. { 4 } else { 3 }, 2400 + i as u32); }
             const HANG: [(f32, f32, f32); 5] = [(0.5, 0.72, 0.45), (-0.62, 0.62, 0.34), (0.1, 1.0, -0.1), (-0.2, 0.3, 0.95), (0.72, 0.27, -0.55)]; for (i, (x, y, z)) in HANG.into_iter().enumerate() { if d > 22. && i > 2 { break; } let hop = 0.05 * smooth(0.9, 1., sin(t * 2.3 + i as f32 * 1.9)); boom_nut(g, &M::trans(p + v3(x, y + hop, z)).ry(i as f32 * 1.3).rz(0.3 * sin(i as f32 * 2.) + hop), 0.29, 0.25 + 0.75 * smooth(0.6, 1., sin(t * 2.3 + i as f32 * 1.9)), t + i as f32, d); }
-        } }
+        } } }
         match self.path.nut {
             1 => { let k = stage_scale(self.stage); let q = self.pos + UP * ((1.62 + 0.03 * sin(self.walk * 2.)) * k + 0.24) + v3(sin(self.yaw), 0., cos(self.yaw)) * (0.4 * k); boom_nut(g, &M::trans(q).ry(self.yaw).rz(0.08 * sin(self.walk)), 0.34, 0.6, t, 0.); }
             2 => { let q = self.path.nut_at; let v = self.path.nut_v; let way = atan2(v.x, v.z); let hot = 1. - self.path.fuse * (1. / path::FUSE); let y = self.world.floor(q.x, q.z); shadow(g, v3(q.x, y + 0.04, q.z), 0.36, 0.9);
@@ -432,7 +432,7 @@ fn pane(g: &mut Gfx, p: V3, along: V3, face: V3, w: f32, h: f32, c: V3, shine: f
     g.tri::<OPAQUE>(a, m1, t1, false); g.tri::<OPAQUE>(a, t1, at, false); g.tri::<OPAQUE>(m2, b, bt, false); g.tri::<OPAQUE>(m2, bt, t2, false); g.tri::<OPAQUE>(at, t1, top, false); g.tri::<OPAQUE>(t2, bt, top, false);
 }
 /// The key of a note on a coloured tile, always the right way round and sharp, and never higher on the screen than `top`, where a line of words may be.
-fn note_tile(g: &mut Gfx, p: V3, n: usize, k: f32, bright: f32, top: f32) {
+pub(super) fn note_tile(g: &mut Gfx, p: V3, n: usize, k: f32, bright: f32, top: f32) {
     let o = g.project(p, V3::default()); if o.w == 0. || k <= 0.05 { return; } let z = (p - g.eye).dot(g.fw); let size = clamp(floor(0.1 * scale(g, p) * k * (1. / SF) + 0.5), 1., 3.) * SF; let c = NOTE_COL[TONE[n]].lerp(rgb(0xffffff), 0.25 * bright); let ink = rgb(0x181230); let (x0, y0) = (floor(o.x) - 2.5 * size, (floor(o.y) - 3.5 * size).max(top * SF + 2.6 * size));
     let mut panel = |m: f32, c: V3, near: f32| { let v = |x: f32, y: f32| Sv { x, y, w: o.w * near, c, u: 0, v: 0 }; let (l, t, r, b) = (x0 - m, y0 - m, x0 + 5. * size + m, y0 + 7. * size + m); g.tri::<OPAQUE>(v(l, t), v(r, t), v(r, b), false); g.tri::<OPAQUE>(v(l, t), v(r, b), v(l, b), false); }; panel(2.6 * size, ink, 1.); panel(1.6 * size, c, 1.004);
     // Pixels of the letter, a hair nearer than the tile.

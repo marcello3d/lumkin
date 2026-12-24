@@ -328,7 +328,7 @@ impl Game {
     /// The whale, with a soft light from below, or it would be lost against the night.
     fn lit_whale(&self, g: &mut Gfx, m: M) { let was = (g.env.lamp, g.env.lamp_pos); g.env.lamp = rgb(0xffe0b8) * (3. / 255.); g.env.lamp_pos = m.t + (g.eye - m.t).norm() * 3. - v3(0., 1.6, 0.); whale(g, m, self.t); (g.env.lamp, g.env.lamp_pos) = was; }
     #[inline(never)]
-    fn draw_show_scene(&mut self, g: &mut Gfx, night: f32) {
+    #[cfg_attr(target_arch = "xtensa", optimize(size))] fn draw_show_scene(&mut self, g: &mut Gfx, night: f32) {
         let u = self.u(); let up = v3(0., 1., 0.); let (spot, b) = (self.end_spot(), self.base()); let s = if self.end.t >= CREDITS { 8 } else { self.shot() };
         match s {
             0 => { self.great(g, 1., 0., 1., 0.5, night); self.draw_pet(g, night); }

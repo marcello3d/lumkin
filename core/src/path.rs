@@ -86,7 +86,7 @@ impl Game {
     pub fn way_known(&self, k: usize) -> bool { self.can(KEYS[k]) }
 
     /// Everything the path does each step of play, indoors and out.
-    pub(super) fn story(&mut self, dt: f32, i: &Input) {
+    #[cfg_attr(target_arch = "xtensa", optimize(size))] pub(super) fn story(&mut self, dt: f32, i: &Input) {
         let moving = abs(i.x) + abs(i.y) > 0.1; let free = self.act == Act::Free;
         let p = &mut self.path; p.back_t += dt; p.thru_t += dt; p.flick += dt; p.shine = (p.shine - dt).max(0.); p.mane = (p.mane - dt).max(0.); p.shy = (p.shy - dt).max(0.);
         // Notes held down: a hum, once it has been taught.
@@ -270,24 +270,27 @@ impl Game {
     pub fn crank_at(&self) -> V3 { let d = (REGIONS[GLASS].at - GATE[GLASS]).norm(); GATE[GLASS] + d * 1.6 + v3(-d.z, 0., d.x) * 1.9 }
 
     // ---- boom-nuts ----
-    pub(super) fn nut_near(&self) -> bool { self.room == 0 && !self.mount && self.path.nut == 0 && self.grounded && self.by(NUTS, 1.7) }
+    pub(super) fn nut_near(&self) -> bool { self.room == 0 && !self.mount && self.path.nut == 0 && self.grounded && (self.by(NUTS, 1.7) || self.by(between::NUTS2, 1.7)) }
     pub(super) fn nut_take(&mut self) {
-        self.face(NUTS);
+        self.face(if self.by(NUTS, 3.) { NUTS } else { between::NUTS2 });
         if !self.can(BOOM) { self.tell("They fizz! Mr Moss would know about it"); return; }
         if self.stage < 3 { self.squash = 0.3; self.tell("Hnngh! Far too heavy for little paws"); return; }
         self.path.nut = 1; self.path.fuse = FUSE; self.happy = 1.; self.synth.play(Tone::Blip, 400., 600., 0.12, 0.2);
     }
     fn roll_nut(&mut self) {
         // Anywhere near the rockfall it rolls straight there and stops against the rocks, wherever the paws point: children look at the rocks, not at their aim.
-        let d = v3(GATE[DUNES].x - self.pos.x, 0., GATE[DUNES].z - self.pos.z); let far = sqrt(d.dot(d)); let aimed = self.closed(DUNES) && far > 0.5 && far < ROLL; if aimed { self.yaw = atan2(d.x, d.z); }
+        let rock = self.by_rock(); let to = if rock { between::BOULDER } else { GATE[DUNES] }; let d = v3(to.x - self.pos.x, 0., to.z - self.pos.z); let far = sqrt(d.dot(d)); let aimed = (rock || self.closed(DUNES)) && far > 0.5 && far < ROLL; if aimed { self.yaw = atan2(d.x, d.z); }
         let f = v3(sin(self.yaw), 0., cos(self.yaw)); self.path.nut = 2; self.path.nut_at = self.pos + f * 0.8 + v3(0., 0.7, 0.); self.path.nut_v = f * if aimed { (far * 1.9).max(5.6) } else { 5.6 } + v3(0., 2., 0.); self.path.fuse = FUSE; self.synth.play(Tone::Blip, 300., 300., 0.2, 0.2);
     }
+    /// Is the cracked boulder of the Warm Mile near, and still whole?
+    fn by_rock(&self) -> bool { !self.found(10) && self.by(between::BOULDER, ROLL) }
     fn nut_step(&mut self, dt: f32) {
         self.path.boom_t += dt;
         if self.path.nut == 1 { if self.mount || self.act != Act::Free { self.path.nut = 0; } return; } if self.path.nut != 2 { return; }
         let mut q = self.path.nut_at + self.path.nut_v * dt; self.path.nut_v.y -= 13. * dt; let y = self.world.floor(q.x, q.z) + 0.25;
         // It stops against the rockfall.
         let (c, rim) = (REGIONS[DUNES].at, REGIONS[DUNES].r + RIM + 0.95); let (dx, dz) = (q.x - c.x, q.z - c.z); if self.closed(DUNES) && dx * dx + dz * dz < rim * rim { let k = rim * inv_sqrt(dx * dx + dz * dz); q.x = c.x + dx * k; q.z = c.z + dz * k; self.path.nut_v.x = 0.; self.path.nut_v.z = 0.; }
+        let o = v3(q.x - between::BOULDER.x, 0., q.z - between::BOULDER.z); if !self.found(10) && o.dot(o) < 1.5 * 1.5 { let k = 1.5 * inv_sqrt(o.dot(o).max(1e-3)); q.x = between::BOULDER.x + o.x * k; q.z = between::BOULDER.z + o.z * k; self.path.nut_v.x = 0.; self.path.nut_v.z = 0.; }
         if q.y < y { q.y = y; self.path.nut_v = v3(self.path.nut_v.x, abs(self.path.nut_v.y) * 0.35, self.path.nut_v.z) * (1. - 1.6 * dt); }
         self.path.nut_at = q; self.path.fuse -= dt; if self.rng.f() < dt * 30. { let u = v3(self.rng.range(-0.6, 0.6), 1.6, self.rng.range(-0.6, 0.6)); self.part(q + v3(0., 0.3, 0.), u, rgb(0xffd060), 0.4, 4.); }
         if self.path.fuse <= 0. { self.boom(q); }
@@ -296,7 +299,7 @@ impl Game {
         self.path.nut = 0; self.path.boom_t = 0.; self.burst(at, 44, rgb(0xffb050), 3.6); self.burst(at, 30, rgb(0xb89a70), 2.6); self.synth.play(Tone::Whale, 90., -50., 0.9, 0.5); self.synth.play(Tone::Blip, 120., -90., 0.4, 0.4);
         // Too close: a somersault and a giggle, nothing worse.
         let d = v3(self.pos.x - at.x, 0., self.pos.z - at.z); if d.dot(d) < 7. && self.act == Act::Free { let n = if d.dot(d) > 0.01 { d.norm() } else { v3(1., 0., 0.) }; self.vel = n * 5. + v3(0., 5., 0.); self.grounded = false; self.happy = 2.; self.say("Boom! A somersault, and sooty whiskers", ""); }
-        let g = v3(GATE[DUNES].x - at.x, 0., GATE[DUNES].z - at.z); if self.closed(DUNES) && g.dot(g) < BLAST * BLAST { self.open_way(DUNES); }
+        let g = v3(GATE[DUNES].x - at.x, 0., GATE[DUNES].z - at.z); if self.sight_boom(at) {} else if self.closed(DUNES) && g.dot(g) < BLAST * BLAST { self.open_way(DUNES); }
         else if self.closed(DUNES) && self.quiet() { self.say("What a BOOM! Now one beside the rocks", ""); }
     }
 
@@ -396,7 +399,7 @@ impl Game {
         if self.path.lesson == 1 { return Some("hold E and walk softly"); } if self.path.lesson == 2 { return Some("stand still, hold E: shine!"); }
         if self.act != Act::Free || self.room > 0 { return None; }
         let by = |c: V3, r: f32| { let (dx, dz) = (self.pos.x - c.x, self.pos.z - c.z); dx * dx + dz * dz < r * r };
-        if self.path.nut == 1 { return Some(if self.closed(DUNES) && !by(GATE[DUNES], ROLL) { "carry it to the rockfall" } else { "E: roll it, then stand back!" }); }
+        if self.path.nut == 1 { return Some(if self.closed(DUNES) && !by(GATE[DUNES], ROLL) && !self.by_rock() { "carry it to the rockfall" } else { "E: roll it, then stand back!" }); }
         // What the cocoon still needs, for whoever comes to the lamp too soon; and how to pick a tuft.
         if self.wants_cocoon() {
             if by(TOWER, 2.7) && self.grounded && !self.cocoon_ready() { return Some(if self.path.fluff < TUFTS { "a cocoon needs 3 tufts of fluff" } else if self.tummy <= 0.5 { "eat a little before you spin" } else if self.energy <= 0.5 { "nap a little before you spin" } else { "play a little before you spin" }); }

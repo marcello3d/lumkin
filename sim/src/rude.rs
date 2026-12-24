@@ -12,7 +12,7 @@ fn e() -> Input { Input { action: true, ..NONE } }
 fn tap(g: &mut Game, i: Input) { g.update(DT, &i); g.update(DT, &NONE); }
 /// The pet beside somebody, facing them, `turn` of the way round.
 fn beside(new: fn(u32) -> Box<Game>, k: usize, stage: u8, hour: f32, turn: f32, r: f32, step: u8, season: u8) -> Box<Game> {
-    let (_, land, x, z) = PEOPLE[k]; let mut g = new(7 + k as u32); let done = if stage == 1 { 0x20 } else { 0xfe }; let (px, pz) = (x + r * turn.sin(), z + r * turn.cos());
+    let (_, land, x, z) = PEOPLE[k]; let (x, z) = lumkin_core::lay::now(x, z).unwrap(); let mut g = new(7 + k as u32); let done = if stage == 1 { 0x20 } else { 0xfe }; let (px, pz) = (x + r * turn.sin(), z + r * turn.cos());
     g.setup(stage, 31, 127, hour, px, pz); g.setup_quest(6, 0, 0, 0, 40); g.setup_path(if stage == 3 { 0x6ff } else { 0x17 }, 0xfe, done); if land > 0 && land < 8 { match step { 0 => g.tales.step[land] = 0, 2 => g.setup_ready(land), _ => {} } }
     g.fun_quiet(); if season > 0 { g.setup_season(season); } if land == 9 { g.setup_room(0); g.stand(x, z); } else { g.drop_off(px, pz); g.setup_look(x, z); }
     for _ in 0..45 { g.update(DT, &NONE); } g
@@ -45,7 +45,7 @@ pub fn run(list: bool, new: fn(u32) -> Box<Game>) {
         let mut g = fresh(); for _ in 0..20 { g.update(DT, &NONE); } g.update(DT, &menu); g.update(DT, &NONE); let from = g.place(); for _ in 0..120 { g.update(DT, &up); } let to = g.place(); see(!g.talking() || (from.0 - to.0).hypot(from.1 - to.1) < 2., format!("walked {:.1} m under the map, box still open: {}", (from.0 - to.0).hypot(from.1 - to.1), g.talking()));
     } } }
     // ---- the end of a story, for a child who leans on a key or plays along: the thanks can still be read ----
-    for (k, (x, z), can, had, stage) in ENDS { let ready = || { let mut g = new(7); g.setup(stage, 31, 127, 0.3, x, z); g.setup_path(can, 0xfe, had); g.setup_ready(k); g.drop_off(x, z); for _ in 0..40 { g.update(DT, &NONE); } g.go_host(k); g };
+    for (k, (x, z), can, had, stage) in ENDS { let (x, z) = lumkin_core::lay::now(x, z).unwrap(); let ready = || { let mut g = new(7); g.setup(stage, 31, 127, 0.3, x, z); g.setup_path(can, 0xfe, had); g.setup_ready(k); g.drop_off(x, z); for _ in 0..40 { g.update(DT, &NONE); } g.go_host(k); g };
         for lean in [true, false] { if lean == (k == 6) { continue; } let mut g = ready(); let mut full: Vec<&str> = vec![]; let i = if lean { Input { y: 1., ..NONE } } else { NONE }; g.update(DT, &Input { action: true, ..i });
             for f in 0..1500 { let i = if lean { i } else { Input { notes: if f % 9 < 3 { 1 << (f / 9 % 5) } else { 0 }, ..NONE } }; g.update(DT, &i); if let Some(b) = g.box_says() { if b.2 && !full.contains(&b.1) { full.push(b.1); } } }
             // Whoever walks away hears the first box; whoever plays along hears it all.

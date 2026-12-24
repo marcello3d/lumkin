@@ -54,7 +54,7 @@ impl Game {
         if self.fun.wish_t > 0. && self.act == Act::Free && self.msg_t <= 0. && self.fun.run == 0 { self.fun.wish_t -= dt; if self.fun.wish_t <= 0. { if self.fun.wish_n < 99 { self.say("Today's wish: ", WISHES[self.wish_kind()].0); self.msg_t = 6.; } else { self.say("Today's wish came true! 8 bells", ""); self.msg_t = 5.; } } }
         self.caps(); self.race(dt); self.mopes(dt); self.water(dt);
         // Motes drift from the pet towards the next thing to do.
-        if self.act == Act::Free && self.rng.f() < dt * 1.6 { if let Some(to) = self.guide().0 { let d = to - self.pos; let d = v3(d.x, 0., d.z); if d.dot(d) > 9. { let q = self.pos + v3(0., 1.0, 0.); self.part(q, d.norm() * 3.2 + v3(0., 0.25, 0.), rgb(0xffe9a0), 1.1, 0.); } } }
+        if self.act == Act::Free && self.rng.f() < dt * 1.6 { if let Some(to) = self.guide().0.map(|c| self.by_road(c)) { let d = to - self.pos; let d = v3(d.x, 0., d.z); if d.dot(d) > 9. { let q = self.pos + v3(0., 1.0, 0.); self.part(q, d.norm() * 3.2 + v3(0., 0.25, 0.), rgb(0xffe9a0), 1.1, 0.); } } }
     }
     fn caps(&mut self) {
         if self.grounded { self.fun.chain = 0; }
@@ -123,9 +123,10 @@ impl Game {
     }
     // ---- mopes ----
     fn mopes(&mut self, dt: f32) {
+        self.sights_step(dt);
         let night = self.day > 0.54 && self.day < 0.95; let calm = self.act != Act::Free || self.fun.run > 0 || self.whale_t > 0. || self.evolve > 0.;
         let out = self.fun.mopes.iter().filter(|m| m.on).count();
-        if !calm && !self.mount && self.fun.away < 20. && self.scene_t > 24. && out < if night { 2 } else { 1 } { self.fun.wait -= dt; }
+        if !calm && !self.mount && self.fun.away < 20. && self.scene_t > 24. && out < if night { 2 } else { 1 } { /* On the long roads they are rarer, and by the signposts there are none. */ self.fun.wait -= if region_at(self.pos.x, self.pos.z).is_some() { dt } else if self.quiet_spot() { 0. } else { dt * 0.6 }; }
         if self.fun.wait <= 0. {
             self.fun.wait = if night { 50. } else { 80. } + self.rng.f() * 40.;
             let a = self.cam_yaw + self.rng.range(-0.7, 0.7); let q = self.pos + v3(sin(a) * 8.5, 0., cos(a) * 8.5);
@@ -338,7 +339,7 @@ impl Game {
             let of = if self.fun.run == 1 { 2 * RIDE.len() } else { SKY.len() - 1 }; g.rect(212, 20, 20, 3, rgb(0x3a3258)); g.rect(212, 20, 20 * self.fun.gate as i32 / (of as i32 + 1), 3, gold);
         }
         // The arrow: up means straight ahead.
-        if let (Some(to), true) = (self.guide().0, self.act == Act::Free && self.scene_t > 6. && self.lit_t <= 6.) { let d = to - self.pos; if d.x * d.x + d.z * d.z > 6. {
+        if let (Some(to), true) = (self.guide().0.map(|c| self.by_road(c)), self.act == Act::Free && self.scene_t > 6. && self.lit_t <= 6.) { let d = to - self.pos; if d.x * d.x + d.z * d.z > 6. {
             let a = atan2(d.x, d.z) - self.cam_yaw; let (s, c) = (sin(a), cos(a)); let near = d.x * d.x + d.z * d.z < 49.; let col = if near { rgb(0x9fe07a) } else { gold };
             #[cfg(feature = "mono")] { let _ = col; let v = |x: f32, y: f32| (22. + (x * c + y * s) * 1.9, 86. - (y * c - x * s) * 1.9); crate::mono::arrow([v(0., 7.), v(4.5, -5.), v(0., -2.5), v(-4.5, -5.)]); }
             #[cfg(not(feature = "mono"))]

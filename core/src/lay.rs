@@ -16,7 +16,9 @@ pub const HILL: V3 = v3(14.6, 0., -6.4);
 pub const ISLET: V3 = v3(23.8, 1.6, -13.4);
 pub const ISLET_R: f32 = 2.5;
 pub const STONES: [V3; 5] = [v3(8.9, 0., 5.6), v3(0.8, 0., 9.4), v3(-15.2, 0., 8.8), v3(10.6, 0., 12.6), v3(24.4, 0., -14.1)];
-pub const BUSHES: [V3; 7] = [v3(2.2, 0., 4.8), v3(-3.6, 0., 7.8), v3(8.6, 0., -2.8), v3(-9.6, 0., -3.6), v3(6.0, 0., 15.4), v3(3.4, 0., -14.6), v3(-18.4, 0., -3.0)];
+pub const BUSHES: [V3; 14] = [v3(2.2, 0., 4.8), v3(-3.6, 0., 7.8), v3(8.6, 0., -2.8), v3(-9.6, 0., -3.6), v3(6.0, 0., 15.4), v3(3.4, 0., -14.6), v3(-18.4, 0., -3.0),
+    // One in each country, beside its signpost.
+    beside(CRAG, 0.14, 5.6), beside(GLASS, 0.14, -5.6), beside(WOOD, 0.14, 5.6), beside(DUNES, 0.14, -5.6), beside(THISTLE, 0.14, 5.6), beside(FEN, 0.14, -5.6), beside(SHARD, 0.14, 5.6)];
 pub const HOMES: [V3; 3] = [v3(-9.2, 0., -0.5), v3(1.5, 0., -7.7), v3(0., 0., 0.)];
 pub const TREES: [(f32, f32, f32); 22] = [(-1.8, 5.4, 1.0), (5.0, 7.6, 1.2), (-6.2, 8.6, 1.1), (11.4, 0.6, 0.9), (4.2, -5.4, 1.3), (7.4, -9.2, 1.0), (1.2, -10.4, 1.1), (-11.6, 2.6, 0.9), (-15.8, -6.6, 1.2), (3.0, -1.6, 0.8),
     // The grove.
@@ -127,6 +129,22 @@ const FEN_DUNES: [(f32, f32); 7] = bend(to(FEN, -19.5, -41.4), to(DUNES, -3., -2
 const DUNES_SHARD: [(f32, f32); 7] = bend(to(DUNES, 11.5, -26.), to(SHARD, 23.4, -29.), -0.12, 0.12);
 const SHARD_GLASS: [(f32, f32); 6] = bend(to(SHARD, 47.5, -19.4), (68., -19.), 0.16, -0.05);
 const CRAG_GLASS: [(f32, f32); 10] = bend(to(CRAG, 17., 27.2), to(GLASS, 19.8, 14.), -0.10, 0.12);
+/// The road to each land, by its number, and the seven roads of the great ring.
+pub const ROADS: [&[(f32, f32)]; 15] = [&TO_CRAG, &TO_CRAG, &TO_GLASS, &TO_WOOD, &TO_DUNES, &TO_THISTLE, &TO_FEN, &TO_SHARD, &CRAG_THISTLE, &THISTLE_WOOD, &WOOD_FEN, &FEN_DUNES, &DUNES_SHARD, &SHARD_GLASS, &CRAG_GLASS];
+const fn root(v: f32) -> f32 { let mut r = if v > 1. { v } else { 1. }; let mut i = 0; while i < 24 { r = 0.5 * (r + v / r); i += 1; } r }
+/// A place on road `k`, the share `t` of the way along it, and the way across it there, to the right.
+const fn across(k: usize, t: f32) -> ((f32, f32), (f32, f32)) { let p = ROADS[k]; let u = t * (p.len() - 1) as f32; let i = u as usize; let (a, b) = (p[i], p[i + 1]); let u = u - i as f32; let (dx, dz) = (b.0 - a.0, b.1 - a.1); let l = root(dx * dx + dz * dz); ((a.0 + dx * u, a.1 + dz * u), (-dz / l, dx / l)) }
+/// `off` metres beside that place.
+const fn beside(k: usize, t: f32, off: f32) -> V3 { let ((x, z), (ox, oz)) = across(k, t); v3(x + ox * off, 0., z + oz * off) }
+/// What there is to find along the roads (see `between.rs`): the road, how far along it, and how far beside it. First the signposts by land, then a large sight in each country, then a small one on every road.
+pub const SIGHT_N: usize = 28; pub const HARP: f32 = 1.7;
+const ALONG: [(usize, f32, f32); SIGHT_N] = [(1, 0.12, 2.5), (2, 0.12, -2.5), (3, 0.12, 2.5), (4, 0.12, -2.5), (5, 0.12, 2.5), (6, 0.12, -2.5), (7, 0.12, 2.5),
+    (1, 0.52, 3.2), (2, 0.55, 4.6), (3, 0.5, -5.2), (4, 0.62, 4.6), (5, 0.55, -4.6), (6, 0.52, 5.0), (7, 0.62, -4.8),
+    (1, 0.82, -3.2), (2, 0.34, 3.2), (3, 0.78, 3.4), (4, 0.36, 3.4), (5, 0.8, 3.2), (6, 0.8, -3.4), (7, 0.36, -3.4),
+    (8, 0.5, 3.2), (9, 0.5, -3.2), (10, 0.5, 3.2), (11, 0.5, 3.4), (12, 0.45, -3.4), (13, 0.5, 3.4), (14, 0.5, 3.4)];
+pub const SIGHTS: [V3; SIGHT_N] = { let mut s = [v3(0., 0., 0.); SIGHT_N]; let mut k = 0; while k < SIGHT_N { let (r, t, off) = ALONG[k]; s[k] = beside(r, t, off); k += 1; } s };
+/// The way from a sight to its road.
+pub const fn to_road(k: usize) -> (f32, f32) { let (r, t, off) = ALONG[k]; let (_, (x, z)) = across(r, t); if off > 0. { (-x, -z) } else { (x, z) } }
 /// From the old isle to every region, and one great ring that joins the regions.
 pub const PATHS: &[&[(f32, f32)]] = &[
     &[to(CRAG, 8.6, 25.4), to(CRAG, 7.2, 29.8), to(CRAG, 8.0, 33.4)], &[(6.8, 20.6), (8.6, 25.4)], &TO_CRAG,

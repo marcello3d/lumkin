@@ -1,5 +1,8 @@
 //! Lumkin: an original pocket pet adventure. Portable, allocation-free game core.
 #![no_std]
+// On the Cardputer, code that runs seldom or does little is made small instead of fast: its storage is nearly full.
+#![cfg_attr(target_arch = "xtensa", feature(optimize_attribute))]
+
 #![cfg_attr(target_arch = "xtensa", feature(asm_experimental_arch))] // for column.rs
 #[cfg(target_arch = "xtensa")] mod column;
 pub mod audio;
