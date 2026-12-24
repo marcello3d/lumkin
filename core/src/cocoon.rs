@@ -15,7 +15,7 @@ const ENDS: [f32; 10] = [8.8, 13.2, 17.6, 22., 25., 29.4, 33.8, 38.2, 41.6, SLEE
 const VIEW: [[f32; 4]; 10] = [[0.62, 4.9, 1.7, 1.35], [0.72, 4.2, 1.3, 1.25], [0.45, 4.2, 1.5, 1.25], [1.0, 6.5, 1.9, 0.35], [1.15, 9.0, 3.6, 1.3], [0.85, 4.2, 1.4, 1.25], [0.75, 4.9, 1.6, 1.45], [1.32, 8.4, 1.0, 3.2], [0.6, 3.6, 1.5, 1.35], [1.6, 3.9, 0.8, 1.35]];
 /// Time of day when each begins and ends.
 const LIGHT: [[f32; 2]; 10] = [[0.43, 0.49], [0.48, 0.555], [0.05, 0.12], [0.36, 0.45], [0.45, 0.485], [0.10, 0.18], [0.40, 0.465], [0.62, 0.70], [0.93, 0.995], [0.002, 0.055]];
-const LINES: [&str; 10] = ["", "The Keeper keeps watch, lantern lit", "Miss Fern reads you a picture book", "Gale lies down to keep the wind off", "", "Crumb brings a warm bun, for later", "The Nibs tuck you in with leaves", "High up, a sleepy cloud peeks at you", "Shh! Something is moving...", ""];
+use crate::story::COCOON as LINES;
 const OPEN: usize = 9; pub const SLEEP: f32 = 48.6;
 /// A key makes the cocoon glow and hurries time along by this much, but not for ever.
 /// Where Gale lies.
@@ -68,6 +68,7 @@ impl Game {
     pub(super) fn cocoon_step(&mut self, dt: f32) {
         // While the lamp flickers one stands and stares.
         if self.path.flick < GAZE && self.act == Act::Free && self.speed < 0.1 { self.idle = self.idle.min(1.); self.yaw += wrap_angle(atan2(TOWER.x - self.pos.x, TOWER.z - self.pos.z) - self.yaw) * (dt * 5.).min(1.); }
+        if self.path.flick >= GAZE && self.path.flick - dt < GAZE && self.act == Act::Free { self.lamp_went_out(); }
         if !self.wants_cocoon() || self.path.fluff >= TUFTS || self.act != Act::Free { return; }
         let c = self.tuft_next(); let d = flat(self.pos, c); if d > 400. { self.path.stir = 0.; return; }
         let loud = d < 14. && !self.path.soft && (self.speed > 0.3 || !self.grounded || self.mount);
@@ -130,7 +131,7 @@ impl Game {
             _ => self.pos = base,
         }
         if self.act_t < SLEEP { return; }
-        self.set(Act::Free); self.cam_yaw = VIEW[OPEN][0] - 0.35 + PI; self.steed = self.by_tower_at(GALE_UP); self.steed_to = self.steed; self.steed_yaw = 0.15; self.steed_speed = 0.; self.safe = self.pos; self.love(1., 4.); self.flap = 1.; self.then("A whole season went by while you slept"); self.then("Now you are big enough for the wind");
+        self.set(Act::Free); self.cam_yaw = VIEW[OPEN][0] - 0.35 + PI; self.steed = self.by_tower_at(GALE_UP); self.steed_to = self.steed; self.steed_yaw = 0.15; self.steed_speed = 0.; self.safe = self.pos; self.love(1., 4.); self.flap = 1.; self.woke_told();
     }
     /// The moment it opens. From here on the pet is grown, whatever happens to the power.
     fn cocoon_opens(&mut self) {
@@ -143,7 +144,7 @@ impl Game {
     pub(super) fn greet(&mut self, who: u8) -> bool {
         if self.path.woke & 0x8000 == 0 || self.path.woke >> who & 1 == 1 { return false; }
         self.path.woke |= 1 << who; self.happy = 2.; self.joy = (self.joy + 0.05).min(1.); self.flap = 1.;
-        self.tell(["Look at your wings! Class, come see!", "Such wings! May I measure them?", "Whoa! You will need bigger bread!", "Good morning, big one! I kept watch", "Gale nuzzles your wings. So soft!", "Look at YOU! And look at my sapling!", "You slept a whole season, sleepyhead!", "Ooh! They shimmer when you turn", "That breeze was YOU? Do it again!", "Ahoy! Those wings are proper sails!", "Little Tuft grew too! But not like YOU"][who as usize]); true
+        self.wings_seen(who); true
     }
     /// The same for the neighbours who live in the lands.
     pub(super) fn greet_land(&mut self, r: usize, chat: bool) -> bool {
@@ -158,7 +159,7 @@ impl Game {
     pub fn watched(&self) -> bool { self.watching() }
     /// Whether E would do something of its own for somebody standing here.
     pub fn busy_at(&mut self, x: f32, z: f32) -> bool { let was = self.pos; self.pos = v3(x, self.world.floor(x, z), z); self.steed = v3(0., 0., 0.); let n = self.near(); self.pos = was; n != Near::None }
-    pub fn said(&self) -> &str { core::str::from_utf8(&self.msg[..self.msg_n]).unwrap_or("") }
+    pub fn said(&self) -> &str { if let Some((_, s, _)) = self.box_says() { return s; } core::str::from_utf8(&self.msg[..self.msg_n]).unwrap_or("") }
     pub fn cocoon_time(&self) -> f32 { if self.act == Act::Cocoon { self.act_t } else { -1. } }
 
     // ---- drawing ----

@@ -2,6 +2,8 @@
 //! tune. Each remembers a few notes, and is sure of them once the pet has played them back. Afterwards the pool answers every note, a jump from a
 //! leaf goes high, and at night the choir hums among fireflies.
 use super::*; use super::tales::*;
+// The words themselves are in `story/story.json`, under "lines", as fen.NAME.
+use crate::story::said::fen::{ASK, LEAVES, WRONG, PIECES, READY_ALL, THANKS, ALL_WELL, NUTS, GATE, NIGHT, FROZEN, ANSWERS, FLUNG, PEBBLES, PIANO, HICCUPS, MIST, LOSE, LOST, FOUND, SURE, TELL, NIB_NIGHT, DUMPLE_NIGHT, LOO_NIGHT, LOO_DAWN, CHATS};
 const K: usize = FEN;
 pub const PLACE: Place = Place { region: K, r: REGIONS[K].r, collide, stand, draw, update, hint, act, mark, note, goal, ..NOTHING };
 
@@ -17,15 +19,23 @@ const WHEN: [f32; 9] = [1.0, 1.5, 2.5, 3.0, 3.5, 4.5, 5.0, 5.5, 6.0]; const END:
 const BEAT: f32 = 0.62; const EAR: f32 = 3.5; const AGAIN: f32 = 10.;
 
 // What the shared state means here. `got`: who is sure of their part again. `n`: bits 0 and 1, who is singing to the pet (1 to 3, or 0);
-// bits 2 to 4, how many notes the pet has played back, or afterwards the note (1 to 5) still to be echoed; bits 5 and 6, what Bulla says next.
+// bits 2 to 4, how many notes the pet has played back, or afterwards the note (1 to 5) still to be echoed.
 // `t`: the clock of the part being sung, below zero while drawing breath, and afterwards seconds until the echo.
 // `u`: seconds of giggling left, and once all are ready the clock of the great song (0 when it is quiet).
 // `at`: x, who made a sound last (3 for all); y, how long the mouth stays open; z, seconds of fireflies left.
+
+// ---- what Bulla says: a conductor, grand, generous, and in tears. It is the mist ----
+
+// ---- the choir: Nib is loud, Dumple is hungry, Loo is sad and enjoys it ----
+const WHO: [Who; 3] = [Who::Nib, Who::Dumple, Who::Loo];
+
 fn part(k: usize) -> &'static [u8] { &TUNE[FROM[k]..FROM[k + 1]] }
 fn sure(g: &Game, k: usize) -> bool { g.tales.got[K] >> k & 1 == 1 }
 fn who(g: &Game) -> Option<usize> { let c = g.tales.n[K] & 3; if g.tales.step[K] == ASKED && c > 0 { Some(c as usize - 1) } else { None } }
 fn count(g: &Game) -> usize { (g.tales.n[K] >> 2 & 7) as usize }
-fn set(g: &mut Game, who: u8, count: usize) { g.tales.n[K] = g.tales.n[K] & 0x60 | who | (count as u8) << 2; }
+fn set(g: &mut Game, who: u8, count: usize) { g.tales.n[K] = who | (count as u8) << 2; }
+/// Where a singer sits, for the speech box.
+pub(super) fn seat_of(k: usize) -> V3 { v3(SEAT[k].x, TOP, SEAT[k].z) }
 fn sung(k: usize) -> f32 { part(k).len() as f32 * BEAT }
 fn flat(a: V3, b: V3) -> f32 { let (x, z) = (a.x - b.x, a.z - b.z); x * x + z * z }
 fn head(k: usize) -> V3 { v3(SEAT[k].x, TOP + 0.8, SEAT[k].z) }
@@ -41,29 +51,35 @@ fn collide(w: &World, p: &mut V3) {
     for c in SEAT { push(c, 0.44, TOP + 0.8); push(c, LEAF, TOP - 0.3); }
 }
 fn stand(_: &World, p: V3) -> Option<f32> { if p.y > TOP - 0.3 && SEAT.iter().any(|c| flat(p, *c) < LEAF * LEAF) { Some(TOP) } else { None } }
+/// The singer within reach. Two can be: then it is the nearer one.
+fn beside(g: &Game) -> Option<usize> { (0..3).filter(|k| g.by(SEAT[*k], 2.7)).min_by(|a, b| flat(g.pos, SEAT[*a]).total_cmp(&flat(g.pos, SEAT[*b]))) }
 fn hint(g: &Game) -> Option<&'static str> {
     if g.mount { return None; } let step = g.tales.step[K];
     if step >= READY && g.tales.u[K] > 0. { return None; }
     if g.by(BULLA, 2.3) { return Some(match step { READY => "E: start the song", DONE => "E: hear the choir", _ => "E: talk to Bulla" }); }
-    let k = (0..3).find(|k| g.by(SEAT[*k], 2.7))?; Some(if who(g) == Some(k) { "E: hear it again" } else { ["E: talk to Nib", "E: talk to Dumple", "E: talk to Loo"][k] })
+    let k = beside(g)?; Some(if who(g) == Some(k) { "E: hear it again" } else { ["E: talk to Nib", "E: talk to Dumple", "E: talk to Loo"][k] })
 }
 fn act(g: &mut Game) {
     let step = g.tales.step[K];
     if g.by(BULLA, 2.3) {
         g.face(BULLA); g.synth.play(Tone::Whale, 98., 20., 0.4, 0.3);
         match step {
-            NEW => g.tale_ask(K, "Our choir forgot its song! Help them?"),
-            ASKED => g.tell("Go to a singer, then play it back!"),
-            READY => { g.tales.u[K] = 0.01; g.tell("All together now! And one, two..."); }
-            _ => { let n = g.tales.n[K]; g.tales.n[K] = n & 31 | ((n >> 5) + 1) % 3 << 5; g.tales.u[K] = 0.01; g.tell(["Play any note, the pool will answer!", "Jump from a leaf. Up you go! Boing!", "At night we hum with the fireflies"][(n >> 5) as usize % 3]); }
+            NEW => { g.tale_ask(K, ""); g.msg_t = 0.; g.speak(Who::Bulla, ASK); }
+            READY => { g.tales.u[K] = 0.01; g.speak(Who::Bulla, READY_ALL); }
+            _ => {
+                let (asked, done) = (step == ASKED, step == DONE); if done { g.tales.u[K] = 0.01; }
+                g.chat(Who::Bulla, &[(asked && g.tales.got[K] & 7 != 0, PIECES), (asked, LEAVES), (asked, WRONG),
+                    (done && g.can(path::ENDED), ALL_WELL), (done && g.can(path::HUM) && g.closed(SHARD), GATE), (done && g.stage == 3 && g.closed(DUNES), NUTS), (done && dark(g), NIGHT), (done && g.world.season == 3, FROZEN),
+                    (done, ANSWERS), (done, FLUNG), (done, PIANO), (done, PEBBLES), (done, HICCUPS), (done, MIST), (done, LOSE)]);
+            }
         } return;
     }
-    let Some(k) = (0..3).find(|k| g.by(SEAT[*k], 2.7)) else { return }; g.face(SEAT[k]);
+    let Some(k) = beside(g) else { return }; g.face(SEAT[k]);
     if who(g) == Some(k) { set(g, k as u8 + 1, 0); g.tales.t[K] = -0.3; return; }
     match step {
-        NEW => g.tell(["Hm hm... how did it go? Ask Bulla!", "La la... no. Ask Bulla for help!", "Oooh... I forgot! Bulla is so sad"][k]),
-        DONE => { let n = part(k)[0] as usize; solo(g, k, n); g.tell(["I am Nib! Small, but so loud!", "Dumple is me. I sing with my tummy!", "I am Loo. The low notes are my best!"][k]); }
-        _ => { let n = part(k)[0] as usize; solo(g, k, n); g.tell(if step == READY { "We are ready! Tell Bulla" } else { "Now I know it! Thank you!" }); }
+        NEW => g.speak(WHO[k], LOST[k]),
+        DONE => { let n = part(k)[0] as usize; solo(g, k, n); let (c, dawn) = (&CHATS[k], g.day < 0.12 || g.day >= 0.95); g.chat(WHO[k], &[(dark(g), [NIB_NIGHT, DUMPLE_NIGHT, LOO_NIGHT][k]), (k == 2 && dawn, LOO_DAWN), (true, c[0]), (true, c[1]), (true, c[2]), (true, c[3])]); }
+        _ => { let n = part(k)[0] as usize; solo(g, k, n); g.speak(WHO[k], if step == READY { TELL[k] } else { SURE[k] }); }
     }
 }
 /// The pet has played a note: to a singer it is an answer, in the great song it is one more voice, and later on the pool sends it back.
@@ -76,7 +92,7 @@ fn note(g: &mut Game, n: usize) -> bool {
         g.tales.t[K] = sung(k); g.tales.u[K] = 0.; puff(g, k, n); open(g, k, 0.3);
         if c + 1 < p.len() { set(g, k as u8 + 1, c + 1); return true; }
         set(g, 0, 0); let q = head(k); g.tale_got(K, k as u8, q, HUE[k]); open(g, k, 1.4);
-        if g.tales.got[K] & 7 == 7 { g.tale_ready(K, "All three know it! Go to Bulla"); } else { g.tell(["Yes, that is it! says Nib", "Oh yes! My tummy remembers!", "Aah, there it is! sings Loo"][k]); }
+        if g.tales.got[K] & 7 == 7 { g.tale_ready(K, ""); g.msg_t = 0.; g.then("All three know it! Go to Bulla"); } g.speak(WHO[k], FOUND[k]);
     } else if done || c > 0 {
         // Nobody minds a wrong note: it tickles, and then the part is sung once more.
         set(g, k as u8 + 1, 0); g.tales.t[K] = -1.3; g.tales.u[K] = 1.; g.tell("Hihihi, that tickles! Listen again"); for i in 0..3 { g.synth.play(Tone::Blip, 620. + 130. * i as f32, 900., 0.09 + 0.07 * i as f32, 0.14); }
@@ -119,6 +135,8 @@ fn update(g: &mut Game, dt: f32) {
     }
     if step < READY { return; }
     if g.tales.u[K] > 0. {
+        // The song waits until Bulla has finished the sentence, but not until it has been read.
+        if g.tales.u[K] < 0.5 && g.box_says().is_some_and(|b| !b.2) { return; }
         if flat(g.pos, POOL) < 100. {
             // Not from right behind Bulla's broad back.
             let q = g.pos; let o = wrap_angle(atan2(POOL.x - q.x, POOL.z - q.z) + PI - atan2(BULLA.x - q.x, BULLA.z - q.z)); let off = if abs(o) < 0.95 { (0.95 - abs(o)) * if o < 0. { -1. } else { 1. } } else { 0. }; watch(g, POOL, off, dt); }
@@ -127,7 +145,7 @@ fn update(g: &mut Game, dt: f32) {
             let n = TUNE[i] as usize; let f = SCALE[n]; g.synth.play(Tone::Whale, f, 0., 0.7, 0.26); g.synth.play(Tone::Whale, f * (2. / 3.), 0., 0.7, 0.2); g.synth.play(Tone::Chime, f * 2., 0., 0.8, 0.16);
             g.note_flash[n] = 1.; open(g, 3, 0.42); for k in 0..3 { puff(g, k, n); }
         } }
-        if now >= END { g.tales.u[K] = 0.; g.tales.at[K].z = 20.; if step == READY { g.tale_end(K, "Our song is back! Look, fireflies!"); } }
+        if now >= END { g.tales.u[K] = 0.; g.tales.at[K].z = 20.; if step == READY { g.msg_t = 0.; g.speak(Who::Bulla, THANKS); g.tale_end(K, ""); } }
         return;
     }
     if step != DONE { return; }
@@ -316,7 +334,7 @@ pub fn try_it(g: &mut Game) -> bool {
         }
         g.rest(3.8); for n in part(k) { if who(g) != Some(k) { return false; } g.press_note(*n as usize); } if !sure(g, k) || who(g).is_some() { return false; }
     }
-    if g.tale(K) != READY || !g.walk_to(BULLA, 2., 30.) { return false; } g.press_e(); g.rest(END + 1.); if g.tale(K) != DONE { return false; }
+    if g.tale(K) != READY || !g.walk_to(BULLA, 2., 30.) { return false; } g.press_e(); g.rest(END + 4.); if g.tale(K) != DONE { return false; }
     // The pool answers, and the known songs still work beside it.
     g.press_note(2); if count(g) != 3 { return false; } g.rest(0.6); if count(g) != 0 || g.tales.at[K].x != 2. { return false; }
     let was = g.world.season; for n in SONGS[0] { g.press_note(n as usize); } if g.world.season == was { return false; } g.rest(4.);

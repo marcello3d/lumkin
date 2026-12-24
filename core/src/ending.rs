@@ -6,13 +6,13 @@ use super::*;
 const LULL: u8 = 0; const LAMP: u8 = 1; const LESSON: u8 = 2; const SHOW: u8 = 3;
 /// Which part is on, its clock, whether that clock is hurrying to the next line, how long the last note (or the lesson's hum) has been held,
 /// seconds since a land answered, which way the view is turned, the last note chosen, the shot last seen, the season to go back to (9: none), and seconds since this part began.
-pub struct End { part: u8, t: f32, rush: bool, held: f32, ring: f32, wrong: f32, turn: f32, note: u8, shot: u8, season: u8, age: f32 }
-impl End { pub const fn new() -> End { End { part: LULL, t: 0., rush: false, held: 0., ring: 99., wrong: 99., turn: 0., note: 4, shot: 0, season: 9, age: 0. } } }
+pub struct End { part: u8, t: f32, rush: bool, held: f32, ring: f32, wrong: f32, turn: f32, note: u8, shot: u8, season: u8, age: f32, /** The hum has only now been learned, not hummed again. */ pub(super) first: bool }
+impl End { pub const fn new() -> End { End { part: LULL, t: 0., rush: false, held: 0., ring: 99., wrong: 99., turn: 0., note: 4, shot: 0, season: 9, age: 0., first: false } } }
 
 /// The great ring: the order in which the lands answer. Glassmere is the last, for the note the player chooses.
 const ROUND: [usize; 7] = [CRAG, THISTLE, WOOD, FEN, DUNES, SHARD, GLASS];
 /// By the fire at home.
-const SEAT: V3 = v3(1.35, 0., -1.15);
+pub(super) const SEAT: V3 = v3(1.35, 0., -1.15);
 /// The very spot where the game begins.
 const SPOT: V3 = v3(-2.6, 0., 2.6);
 /// How finely the crowd at the party is drawn, near and far.
@@ -22,13 +22,16 @@ const ROUND_IN: f32 = TAU / 12.8;
 /// Seconds of humming in the lesson; seconds the last note is held at least, and after which it ends by itself.
 const HUMMED: f32 = 2.4; const LEAST: f32 = 2.4; const MOST: f32 = 9.;
 
-/// What is said: when, how long it stays at least, and the words. `@` is the pet's name, `#` how many far lights burn.
-type Cue = (f32, f32, &'static str);
-static LAMP_CUES: [Cue; 8] = [(0., 2.4, "The lamp is alight again!"), (LOOK, 2.8, "But look! It shines in YOUR colours!"), (CURL, 2.6, ""), (12.7, 1.6, "Good night, @"), (TURN, 1.6, ""), (18.6, 3.2, "Seven lights used to answer. I see #"), (23.4, 2.8, "Ask them what they saw that night!"), (27.4, 0., "")];
-static SHOW_CUES: [Cue; 16] = [(0., 3., "And the whole land said good night"), (9., 2.6, ""), (12.4, 2.8, "Look who is coming to supper!"),
-    (20., 3., "This is what happened that night..."), (25., 3.4, "The whale had found a cold little egg"), (30.6, 6., "The lamp gave it ALL its light"),
-    (39., 3.4, "That egg was @!"), (44.4, 3.2, "And YOU kept it warm, key by key"), (50., 3., "I never thought to look in an egg!"), (55., 3.2, "Share a light, and both are bright!"),
-    (60.4, 2.8, "Everyone came, from every land"), (65., 2.8, "And Bulla hummed, very softly"), (69.6, 4., "Good night, Mopes! Good night, all!"), (76.4, 3., ""), (THE_END, 3.2, ""), (LAST, 0., "")];
+/// What is said: when, how long it stays at least, and one or two lines, which come from `story/story.json`. `@` is the pet's name, `#` how many far lights burn.
+/// The Keeper wrote it all down, so what is said here answers what the neighbors have said on the way: see `voices/story.rs`.
+use crate::story;
+type Cue = (f32, f32, [&'static str; 2]);
+static LAMP_CUES: [Cue; 8] = [(0., 2.4, story::LAMP_SCENE[0]), (LOOK, 2.8, story::LAMP_SCENE[1]), (CURL, 2.6, story::LAMP_SCENE[2]), (12.7, 1.6, story::LAMP_SCENE[3]), (TURN, 1.6, story::LAMP_SCENE[4]),
+    (17., 3.2, story::LAMP_SCENE[5]), (22.2, 3.4, story::LAMP_SCENE[6]), (27.4, 0., story::LAMP_SCENE[7])];
+static SHOW_CUES: [Cue; 18] = [(0., 2.8, story::SHOW_SCENE[0]), (4.8, 2.6, story::SHOW_SCENE[1]), (9., 2.6, story::SHOW_SCENE[2]), (12.4, 3., story::SHOW_SCENE[3]),
+    (20., 3., story::SHOW_SCENE[4]), (24.4, 3.6, story::SHOW_SCENE[5]), (30.4, 3.2, story::SHOW_SCENE[6]), (35., 3., story::SHOW_SCENE[7]),
+    (39., 3.2, story::SHOW_SCENE[8]), (44., 3.6, story::SHOW_SCENE[9]), (50., 3., story::SHOW_SCENE[10]), (55., 3.4, story::SHOW_SCENE[11]),
+    (60.4, 3., story::SHOW_SCENE[12]), (65., 3., story::SHOW_SCENE[13]), (69.6, 4., story::SHOW_SCENE[14]), (76.4, 3., story::SHOW_SCENE[15]), (THE_END, 3.2, story::SHOW_SCENE[16]), (LAST, 0., story::SHOW_SCENE[17])];
 /// The lamp scene: the Keeper points at the light, the Great Mope curls up, the view turns round the horizon.
 const LOOK: f32 = 4.6; const CURL: f32 = 9.6; const TURN: f32 = 14.6;
 /// Where each shot begins. The sixth has three pictures.
@@ -88,10 +91,10 @@ impl Game {
                 if leave && self.end.age > 1. { self.step_off(); self.say("Come back and hum when you like", ""); return; }
                 if self.end.held < HUMMED {
                     if humming { let was = self.end.held; self.end.held += dt; self.happy = 0.5; if (was * 2.) as i32 != (self.end.held * 2.) as i32 { let n = self.path.hum_n as usize % 5; self.synth.play(Tone::Whale, SCALE[n] * 0.25, 0., 1.1, 0.16); }
-                        if self.end.held >= HUMMED { self.end.t = 0.; self.learn(HUM); self.path.can |= HUM; self.say("Mmmmm! That is the Long Hum", ""); self.msg_t = 5.; } }
+                        if self.end.held >= HUMMED { self.end.t = 0.; self.end.first = !self.can(HUM); self.learn(HUM); self.path.can |= HUM; self.say("Mmmmm! That is the Long Hum", ""); self.msg_t = 5.; } }
                     // Letting go loses a little, never all of it.
                     else { self.end.held = (self.end.held - dt * 0.4).max(0.); if self.msg_t <= 0. { self.say("Hold one key and hum with me", ""); self.msg_t = 4.; } }
-                } else if self.end.t > 3.6 || any && self.end.t > 1.8 { self.step_off(); if self.closed(FEN) || self.closed(SHARD) { self.then("Yawning pools and singing gates love it"); } }
+                } else if self.end.t > 3.6 || any && self.end.t > 1.8 { self.step_off(); self.hum_learned(); }
             }
             p => {
                 let cues: &[Cue] = if p == LAMP { &LAMP_CUES } else { &SHOW_CUES }; let was = self.end.t;
@@ -127,7 +130,7 @@ impl Game {
     /// The next day, at home, with everything kept.
     fn new_morning(&mut self) {
         self.set(Act::Free); self.day = 0.9999; self.pos = self.end_spot(); self.safe = self.pos + v3(0., 0.5, 0.); self.vel = V3::default(); self.yaw = 0.6; self.cam_yaw = 0.6 + PI; self.fade = 1.; self.happy = 3.; self.tummy = self.tummy.max(0.6); self.energy = 1.; self.joy = 1.; self.dirty = true; self.scene_t = 20.;
-        self.then("Good morning! What shall we do today?"); self.then("Golden Mopes may want a good night too");
+        self.speak(Who::Keeper, keeper::MORNING);
     }
 
     // ---- the evenings after ----
@@ -139,7 +142,7 @@ impl Game {
         // Nobody walks through a guest.
         let r2 = d.x * d.x + d.z * d.z; if r2 < 0.64 { let k = 0.8 * inv_sqrt(r2.max(1e-4)); self.pos.x = SEAT.x + d.x * k; self.pos.z = SEAT.z + d.z.abs() * k; }
         if self.end.note == 100 + self.days || !self.quiet() || self.act != Act::Free || r2 > 8. { return; }
-        self.end.note = 100 + self.days; self.happy = 1.5; self.tell(["", "Tonight the wind said good night to me", "I left a paper lamp floating for you", "Such a cosy fire! The Nibs are asleep", "I came... slowly... what a nice fire", "I brought warm buns. Mind your paws!", "Mmmmm. Your fire hums in tune", "I can see your lamp in my shell!"][k]);
+        self.end.note = 100 + self.days; self.happy = 1.5; self.guest_says(k);
     }
     #[inline(never)]
     pub(super) fn draw_visitor(&mut self, g: &mut Gfx) { if let Some(k) = self.visitor() { let near = self.pos - SEAT; let yaw = if near.dot(near) < 6. { atan2(near.x, near.z) } else { -0.35 }; self.guest(g, k, SEAT, yaw, 9., 0.6); } }
@@ -377,9 +380,10 @@ impl Game {
                 if p == SHOW && t >= CREDITS { self.credits(g); return; }
                 // Fades between the shots: dark for a change of place, pale for a step back in time, golden for the step home.
                 if p == SHOW { let (k, c) = self.veil(); g.fade(k, c); } else { g.fade(smooth(0.45, 0., abs(t - TURN)).max(smooth(0.3, 0., abs(t - LOOK))).max(smooth(0.3, 0., abs(t - CURL))), rgb(0x0c0a20)); }
-                let bare = p == SHOW && t >= CUTS[8]; if !bare { g.rect(0, 0, 240, 8, dark); g.rect(0, 117, 240, 18, dark); }
-                let cues: &[Cue] = if p == LAMP { &LAMP_CUES } else { &SHOW_CUES }; let k = cues.iter().rposition(|c| c.0 <= t).unwrap_or(0); let c = &cues[k]; let mut b = [0u8; 48]; let n = self.words(c.2, &mut b); let s = core::str::from_utf8(&b[..n]).unwrap_or("");
-                if n > 0 && t - c.0 > 0.25 { g.text_c(s, 122, 1, gold); }
+                let bare = p == SHOW && t >= CUTS[8]; if !bare { g.rect(0, 0, 240, 8, dark); g.rect(0, 116, 240, 19, dark); }
+                let cues: &[Cue] = if p == LAMP { &LAMP_CUES } else { &SHOW_CUES }; let k = cues.iter().rposition(|c| c.0 <= t).unwrap_or(0); let c = &cues[k]; let n = c.2[0].len(); let two = !c.2[1].is_empty();
+                // The second line comes a little after the first, as one speaks.
+                for (i, l) in c.2.iter().enumerate() { if !l.is_empty() && t - c.0 > [0.25, 1.1][i] { let mut b = [0u8; 48]; let n = self.words(l, &mut b); g.text_c(core::str::from_utf8(&b[..n]).unwrap_or(""), if two { 117 + 9 * i as i32 } else { 122 }, 1, gold); } }
                 // A small sign that a key may be pressed.
                 if !bare && n > 0 && !self.end.rush && t - c.0 > c.1 && self.t * 1.4 - floor(self.t * 1.4) < 0.6 { for i in 0..3 { g.rect(233 + i, 129 + i, 1, 5 - 2 * i, dim); } }
                 if bare { let k = smooth(THE_END - 1.6, THE_END + 0.6, t); let s = "The End"; g.text_soft(s, 59, 49, 3, rgb(0x120e28), k * 0.7); g.text_soft(s, 57, 46, 3, rgb(0xffe6a8), k); if t > THE_END + 4. && self.t * 1.2 - floor(self.t * 1.2) < 0.7 { g.text_c("press any key", 126, 1, dim); } }

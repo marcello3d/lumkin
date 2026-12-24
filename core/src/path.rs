@@ -4,9 +4,9 @@ use super::*;
 
 /// Things learned and lived through, as bits of `Path::can`, what is said about each land, and which skills open it: all of it from `story/story.json`.
 pub use crate::story::{ALL, BOOM, CLIMB, CLUES, COAT, ENDED, FLY, GALE, GLIDE, HUM, SOFT, SUN, TRIED};
-use crate::story::{BACK, FAR, GO, KEYS, SINGS, WAY};
+use crate::story::{BACK, GO, KEYS, KNOWN, SINGS, WAY};
 /// Where the seven neighbours usually are, so that Gale makes room for them.
-const HOSTS: [V3; 7] = [v3(6.5, 0., 47.4), v3(34.2, 0., 9.4), v3(-44.9, 0., 5.5), v3(8., 0., -48.), v3(-29.8, 0., 46.8), v3(-33.3, 0., -34.), v3(42., 0., -36.)];
+pub(super) const HOSTS: [V3; 7] = [v3(6.5, 0., 47.4), v3(34.2, 0., 9.4), v3(-44.9, 0., 5.5), v3(8., 0., -48.), v3(-29.8, 0., 46.8), v3(-33.3, 0., -34.), v3(42., 0., -36.)];
 /// Where Gale goes when she has been left where nobody can fetch her.
 const MEADOW: [V3; 2] = [v3(2.2, 0., 11.4), v3(5., 0., -13.6)];
 /// The rim of a land lies this far outside its edge: walls stand there, and from there one is turned back. How far in one may lean on a soft one, and where one is through.
@@ -50,12 +50,14 @@ pub struct Path {
     pub flick: f32, pub stir: f32, pub woke: u16,
     /// How often the wind has lifted the pet out of a land that has not let it in yet.
     gust: u8,
+    /// How often each neighbor has been asked again about that night. Whether the lamp has just been tried for the first time.
+    pub(super) asked: [u8; LANDS], pub(super) early: bool,
     /// Lines waiting to be said, one after another.
     lines: [&'static str; 6], lines_n: usize,
     /// The waiting line that is up now, and for how long it has been: if something else is said over it at once, it is said again.
     cur: &'static str, cur_t: f32,
 }
-impl Path { pub const fn new() -> Path { Path { can: 0, open: 0, fluff: 0, hold: 0., tap: false, soft: false, shine: 0., hum: 0., hum_n: 9, echo: 0., echo_n: 9, lesson: 0, lesson_n: 0., nut: 0, nut_at: V3 { x: 0., y: 0., z: 0. }, nut_v: V3 { x: 0., y: 0., z: 0. }, fuse: 0., boom_t: 99., climb: 0., mane: 0., shy: 0., back: 0, back_t: 99., thru: 0, thru_a: 0., thru_t: 99., flick: 99., stir: 0., woke: 0, gust: 0, lines: [""; 6], lines_n: 0, cur: "", cur_t: 0. } } }
+impl Path { pub const fn new() -> Path { Path { can: 0, open: 0, fluff: 0, hold: 0., tap: false, soft: false, shine: 0., hum: 0., hum_n: 9, echo: 0., echo_n: 9, lesson: 0, lesson_n: 0., nut: 0, nut_at: V3 { x: 0., y: 0., z: 0. }, nut_v: V3 { x: 0., y: 0., z: 0. }, fuse: 0., boom_t: 99., climb: 0., mane: 0., shy: 0., back: 0, back_t: 99., thru: 0, thru_a: 0., thru_t: 99., flick: 99., stir: 0., woke: 0, gust: 0, asked: [0; LANDS], early: false, lines: [""; 6], lines_n: 0, cur: "", cur_t: 0. } } }
 
 impl Path { /// Forget the lines that are still waiting.
     pub fn hush(&mut self) { self.lines_n = 0; } }
@@ -69,7 +71,7 @@ impl Game {
     pub(super) fn then(&mut self, line: &'static str) { if self.path.lines_n < 6 && !self.path.lines[..self.path.lines_n].contains(&line) { self.path.lines[self.path.lines_n] = line; self.path.lines_n += 1; } }
     /// Only one line is up, and nothing waits behind it.
     pub(super) fn quiet_after(&self) -> bool { self.path.lines_n == 0 }
-    pub(super) fn quiet(&self) -> bool { self.path.lines_n == 0 && self.msg_t <= 0. }
+    pub(super) fn quiet(&self) -> bool { self.path.lines_n == 0 && !self.saying() }
     pub(super) fn learn(&mut self, k: u16) { if !self.can(k) { self.path.can |= k; self.dirty = true; self.love(0.2, 3.); let q = self.pos + v3(0., 1., 0.); self.burst(q, 24, rgb(0xffe9a0), 2.); for (i, n) in [1usize, 2, 4].into_iter().enumerate() { self.synth.play(Tone::Chime, SCALE[n], 0., 1. + 0.3 * i as f32, 0.2); } } }
     /// Is this land's way in still closed? Whoever has been inside, or has finished its story, may always come back.
     pub fn closed(&self, k: usize) -> bool { self.path.open >> k & 1 == 0 && !self.done(k) }
@@ -113,16 +115,14 @@ impl Game {
             self.path.cur_t += dt; let up = self.msg_t > 0. && self.path.cur.as_bytes().starts_with(&self.msg[..self.msg_n]);
             if self.path.cur_t > 1.6 { self.path.cur = ""; } else if !up { let l = core::mem::take(&mut self.path.cur); if self.path.lines_n < 6 && !self.path.lines[..self.path.lines_n].contains(&l) { self.path.lines.copy_within(..5, 1); self.path.lines[0] = l; self.path.lines_n += 1; } }
         }
-        if self.msg_t > 0. || matches!(self.act, Act::Cocoon | Act::Lull | Act::Duel | Act::Learn(_)) { return; }
+        if self.saying() || matches!(self.act, Act::Cocoon | Act::Lull | Act::Duel | Act::Learn(_)) { return; }
         while self.path.lines_n > 0 { let l = self.path.lines[0]; self.path.lines.copy_within(1.., 0); self.path.lines_n -= 1; if self.still(l) { self.tell(l); self.msg_t = 4.6; self.path.cur = l; self.path.cur_t = 0.; return; } }
     }
     /// Is this line, thought of a while ago, still true and still of use?
     fn still(&self, l: &str) -> bool {
         let is = |s: &str| l.starts_with(s);
-        if is("Stand still and hold E") { self.path.lesson == 2 } else if is("Two buns to go") { self.gale_bun() && !self.can(SUN) } else if is("One bun is left") { !self.can(SUN) }
-        else if is("Thistle fluff hates") || is("Soft Feet:") { self.closed(THISTLE) } else if is("Sleepy ferns wake") || is("By the ferns") { self.closed(WOOD) } else if is("Leap with Z") { self.mount } else if is("A Mope! Play") { self.fun.cheered == 0 && self.mope_by() } else if is("It looks sad") { self.fun.cheered < 3 && self.mope_by() } else if is("E picks up") || is("Boom-nuts:") { self.closed(DUNES) }
-        else if is("Jump off, and hold Z") { self.tale(CRAG) == ASKED } else if is("Perhaps now the old lamp") { self.may_try() } else if is("Part moth") || is("You are still too small") { self.wants_cocoon() } else if is("Some are still dark") { self.lights() < 7 }
-        else if is("Now no mountain") || is("To climb,") { self.closed(CRAG) } else if let Some(n) = FAR.iter().position(|f| *f == l && !l.is_empty()) { self.lights() as usize == n } else { true }
+        if is("A Mope! Play") { self.fun.cheered == 0 && self.mope_by() } else if is("It looks sad") { self.fun.cheered < 3 && self.mope_by() } else if is("Jump off, and hold Z") { self.tale(CRAG) == ASKED }
+        else if is("Steer into") { self.act == Act::Ride } else if is("Hold Z to fly") { !self.grounded } else { true }
     }
     pub(super) fn hop_for_joy(&mut self) { self.happy = 1.5; self.joy = (self.joy + 0.015).min(1.); self.squash = 0.3; self.synth.play(Tone::Blip, 620., 1800., 0.14, 0.22); let q = self.pos + v3(0., 1.3, 0.); self.burst(q, 3, rgb(0xff9fc4), 0.6); }
     /// E with nothing near: roll the boom-nut if there is one in the paws, otherwise wait and see whether it is a tap or being held.
@@ -134,18 +134,18 @@ impl Game {
     fn shine_up(&mut self) {
         self.path.shine = SHINE; self.happy = 2.; let q = self.pos + v3(0., 0.8, 0.); let c = self.wing(); self.burst(q, 30, c, 2.6); self.burst(q, 12, rgb(0xfff4d0), 1.8);
         for n in [0usize, 2, 4] { self.synth.play(Tone::Chime, SCALE[n], 0., 1.6, 0.16); }
-        if self.path.lesson == 2 && self.room == 0 { let d = self.pos - KEEPER; if d.x * d.x + d.z * d.z < 36. { self.path.lesson = 0; self.learn(SUN); self.say("Oh! So THAT is where it... never mind!", ""); self.msg_t = 5.; self.then("My lantern is warm! And you still glow"); self.then("Sleepy ferns wake up when you shine!"); } else { self.tell("So bright! Now closer to my lantern"); } }
+        if self.path.lesson == 2 && self.room == 0 { let d = self.pos - KEEPER; if d.x * d.x + d.z * d.z < 36. { self.path.lesson = 0; self.learn(SUN); self.speak(Who::Keeper, keeper::SUNRISE); } else { self.tell("So bright! Now closer to my lantern"); } }
     }
     /// Moments that make the Lumkin grow. Wings first bud when it has helped its first land, as soon as Crumb's thanks have been read; the rest takes a cocoon.
-    fn grow_up(&mut self) { if self.stage == 1 && self.done(THISTLE) && self.evolve <= 0. && self.act == Act::Free && !self.mount && self.msg_t <= 0. { self.evolve = 4.; for (i, n) in [0usize, 2, 3, 4].into_iter().enumerate() { self.synth.play(Tone::Chime, SCALE[n], 0., 1.5 + i as f32 * 0.6, 0.2); } } }
+    fn grow_up(&mut self) { if self.stage == 1 && self.done(THISTLE) && self.evolve <= 0. && self.act == Act::Free && !self.mount && !self.saying() { self.evolve = 4.; for (i, n) in [0usize, 2, 3, 4].into_iter().enumerate() { self.synth.play(Tone::Chime, SCALE[n], 0., 1.5 + i as f32 * 0.6, 0.2); } } }
 
     // ---- teachers ----
     fn lessons(&mut self, dt: f32, moving: bool) {
         match self.path.lesson {
             // Miss Fern's class is napping: cross the room on soft feet.
             1 => { if self.room != 1 { self.path.lesson = 0; return; }
-                if self.path.soft && moving && self.speed > 0.1 { self.path.lesson_n += dt; if self.path.lesson_n > 2.4 { self.path.lesson = 0; self.learn(SOFT); self.say("Not a squeak! You have Soft Feet", ""); self.msg_t = 5.; self.then("Thistle fluff hates running feet"); } }
-                else if self.speed > 0.35 && !self.path.soft && self.path.lesson_n > 0.2 { self.path.lesson_n = 0.; self.tell("Hihi! They woke up. Softly, hold E"); } }
+                if self.path.soft && moving && self.speed > 0.1 { self.path.lesson_n += dt; if self.path.lesson_n > 2.4 { self.path.lesson = 0; self.learn(SOFT); self.fern_learned(); } }
+                else if self.speed > 0.35 && !self.path.soft && self.path.lesson_n > 0.2 { self.path.lesson_n = 0.; self.tell("Hee! They woke up. Softly, hold E"); } }
             2 if self.room > 0 || { let d = self.pos - KEEPER; d.x * d.x + d.z * d.z > 100. } => self.path.lesson = 0,
             _ => {}
         }
@@ -155,39 +155,37 @@ impl Game {
         if self.quest == 0 || self.can(SOFT) || self.room != 1 { return false; }
         // Asked twice in a row, she talks about her errand instead; the lesson goes on meanwhile.
         if self.path.lesson == 1 && self.path.lesson_n == 0. && self.quest < 6 && self.qs < 3 { let (from, want, ..) = QUESTS[self.quest as usize]; if from == 0 || self.qs == 1 && want == Want::Meet(0) { self.path.lesson_n = 0.01; return false; } }
-        self.path.lesson = 1; self.path.lesson_n = 0.; self.tell("Shh, nap time! Hold E, walk softly"); true
+        let again = self.path.lesson == 1; self.path.lesson = 1; self.path.lesson_n = 0.; self.fern_naps(again); true
     }
     /// Whoever taught something says once more how it goes, after their other line, for as long as it is still needed. `who`: 0 to 2 as in `FOLK`, 3 the Keeper, 10 and up a land.
     pub(super) fn remind(&mut self, who: usize) {
-        let line = match who { 0 if self.can(SOFT) && !self.done(THISTLE) => "Soft Feet: hold E while you walk", 1 if self.can(BOOM) && self.closed(DUNES) => "Boom-nuts: E picks up, E rolls. Run!", 3 if self.can(SUN) && self.closed(WOOD) => "By the ferns, stand still and hold E",
-            13 if self.done(WOOD) && self.closed(CRAG) => "To climb, just walk up the cliff!", 11 if self.done(CRAG) => "Hold Z in the air, and glide!", _ => { self.see_hat(who); return } };
-        self.then(line);
+        match who { 3 if self.can(SUN) && self.closed(WOOD) => { let s = self.keeper_ferns(); self.speak_then(Who::Keeper, s); } 13 if self.can(COAT) && self.closed(CRAG) => self.climb_again(), 11 if self.done(CRAG) && self.path.asked[CRAG] & 1 == 1 => self.glide_again(), _ => self.see_hat(who) }
     }
     /// Mr Moss hands out boom-nuts to grown paws. True when he has said something.
     pub(super) fn moss_teaches(&mut self) -> bool {
         if self.can(BOOM) || self.stage < 3 { return false; }
-        self.learn(BOOM); self.tell("Science time! Boom-nuts, by the dunes"); self.then("E picks up, E rolls. Then stand back!"); true
+        self.learn(BOOM); self.moss_explains(); true
     }
     /// Crumb knits the coat out of cocoon silk (or, for a pet that never needed one, out of thistle fluff).
     pub(super) fn crumb_near(&self) -> bool { self.by(thistle::CRUMB, 2.1) }
     pub(super) fn crumb_knits(&mut self) -> bool {
         if self.can(COAT) || self.stage < 3 || !self.done(THISTLE) { return false; }
-        self.learn(COAT); self.tell(if self.can(TRIED) { "Click, click... a coat from your silk!" } else { "Click, click... a coat of thistledown!" }); self.then("Now no mountain is too cold for you"); true
+        self.learn(COAT); self.coat_knitted(); true
     }
     /// The Keeper's part of the story. True when they have said something.
     pub(super) fn keeper_tells(&mut self) -> bool {
-        if self.path.lesson == 2 { self.hop_off(); self.tell("Stand still and hold E. Shine!"); return true; }
+        if self.path.lesson == 2 { self.hop_off(); self.keeper_teaches(true); return true; }
         if !self.done(THISTLE) || self.can(SUN) { return false; }
         // Seen from the open side, between the houses and the hill, with nobody in front of the pet.
         let d = self.pos - KEEPER; self.cam_yaw = if d.x * 0.83 - d.z * 0.56 < 0.3 { 2.16 } else { 2.16 - PI };
-        self.hop_off(); self.path.lesson = 2; self.tell("A bun! Yum! But my lantern is cold"); self.then("Stand still and hold E. Shine!"); true
+        self.hop_off(); self.path.lesson = 2; self.keeper_teaches(false); true
     }
     /// The bun for Gale is in the bag from the moment Crumb hands it over until she has eaten it.
     pub fn gale_bun(&self) -> bool { self.done(THISTLE) && !self.can(GALE) }
     pub(super) fn meet_gale(&mut self) {
         let c = self.steed; self.face(c);
-        if self.gale_bun() { self.learn(GALE); self.mount = true; self.pos = self.steed; self.yaw = self.steed_yaw; self.happy = 3.; self.say("Munch! Gale lets you snuggle in", ""); self.msg_t = 5.; self.then("Leap with Z and hold it: Cloud Mane!"); self.synth.play(Tone::Blip, 900., -700., 0.5, 0.15); }
-        else { self.tell("Gale sniffs. She would love a treat"); }
+        if self.gale_bun() { self.learn(GALE); self.mount = true; self.pos = self.steed; self.yaw = self.steed_yaw; self.happy = 3.; self.gale_told(true); self.synth.play(Tone::Blip, 900., -700., 0.5, 0.15); }
+        else { self.gale_told(false); }
     }
     /// Gale does not stand about where E already does something else.
     pub(super) fn roomy(&self, q: V3) -> bool { !HOUSES.iter().map(|h| h.door()).chain(STONES).chain([KEEPER, FOLK[1], NEST, NUTS]).chain(HOSTS).chain(tales::KEEPS.iter().skip(1).map(|k| k.0)).any(|p| { let (x, z) = (p.x - q.x, p.z - q.z); x * x + z * z < 9. })
@@ -254,7 +252,7 @@ impl Game {
     pub(super) fn back(&mut self, k: usize) {
         if self.path.back != k as u8 || self.path.back_t > 6. {
             let soft = k == THISTLE || k == FEN;
-            self.tell(match k { CRAG if self.pos.y > crate::lay::LEDGE - 0.8 && !self.can(COAT) => "Brrr! Too cold up there without a coat", CRAG if self.pos.y > crate::lay::LEDGE - 0.8 && !self.can(CLIMB) => "Whoosh! Only claws hold on up here", CRAG if self.mount && self.can(CLIMB) => "Gale waits below. E: hop off", CRAG if self.can(CLIMB) && self.stage < 3 => "Puff! These cliffs need bigger paws", CRAG if self.can(CLIMB) => "Brrr! Too cold up there without a coat", DUNES if self.can(BOOM) => "Roll a boom-nut here, then stand back!", SHARD if !self.lit => "This gate opens last. Light the lamp!", SHARD if !self.can(HUM) => "Ask the Great Mope for the Long Hum", _ => BACK[k] });
+            self.tell(match k { CRAG if self.pos.y > crate::lay::LEDGE - 0.8 && !self.can(COAT) => "Brrr! Crumb could knit you a warm coat", CRAG if self.pos.y > crate::lay::LEDGE - 0.8 && !self.can(CLIMB) => "Whoosh! Only claws hold on up here", CRAG if self.mount && self.can(CLIMB) => "Gale waits below. E: hop off", CRAG if self.can(CLIMB) && self.stage < 3 => "Puff! These cliffs need bigger paws", CRAG if self.can(CLIMB) => "Brrr! Crumb could knit you a warm coat", FEN if !self.lit => "Yaaawn... only the old lamp could help", SHARD if !self.lit => "This gate opens last. Light the lamp!", SHARD if !self.can(HUM) => "Ask the Great Mope for the Long Hum", _ => if self.way_known(k) { KNOWN[k] } else { BACK[k] } });
             if soft { self.squash = 0.25; self.synth.play(Tone::Blip, 260., -120., 0.3, 0.2); let q = self.pos + v3(0., 0.6, 0.); self.burst(q, 10, rgb(REGIONS[k].ink), 1.4); }
             if k == SHARD { let n = self.shard_note() as usize; self.note_flash[n] = 1.; self.synth.play(Tone::Chime, SCALE[n], 0., 1.8, 0.25); }
         }
@@ -275,8 +273,8 @@ impl Game {
     pub(super) fn nut_near(&self) -> bool { self.room == 0 && !self.mount && self.path.nut == 0 && self.grounded && self.by(NUTS, 1.7) }
     pub(super) fn nut_take(&mut self) {
         self.face(NUTS);
-        if !self.can(BOOM) { self.tell("Fizzy nuts! Mr Moss loves loud things"); return; }
-        if self.stage < 3 { self.squash = 0.3; self.tell("Hnngh! Too heavy for little paws"); return; }
+        if !self.can(BOOM) { self.tell("They fizz! Mr Moss would know about it"); return; }
+        if self.stage < 3 { self.squash = 0.3; self.tell("Hnngh! Far too heavy for little paws"); return; }
         self.path.nut = 1; self.path.fuse = FUSE; self.happy = 1.; self.synth.play(Tone::Blip, 400., 600., 0.12, 0.2);
     }
     fn roll_nut(&mut self) {
@@ -297,9 +295,9 @@ impl Game {
     fn boom(&mut self, at: V3) {
         self.path.nut = 0; self.path.boom_t = 0.; self.burst(at, 44, rgb(0xffb050), 3.6); self.burst(at, 30, rgb(0xb89a70), 2.6); self.synth.play(Tone::Whale, 90., -50., 0.9, 0.5); self.synth.play(Tone::Blip, 120., -90., 0.4, 0.4);
         // Too close: a somersault and a giggle, nothing worse.
-        let d = v3(self.pos.x - at.x, 0., self.pos.z - at.z); if d.dot(d) < 7. && self.act == Act::Free { let n = if d.dot(d) > 0.01 { d.norm() } else { v3(1., 0., 0.) }; self.vel = n * 5. + v3(0., 5., 0.); self.grounded = false; self.happy = 2.; self.say("Boom! Hihi, sooty whiskers", ""); }
+        let d = v3(self.pos.x - at.x, 0., self.pos.z - at.z); if d.dot(d) < 7. && self.act == Act::Free { let n = if d.dot(d) > 0.01 { d.norm() } else { v3(1., 0., 0.) }; self.vel = n * 5. + v3(0., 5., 0.); self.grounded = false; self.happy = 2.; self.say("Boom! A somersault, and sooty whiskers", ""); }
         let g = v3(GATE[DUNES].x - at.x, 0., GATE[DUNES].z - at.z); if self.closed(DUNES) && g.dot(g) < BLAST * BLAST { self.open_way(DUNES); }
-        else if self.closed(DUNES) && self.quiet() { self.say("What a BOOM! Now one by the rockfall", ""); }
+        else if self.closed(DUNES) && self.quiet() { self.say("What a BOOM! Now one beside the rocks", ""); }
     }
 
     // ---- the lamp ----
@@ -307,8 +305,8 @@ impl Game {
     pub fn may_try(&self) -> bool { self.stage < 3 && !self.can(TRIED) && self.done(THISTLE) && self.done(GLASS) && self.done(WOOD) }
     pub(super) fn try_lamp(&mut self) {
         let again = self.can(TRIED); self.path.flick = 0.; self.hist = [255; 6]; self.learn(TRIED); let c = self.wing(); let q = v3(TOWER.x, self.world.floor(TOWER.x, TOWER.z) + 5.6, TOWER.z); self.burst(q, 40, c, 2.8); self.synth.play(Tone::Whale, 220., 60., 2., 0.25);
-        if again { self.say("A flicker... and out it goes again", ""); self.msg_t = 5.; self.then("First a cocoon. Then you will be big!"); return; }
-        self.say("It flickered! In YOUR colours!", ""); self.msg_t = 5.; self.then("Then it went out. So much light!"); self.then("You are still too small to hold it"); self.then("Part moth, aren't you? Spin a cocoon!");
+        // One looks on for as long as `cocoon.rs` says; then the Keeper speaks, see `lamp_went_out`.
+        self.path.early = !again; self.say(if again { "It flickers again, in your colors..." } else { "It flickers! And in YOUR colors!" }, ""); self.msg_t = 4.7; self.path.hush(); self.then("...and out it goes, like a yawn.");
     }
     pub fn wants_cocoon(&self) -> bool { self.can(TRIED) && self.stage < 3 }
     /// Enough fluff, fed, rested, and not out of sorts. All of these can always be had.
@@ -319,11 +317,11 @@ impl Game {
         if self.stage < 2 { n(&[self.quest > 0, self.can(SOFT), !self.closed(THISTLE), self.done(THISTLE)]) * 0.25 } else { (n(&[self.can(GALE), self.can(SUN), self.done(GLASS), self.done(WOOD), self.can(TRIED)]) + self.path.fluff.min(3) as f32) * 0.125 }
     }
     /// One more far light burns: how many there are, and what that means.
-    pub(super) fn far_light(&mut self) { let n = self.lights() as usize; if n < 7 { self.then(FAR[n]); } if self.may_try() { self.then("Perhaps now the old lamp will wake?"); } }
+    pub(super) fn far_light(&mut self) { self.far_told(); }
     pub fn may_end(&self) -> bool { self.lit && self.lights() == 7 }
     /// Story things at the foot of the tower: 1 the cocoon, 2 the last good night, 3 the Great Mope once more, 4 a cocoon that still lacks something.
     pub(super) fn tower_near(&self) -> u8 { let (dx, dz) = (self.pos.x - TOWER.x, self.pos.z - TOWER.z); if self.mount || dx * dx + dz * dz > 7.3 || self.pos.y > self.world.floor(TOWER.x, TOWER.z) + 3. { 0 } else if self.cocoon_ready() { 1 } else if self.may_end() { 2 } else if self.lit && !self.can(ENDED) { 3 } else if self.wants_cocoon() { 4 } else { 0 } }
-    pub(super) fn tower_act(&mut self, k: u8) { match k { 1 => self.cocoon_start(), 2 => self.lull_start(), 4 => self.tell(if self.path.fluff < TUFTS { "Three tufts of fluff, from Thistledown" } else if self.tummy <= 0.5 { "Too hungry to spin. Berries first!" } else if self.energy <= 0.5 { "Too sleepy to spin. A nap first!" } else { "Too glum to spin. Play a little first!" }), _ => self.hum_start() } }
+    pub(super) fn tower_act(&mut self, k: u8) { match k { 1 => self.cocoon_start(), 2 => self.lull_start(), 4 => self.cocoon_needs(if self.path.fluff < TUFTS { 0 } else if self.tummy <= 0.5 { 1 } else if self.energy <= 0.5 { 2 } else { 3 }), _ => self.hum_start() } }
 
     // ---- what to do next ----
     /// Is there anything to eat on a berry bush? The nearest ripe one, or else simply the nearest.

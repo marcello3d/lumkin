@@ -21,7 +21,8 @@ pub const SPARKS: [(f32, f32, f32); 20] = [
     (-14.2, 0.6, -5.6), (6.0, 0.5, -16.8), (-8.6, 0.6, 15.0), (2.0, 3.2, -13.0),
 ];
 // What is said about all this comes from `story/story.json`.
-pub use crate::story::{FAVOURS, FIND_THEM, GIFT_IS, HABITS, QUESTS};
+pub use crate::story::{FAVOURS, FIND_THEM, HABITS, QUESTS};
+// These are the short texts for the pages and the map; the speeches are in `voices/`.
 
 /// Miss Fern teaches at the school, Mr Moss by the stone ring; Pip keeps the grocery. The Keeper is number 3.
 /// Miss Fern and Pip are indoors, so theirs are the spots outside their doors.
@@ -33,7 +34,7 @@ pub const CHESTS: [V3; 6] = [v3(-18.6, 0., 1.6), v3(16.4, 0., 9.6), v3(4.6, 0., 
 pub const COINS: [(&str, &str, V3); 6] = [("Sun Coin", "ruby", rgb(0xe04a4a)), ("Rain Coin", "sapphire", rgb(0x4a78e0)), ("Leaf Coin", "emerald", rgb(0x3cb468)), ("Stone Coin", "topaz", rgb(0xf0a838)), ("Wind Coin", "amethyst", rgb(0xa060d8)), ("Star Coin", "DIAMOND", rgb(0xd8f4ff))];
 #[derive(Clone, Copy, PartialEq)] pub enum Want { Food(u8), Meet(u8), Song }
 
-/// A new surprise every seven game days: where it lies, and what it is.
+/// A new surprise every seven game days: where it lies. What is said about it is in `voices/story.rs`.
 pub const GIFTS: [V3; 3] = [v3(3.4, 0., -3.6), v3(-4.6, 0., 11.6), v3(9.6, 0., -5.8)];
 /// Burrows open in a ring: each leads to the next.
 pub const HOLES: [V3; 3] = [v3(9.6, 0., -5.8), v3(-12.0, 0., -7.4), v3(9.0, 0., 16.0)];

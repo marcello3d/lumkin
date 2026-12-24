@@ -8,6 +8,8 @@
 //! `at.y` the part of the bridge underfoot (both from 1, 0 for none), `at.z` seconds since the pet last did something right,
 //! or while the dance is shown the way the camera looks.
 use super::*; use super::tales::*;
+// The words themselves are in `story/story.json`, under "lines", as shard.NAME.
+use crate::story::said::shard::{ASK, AGAIN, WIGGLES, COPIED, THANKS, ALL_WELL, NUTS, NIGHT, FLAKES, ANSWERS, BRIDGE, SIGNALS, PIANO, DELL, BOWS, LEAVING, LONG_WAY};
 const K: usize = SHARD;
 pub const PLACE: Place = Place { region: K, r: REGIONS[K].r, see: 62., collide, draw, update, hint, act, note, mark, goal, ..NOTHING };
 const GLINT: V3 = REGIONS[K].at; const UP: V3 = v3(0., 1., 0.);
@@ -19,6 +21,8 @@ const VOICE: [f32; 4] = [SCALE[0], SCALE[2], SCALE[4], SCALE[1] * 2.];
 const HOP: f32 = 0.6; const STAY: f32 = 0.4; const HOME: f32 = 0.7; const RING: f32 = 0.9; const GIGGLE: f32 = 1.3; const ANSWER: f32 = 2.; const FLIGHT: f32 = 2.8;
 /// The bridge of light, from the west rim, beside the path, to the east rim; half its width, its rise, seconds to grow, and how many bells it has.
 const WEST: V3 = v3(31.8, 0., -35.); const EAST: V3 = v3(51.7, 0., -32.8); const HALF_W: f32 = 1.; const RISE: f32 = 2.2; const GROW: f32 = 3.; const BANDS: f32 = 15.;
+
+// ---- what Glint says: one small glittering thing at a time, and then turned round to see the other side. "We" are the shell and the spark ----
 
 fn on(p: V3, w: &World) -> V3 { v3(p.x, w.floor(p.x, p.z), p.z) }
 fn flat(a: V3, b: V3) -> f32 { let (x, z) = (a.x - b.x, a.z - b.z); sqrt(x * x + z * z) }
@@ -48,6 +52,8 @@ fn ring(g: &mut Game, k: usize, loud: f32) {
     g.synth.play(Tone::Chime, VOICE[k], 0., 1.5, loud); g.tales.u[K] = 10. * k as f32 + RING;
     let q = on(SING[k], &g.world) + UP * 0.8; for i in 0..5 { let a = i as f32 * 1.26; g.part(q, v3(0.8 * cos(a), 1.1, 0.8 * sin(a)), HUES[k].lerp(rgb(0xffffff), 0.4), 0.8, 1.5); }
 }
+/// How long the dance waits once all that Glint has to say can be read; and how long at most when nobody speaks any more.
+const READ: f32 = 4.5; const SOON: f32 = 1.2;
 /// Shows a dance after a pause of `wait` seconds.
 fn show(g: &mut Game, wait: f32) { let l = long(g); g.tales.t[K] = lands(l, 0) + HOP + wait; g.tales.at[K].z = view(g, GLINT); }
 /// The way to look from the pet towards `c`, or nearly so, without a great crystal in the way.
@@ -72,7 +78,7 @@ fn press(g: &mut Game, k: usize) {
     g.happy = 1.; if d + 1 < long(g) { store(g, r, d + 1, misses(g)); return; }
     // The whole dance is copied.
     g.happy = 2.2; g.joy = (g.joy + 0.04).min(1.); let q = g.pos + UP; g.burst(q, 14, HUES[k], 1.8); for i in [0, 2] { g.synth.play(Tone::Chime, VOICE[i] * 2., 0., 1.2, 0.12); } store(g, r + 1, 0, 0);
-    if r == 2 { g.tales.t[K] = FLIGHT; g.tale_ready(K, "You danced it all! Look up, up, up!"); } else { invent(g); show(g, 2.4); g.tell(["Yes! My spark is so happy. Now three!", "Beautiful! One last dance: four hops!"][r]); }
+    if r == 2 { g.tales.t[K] = FLIGHT; g.tale_ready(K, "You danced it all! Look up, up, up!"); } else { invent(g); show(g, READ); g.speak(Who::Glint, COPIED[r]); }
 }
 /// The crystal within reach, unless Glint is nearer.
 fn reach(g: &Game) -> Option<usize> { let k = (0..4).find(|k| flat(g.pos, SING[*k]) < 1.3)?; if flat(g.pos, SING[k]) < flat(g.pos, GLINT) && g.by(SING[k], 1.3) { Some(k) } else { None } }
@@ -89,7 +95,10 @@ fn update(g: &mut Game, dt: f32) {
     match g.tale(K) {
         ASKED if t > 0. => {
             // The dance waits for a pet that has wandered off.
-            if away > 16. { return; } g.tales.t[K] = (t - dt).max(0.); let l = long(g);
+            // It also waits while Glint is still speaking, begins soon after E, and then the box makes room for it.
+            if away > 16. { return; } let l = long(g); let first = lands(l, 0) + HOP; let mut go = dt;
+            if t > first { match g.box_says() { Some((_, s, full)) => if !full || ASK[..2].contains(&s) { go = 0.; } else if t - dt <= first { g.talk.close(); }, None => if t > first + 2.4 { g.tales.t[K] = first + SOON; return; } } }
+            g.tales.t[K] = (t - go).max(0.);
             for i in 0..l { if past(lands(l, i)) { let k = hop(g, i); ring(g, k, 0.34); } }
             // The camera turns so that the whole ring is in view.
             if away > 0.6 && away < 8. { let a = g.tales.at[K].z; gaze(g, dt, a, 0.); }
@@ -99,7 +108,7 @@ fn update(g: &mut Game, dt: f32) {
         READY => {
             g.tales.t[K] = t - dt; if away < 9. { let a = view(g, wide::GEM); gaze(g, dt, a, 1.8 * smooth(FLIGHT, FLIGHT - 1.2, t)); } for i in 0..4 { if past(FLIGHT - 0.35 * (i + 1) as f32) { ring(g, i, 0.24); } }
             let q = spark(g, t); g.part(q, v3(0., -0.3, 0.), HUES[(t * 12.) as usize & 3].lerp(rgb(0xffffff), 0.4), 0.9, 0.);
-            if t <= dt { g.tales.t[K] = 0.; g.tale_end(K, "A bridge of light! Hop on, walk high!"); let q = heart(&g.world); for c in HUES { g.burst(q, 8, c, 3.); } }
+            if t <= dt { g.tales.t[K] = 0.; g.msg_t = 0.; g.speak(Who::Glint, THANKS); g.tale_end(K, ""); let q = heart(&g.world); for c in HUES { g.burst(q, 8, c, 3.); } }
         }
         DONE => {
             g.tales.t[K] = (t + dt).min(100.); if t < GROW { let (a, _) = deck(&g.world, t * (1. / GROW)); let c = BOW[g.rng.next() as usize >> 8 & 3]; g.part(a, v3(0., 1.4, 0.), c, 0.9, 2.); if floor(t * 4.) != floor((t - dt) * 4.) { let k = (t * 4.) as usize; g.synth.play(Tone::Chime, bell_of(k), 0., 1.2, 0.16 * ear.max(0.3)); } }
@@ -153,9 +162,12 @@ fn act(g: &mut Game) {
     if let Some(k) = reach(g) { g.face(SING[k]); press(g, k); return; }
     g.face(GLINT);
     match g.tale(K) {
-        NEW => { g.tale_ask(K, "My spark loves to dance. Can you copy?"); g.happy = 0.5; store(g, 0, 0, 0); invent(g); show(g, 2.6); }
-        ASKED => { let (r, m) = (round(g), misses(g)); store(g, r, 0, m); show(g, 1.2); g.tell("Watch my spark. Then ring the same!"); }
-        _ => { let n = (g.rng.next() >> 9) as usize % 3; g.tell(["Play a note! The crystals answer you", "Tippy-toe over the bridge: it sings!", "My spark says you dance like starlight"][n]); }
+        NEW => { g.tale_ask(K, ""); g.msg_t = 0.; g.speak(Who::Glint, ASK); g.happy = 0.5; store(g, 0, 0, 0); invent(g); show(g, READ); }
+        s => {
+            let (asked, done, m) = (s == ASKED, s == DONE, misses(g)); if asked { let r = round(g); store(g, r, 0, m); show(g, READ); }
+            g.chat(Who::Glint, &[(asked && m > 1, WIGGLES), (asked, AGAIN[0]), (asked, AGAIN[1]), (done && g.can(path::ENDED), ALL_WELL), (done && g.stage == 3 && g.closed(DUNES), NUTS), (done && g.day > 0.54 && g.day < 0.95, NIGHT), (done && g.world.season == 3, FLAKES),
+                (done, SIGNALS), (done, BRIDGE), (done, ANSWERS), (done, PIANO), (done, BOWS), (done, DELL), (done, LONG_WAY), (done, LEAVING)]);
+        }
     }
 }
 fn goal(g: &Game) -> Option<(V3, &'static str)> {
@@ -298,7 +310,7 @@ fn snail(g: &mut Gfx, m: &M, h: &M, t: f32, hello: f32) {
 
 // ---- the test ----
 /// Waits until the spark is home again.
-fn watch(g: &mut Game) -> bool { for _ in 0..20 { if !shows(g) { return g.tale(K) == ASKED; } g.rest(0.5); } false }
+fn watch(g: &mut Game) -> bool { g.hear_out(); for _ in 0..30 { if !shows(g) { return g.tale(K) == ASKED; } g.rest(0.5); } false }
 /// Goes to a crystal round the outside of Glint, never brushing another, and rings it with E or by walking into it.
 fn strike(g: &mut Game, k: usize, touch: bool) {
     let c = SING[k]; let i = GLINT + (c - GLINT) * 0.62; let (a, b) = (g.pos - GLINT, c - GLINT); if a.x * b.x + a.z * b.z < 0.3 { let mut s = v3(-b.z, 0., b.x).norm(); if s.dot(a) < 0. { s = s * -1.; } g.walk_to(GLINT + (s + b.norm() * 0.2) * 1.25, 0.35, 5.); }

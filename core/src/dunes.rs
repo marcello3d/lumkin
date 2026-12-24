@@ -6,6 +6,8 @@
 //! `t` seconds on the sand, or carried; `u` how much of a day is still to pass; `at` seconds of flash of a stone (x), which way Oona
 //! looks (y), seconds left of the awakening (z).
 use super::*; use super::tales::*;
+// The words themselves are in `story/story.json`, under "lines", as dunes.NAME.
+use crate::story::said::dunes::{ASK, WINDY, FIRST, EIGHT, THANKS, ALL_WELL, LAMP, NUDGED, GATE, NIGHT, WINTER, UPWARD, PEBBLES, BORROWED, JOKE, MOUNTAIN, SINGING};
 const K: usize = DUNES;
 pub const PLACE: Place = Place { region: K, r: REGIONS[K].r, collide, stand, draw, update, hint, act, mark, goal, ..NOTHING };
 const UP: V3 = v3(0., 1., 0.);
@@ -18,6 +20,8 @@ const LAST: usize = 7; const FALLEN: u8 = 1; const CARRIED: u8 = 2;
 const CAP: f32 = 0.16; const WAKE: f32 = 4.5;
 /// The golden hour, evening and morning. From `LATE` on, evening is so near that the golden stone turns to morning instead.
 const GOLDEN: f32 = 0.475; const EVENING: f32 = 0.58; const LATE: f32 = 0.54; const MORNING: f32 = 1.06;
+
+// ---- what Oona Slow says: with rests, exact about centuries, vague about today ----
 
 // ---- the stones: place and height as in `wide.rs` ----
 fn step(k: usize) -> (V3, f32) { let a = 1.9 + k as f32 * 0.68; (v3(OONA.x + 5.6 * cos(a), 0., OONA.z + 5.6 * sin(a)), 1.0 + 0.62 * k as f32) }
@@ -106,10 +110,14 @@ fn act(g: &mut Game) {
     }
     g.face(OONA);
     match g.tale(K) {
-        NEW => { g.tale_ask(K, "I lost the time! Wake the Sunsteps?"); g.happy = 0.5; }
-        ASKED => g.tell(if flag(g, FALLEN) { "A warm wind blows. Jump right in!" } else if g.tales.n[K] == 0 { "Hop on the glowing stone, then up!" } else { "Slowly, slowly. The stones can wait" }),
-        READY => { let q = on(OONA, &g.world) + UP * 1.; g.burst(q, 18, rgb(0xffd070), 2.); g.tale_end(K, "Golden hour! The gold stone is yours"); }
-        _ => { let n = (g.rng.next() >> 9) as usize % 3; g.tell(["Jump by the gold stone: up you go!", "Tick... tock. I am never late now", "Hop a tune for me on the stones!"][n]) }
+        NEW => { g.tale_ask(K, ""); g.msg_t = 0.; g.speak(Who::Oona, ASK); g.happy = 0.5; }
+        READY => { let q = on(OONA, &g.world) + UP * 1.; g.burst(q, 18, rgb(0xffd070), 2.); g.msg_t = 0.; g.speak(Who::Oona, THANKS); g.tale_end(K, ""); }
+        s => {
+            let (asked, done, fell) = (s == ASKED, s == DONE, flag(g, FALLEN)); let night = g.day > 0.54 && g.day < 0.95; let ended = g.can(path::ENDED);
+            g.chat(Who::Oona, &[(asked && fell, WINDY[0]), (asked && fell, WINDY[1]), (asked && !fell && g.tales.n[K] == 0, FIRST), (asked && !fell, EIGHT),
+                (done && ended, ALL_WELL), (done && g.lit && !ended, LAMP), (done && g.lit && g.closed(SHARD), GATE), (done && night, NIGHT), (done && g.world.season == 3, WINTER),
+                (done, PEBBLES), (done, UPWARD), (done, BORROWED), (done, JOKE), (done, NUDGED), (done, SINGING), (done, MOUNTAIN)]);
+        }
     }
 }
 fn goal(g: &Game) -> Option<(V3, &'static str)> {

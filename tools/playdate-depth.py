@@ -7,6 +7,7 @@ for l in subprocess.run(['arm-none-eabi-objdump', '-d', '--no-show-raw-insn', el
     if not f or '\t' not in l: continue
     op, _, a = l.split('\t', 1)[1].partition('\t'); a = a.split(';')[0].split('@')[0].strip()
     if op.startswith(('push', 'stmdb')) and (op.startswith('push') or a.startswith('sp!')) or op == 'vpush':
+        if not re.search(r'\{(.*)\}', a): continue
         n = 0
         for r in re.search(r'\{(.*)\}', a)[1].split(','):
             r = r.strip(); w = 8 if r[0] == 'd' else 4

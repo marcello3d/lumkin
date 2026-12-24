@@ -21,7 +21,7 @@ pub struct Player {
     pub power: u32, /// Steps of the story that have happened, as in `story/story.json`, and in what order.
     pub steps: u32, pub order: Vec<&'static str>, busy: bool, odd: bool, cut_nap: bool, fresh: bool, /// Called a moment after a line comes up for the first time, to take a picture.
     pub eye: Option<fn(&mut Game, &str, u32)>, snap: u32, news: bool, pub trouble: Vec<String>, pub cut: Vec<String>, pub frames: u32, pub helped: u32,
-    line: String, line_t: f32, shown: f32, arrow: &'static str, seen: std::collections::BTreeSet<String>, before: u32,
+    line: String, boxed: String, heard: std::collections::BTreeSet<&'static str>, line_t: f32, shown: f32, arrow: &'static str, seen: std::collections::BTreeSet<String>, before: u32,
     /// Bells earned so far, noted every ten minutes of play.
     pub earned: Vec<u16>, pub got: u16,
     /// Spends every bell on hats, toys and signs as soon as there are any: the story must not mind.
@@ -43,7 +43,7 @@ impl Game {
         for v in [self.pos, self.vel, self.cam, self.cam_look, self.steed, self.pal, self.safe] { for x in [v.x, v.y, v.z] { f(x.to_bits()); } } for x in [self.yaw, self.cam_yaw, self.day, self.glow, self.joy, self.tummy, self.energy, self.walk, self.steed_yaw, self.warmth, self.happy, self.msg_t, self.fade] { f(x.to_bits()); }
         for p in &self.parts { f(p.p.x.to_bits() ^ p.life.to_bits().rotate_left(9)); } f(self.rng.0); f(self.stage as u32 | (self.bells as u32) << 8 | (self.page as u32) << 16 | (self.room as u32) << 24); h } }
 impl Player {
-    pub fn new(seed: u32, make: fn(u32, Option<&[u8; SAVE_LEN]>) -> Box<Game>) -> Player { Player { g: make(seed, None), rng: Rng(seed.wrapping_mul(7919) | 1), say_all: false, reload: false, steps: 0, order: vec![], power: 0, busy: false, odd: false, cut_nap: false, fresh: true, eye: None, snap: 0, news: false, trouble: vec![], cut: vec![], frames: 0, helped: 0, line: String::new(), line_t: 0., shown: 0., arrow: "", seen: Default::default(), before: 0, earned: vec![], got: 0, spender: false, #[cfg(feature = "mono")] pads: None, #[cfg(feature = "mono")] down: (false, 0), trace: 0, make } }
+    pub fn new(seed: u32, make: fn(u32, Option<&[u8; SAVE_LEN]>) -> Box<Game>) -> Player { Player { g: make(seed, None), rng: Rng(seed.wrapping_mul(7919) | 1), say_all: false, reload: false, steps: 0, order: vec![], power: 0, busy: false, odd: false, cut_nap: false, fresh: true, eye: None, snap: 0, news: false, trouble: vec![], cut: vec![], frames: 0, helped: 0, line: String::new(), boxed: String::new(), heard: Default::default(), line_t: 0., shown: 0., arrow: "", seen: Default::default(), before: 0, earned: vec![], got: 0, spender: false, #[cfg(feature = "mono")] pads: None, #[cfg(feature = "mono")] down: (false, 0), trace: 0, make } }
     #[cfg(not(feature = "mono"))] fn feed(&mut self, i: &Input) { self.g.update(DT, i); }
     #[cfg(feature = "mono")] fn feed(&mut self, i: &Input) {
         use crate::pad::*; if self.pads.is_none() || i.ch != 0 { self.g.update(DT, i); return; }
@@ -75,15 +75,20 @@ impl Player {
             self.line = line.clone(); self.shown = 0.; if !line.is_empty() { let s = format!("\"{line}\""); self.note(s); self.news = self.seen.insert(line); }
         }
         if self.power > 0 && !self.busy && self.rng.next() % self.power == 0 { self.busy = true; self.again(); self.busy = false; return; }
+        // The box: every text once, as it comes up.
+        let said = self.g.box_says().map(|b| format!("{}: {}", b.0, b.1)).unwrap_or_default(); if said != self.boxed { self.boxed = said.clone(); if !said.is_empty() { self.note(format!("[{said}]")); if self.seen.insert(said.clone()) { self.snap += 1; if let Some(f) = self.eye { f(&mut self.g, &said, self.snap); } } } }
         self.shown += DT; if self.news && self.shown > 0.4 { self.news = false; self.snap += 1; if let Some(f) = self.eye { let l = self.line.clone(); f(&mut self.g, &l, self.snap); } }
         self.line_t = t; let a = self.g.guide().1; if a != self.arrow { self.arrow = a; self.arrow_true(); self.seen.insert(format!("-> {a}")); let s = format!("     -> {a}"); self.note(s); }
         let h = self.g.hint_line(self.g.near()); if !h.is_empty() && !self.seen.contains(&format!("({h})")) { self.seen.insert(format!("({h})")); let s = format!("          ({h})"); self.note(s); }
     }
     pub fn rest(&mut self, secs: f32) { for _ in 0..(secs * 30.) as u32 { self.tick(Input::default()); } }
+    /// Reads what somebody says to the end, at a quick reader's pace, and hurries through what it has read before.
+    fn listen(&mut self) { for _ in 0..40 { let Some((_, s, _)) = self.g.box_says() else { return }; if self.g.page > 0 { return; } let new = self.heard.insert(s); self.rest(if new { 0.4 + s.len() as f32 * 0.05 } else { 0.15 }); if self.g.talking() { self.tick(Input { action: true, ..Default::default() }); self.tick(Input::default()); } } }
     /// Presses E. If the words on the screen promise something, something has to happen.
     fn e(&mut self) {
+        self.listen();
         if self.g.prev.action { self.tick(Input::default()); }
-        let h = self.hint(); let see = |g: &Game| ((g.act_code(), g.bells), g.room, g.mount, g.msg_t > 3.2, g.path.nut, g.fun.run, g.page, g.happy > 1.2, g.evolve > 0.); let was = see(&self.g); let held = self.busy; self.busy = true; self.tick(Input { action: true, ..Default::default() }); let now = see(&self.g); self.busy = held;
+        let h = self.hint(); let see = |g: &Game| ((g.act_code(), g.bells), g.room, g.mount, g.msg_t > 3.2 || g.talking(), g.path.nut, g.fun.run, g.page, g.happy > 1.2, g.evolve > 0.); let was = see(&self.g); let held = self.busy; self.busy = true; self.tick(Input { action: true, ..Default::default() }); let now = see(&self.g); self.busy = held;
         if h.starts_with("E: ") && !held && was == now && !now.3 && h != "E: hop in!" && !(h == "E: dig here!" && !self.g.grounded) { let s = format!("E does nothing though it says '{h}', whale {:.1} evolve {:.1} msg {}", self.g.whale_t, self.g.evolve, self.line); self.bad(s); } self.tick(Input::default());
     }
     /// Is the arrow honest? It never points into a land that is closed, nor at a place where nobody could stand.
@@ -115,7 +120,7 @@ impl Player {
     }
     fn hint(&self) -> &'static str { self.g.hint_line(self.g.near()) }
     /// Waits until the pet has its paws free again.
-    fn free(&mut self) { for f in 0..2400u32 { match self.g.act { /* Hums along, as the lamp and the Great Mope ask. */ Act::Lull if self.g.end_state().1 == 2 => self.tick(Input { notes: 2, ..Default::default() }), Act::Free if self.g.evolve <= 0. && self.g.lit_t <= 6. => return, Act::Learn(_) | Act::Shop | Act::Duel | Act::Swing => { self.tick(Input { back: f % 4 == 0, ..Default::default() }); } _ => self.tick(Input::default()) } } self.bad("never free again".to_string()); }
+    fn free(&mut self) { self.listen(); for f in 0..2400u32 { match self.g.act { /* Hums along, as the lamp and the Great Mope ask. */ Act::Lull if self.g.end_state().1 == 2 => self.tick(Input { notes: 2, ..Default::default() }), Act::Free if self.g.evolve <= 0. && self.g.lit_t <= 6. => return, Act::Learn(_) | Act::Shop | Act::Duel | Act::Swing => { self.tick(Input { back: f % 4 == 0, ..Default::default() }); } _ => self.tick(Input::default()) } } self.bad("never free again".to_string()); }
     /// Holds something down for a while.
     fn held(&mut self, i: Input, secs: f32) { for _ in 0..(secs * 30.) as u32 { self.tick(i); } self.tick(Input::default()); }
 
@@ -171,7 +176,7 @@ impl Player {
         // Whoever wants Moss and stands by a stone steps round to him.
         let h = self.hint(); if h == "E: dig here!" { self.e(); self.free(); } if (!h.starts_with(want) || k == 3 && self.g.near() != Near::Keeper) && self.g.path.lesson == 0 { let q = c + (c - self.g.pos).norm() * 1.4; if self.g.room == 0 { self.go(q, 0.7, 8., Input::default()); } }
         let h = self.hint(); if h.starts_with(want) && (k < 3 || self.g.near() == Near::Keeper) || self.g.path.lesson > 0 { self.e(); } else { let s = format!("no way to talk to {k}: hint is '{h}'"); self.bad(s); return; }
-        self.lesson(); if self.g.act == Act::Shop { self.shop(); }
+        self.listen(); self.lesson(); if self.g.act == Act::Shop { self.shop(); }
     }
     /// Does what a teacher asks, just as they put it.
     fn lesson(&mut self) {
@@ -416,8 +421,8 @@ impl Player {
             println!("  {:<13} got {:x} n {:x} t {:.1} u {:.1}   loaded: got {:x} n {:x} t {:.1} u {:.1}", REGIONS[k].name, a.got[k], a.n[k], a.t[k], a.u[k], b.got[k], b.n[k], b.t[k], b.u[k]);
             // The party bun of the day (the high bits at Crumb's table) may be eaten once more; that is all.
             let m = if k == THISTLE { 15 } else { 255 }; if (a.step[k], a.got[k] & m) != (b.step[k], b.got[k] & m) { bad.push(format!("{}: step {} got {:x} n {:x} t {:.1} u {:.1} became step {} got {:x} n {:x} t {:.1} u {:.1}", REGIONS[k].name, a.step[k], a.got[k], a.n[k], a.t[k], a.u[k], b.step[k], b.got[k], b.n[k], b.t[k], b.u[k])); } }
-        let mut q = Player::new(9, self.make); q.g = n; let still = |g: &mut Player, k: usize| { let c = REGIONS[k].at; g.g.pos = v3(c.x, g.g.world.floor(c.x, c.z) + 0.1, c.z); g.g.vel = V3::default(); g.rest(3.); g.g.pos };
-        for k in 1..LANDS { let at = still(self, k); let now = still(&mut q, k); if !q.g.healthy() { bad.push(format!("{}: not healthy", REGIONS[k].name)); } if q.g.tale_goal().is_some() { bad.push(format!("{}: still wants something", REGIONS[k].name)); } let d = now - at; if d.dot(d) > 64. || q.g.world.ground(now.x, now.z).is_none() { // It may stroll a little by itself.
+        let mut q = Player::new(9, self.make); q.g = n; let still = |g: &mut Player, k: usize| { let c = REGIONS[k].at; g.g.pos = v3(c.x, g.g.world.floor(c.x, c.z) + 0.1, c.z); g.g.vel = V3::default(); g.g.idle = 0.; g.g.target = None; g.rest(3.); g.g.pos };
+        for k in 1..LANDS { let at = still(self, k); let now = still(&mut q, k); if !q.g.healthy() { bad.push(format!("{}: not healthy", REGIONS[k].name)); } if q.g.tale_goal().is_some() { bad.push(format!("{}: still wants something", REGIONS[k].name)); } let d = now - at; if d.dot(d) > 64. || q.g.world.ground(now.x, now.z).is_none() { // The wind may push it a little.
                 bad.push(format!("{}: stands at {:?}, stood at {:?}, act {:?} {:?}", REGIONS[k].name, (now.x, now.y, now.z), (at.x, at.y, at.z), self.g.act, self.g.room)); } }
         bad
     }

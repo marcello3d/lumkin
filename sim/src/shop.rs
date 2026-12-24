@@ -20,15 +20,16 @@ pub fn shop(old: &[(u32, [u8; SAVE_LEN])]) {
     println!("{} old saves: everything still there, nothing bought", old.len());
     let mut g = new(None); g.setup(3, 31, 0, 0.3, 3., 3.); g.setup_quest(0, 1, 0, 0, 250); g.setup_room(1); g.stand(1.7, 0.2); wait(&mut g, 0.5);
     // A food mission opens on the food page and is done by buying the food, as ever.
-    tap(&mut g, e); assert_eq!((g.owned()[11], g.owned()[12]), (0, 1), "the shop did not open on food"); tap(&mut g, note(0)); assert_eq!((g.progress().0, g.progress().1, bells(&g), g.owned()[12]), (0, 2, 248, 0)); println!("bread mission: works, 2 bells");
-    let mut spent = 2; g.setup_quest(6, 0, 0, 0, 250); wait(&mut g, 0.5); tap(&mut g, e); assert_eq!(g.owned()[11..], [0, 1]);
+    // Pip has a word to say first, and his shelves wait for it.
+    tap(&mut g, e); g.hear_out(); assert_eq!((g.owned()[11], g.owned()[12]), (0, 1), "the shop did not open on food"); tap(&mut g, note(0)); assert_eq!((g.progress().0, g.progress().1, bells(&g), g.owned()[12]), (0, 2, 248, 0)); println!("bread mission: works, 2 bells");
+    let mut spent = 2; g.setup_quest(6, 0, 0, 0, 250); wait(&mut g, 0.5); tap(&mut g, e); g.hear_out(); assert_eq!(g.owned()[11..], [0, 1]);
     for (page, list) in [(1u8, &HATS), (2, &WINGS)] {
         tap(&mut g, right); assert_eq!(g.owned()[11..], [page, 1]);
         for (k, (name, price, _)) in list.iter().enumerate() {
             g.setup_quest(6, 0, 0, 0, *price - 1); let was = g.image();
             // The first press only tries it on: nothing is paid, owned, worn or saved, and walking away or turning the page ends it.
             tap(&mut g, note(k)); assert_eq!((bells(&g), g.trying(), &g.image()[64..]), (*price as i32 - 1, k as u8 + 1, &was[64..]), "{name}: trying on is not free"); tap(&mut g, note(k)); assert_eq!((bells(&g), &g.image()[64..]), (*price as i32 - 1, &was[64..]), "{name} was sold too cheaply");
-            for _ in 0..3 { tap(&mut g, right); } assert_eq!((g.trying(), g.owned()[11]), (0, page)); tap(&mut g, note(k)); assert_eq!(g.trying(), k as u8 + 1); tap(&mut g, e); assert_eq!((g.owned()[12], g.trying(), &g.image()[64..]), (0, 0, &was[64..]), "{name}: walked away with it"); wait(&mut g, 0.3); tap(&mut g, e); for _ in 0..page { tap(&mut g, right); }
+            for _ in 0..3 { tap(&mut g, right); } assert_eq!((g.trying(), g.owned()[11]), (0, page)); tap(&mut g, note(k)); assert_eq!(g.trying(), k as u8 + 1); tap(&mut g, e); assert_eq!((g.owned()[12], g.trying(), &g.image()[64..]), (0, 0, &was[64..]), "{name}: walked away with it"); wait(&mut g, 0.3); tap(&mut g, e); g.hear_out(); for _ in 0..page { tap(&mut g, right); }
             g.setup_quest(6, 0, 0, 0, 250); tap(&mut g, note(k)); assert_eq!(bells(&g), 250, "{name} was sold on the first press"); tap(&mut g, note(k)); let o = g.owned();
             assert_eq!(250 - bells(&g), *price as i32, "{name}"); assert!(o[if page == 1 { 0 } else { 2 }] >> k & 1 == 1); let worn = |o: [u8; 13]| if page == 1 { o[1] } else if k < 3 { o[3] } else { o[4] + 3 }; assert_eq!(worn(o) as usize, k + 1, "{name} is not worn"); spent += *price as i32;
             tap(&mut g, note(k)); assert_eq!(worn(g.owned()) as usize, if page == 2 && k > 2 { 3 } else { 0 }); tap(&mut g, note(k)); assert_eq!((worn(g.owned()) as usize, bells(&g)), (k + 1, 250 - *price as i32)); println!("{name}: {price} bells, worn, taken off and put on again free");
@@ -59,6 +60,6 @@ pub fn shop(old: &[(u32, [u8; SAVE_LEN])]) {
     // A rocket cheers up a Mope without eating up a milestone: the fifth one cheered by a tune still brings its ten bells.
     { let mut g = new(None); g.setup(3, 31, 127, 0.3, ROCKETS.x + 0.9, ROCKETS.z + 0.5); g.setup_quest(6, 0, 0, 0, 40); wait(&mut g, 0.3); let c = g.fun_state().0; g.setup_mope(ROCKETS.x + 3., ROCKETS.z + 2., 1); tap(&mut g, e); wait(&mut g, 4.); assert_eq!(g.fun_state().0, c, "a rocket counted as a tune"); assert_eq!(bells(&g), 35); println!("rocket and Mope: it smiles, no milestone is used up"); }
     // Friends notice a hat once each, and again when it is another one.
-    { let mut g = new(None); g.setup(3, 31, 127, 0.3, FOLK[1].x + 0.9, FOLK[1].z + 0.9); g.setup_quest(6, 0, 0, 0, 0); g.setup_owned([31, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0]); let heard = |g: &mut Game| { let mut n = 0; tap(g, e); let mut on = false; for _ in 0..360 { g.update(st, &none); let s = g.said().contains("raining on YOU") || g.said().contains("cloud of your very own"); if s && !on { n += 1; } on = s; } n }; wait(&mut g, 1.); let (a, b) = (heard(&mut g), heard(&mut g)); assert_eq!((a, b), (1, 0), "Mr Moss and the hat: he said {:?}", g.said()); println!("friends notice a new hat, once each"); }
+    { let mut g = new(None); g.setup(3, 31, 127, 0.3, FOLK[1].x + 0.9, FOLK[1].z + 0.9); g.setup_quest(6, 0, 0, 0, 0); g.setup_owned([31, 4, 0, 0, 0, 0, 0, 0, 0, 0, 0]); let heard = |g: &mut Game| { let mut n = 0; tap(g, e); let mut on = false; for _ in 0..40 { let s = g.said().contains("raining on YOU"); if s && !on { n += 1; } on = s; if !g.talking() { break; } tap(g, e); } n }; wait(&mut g, 1.); let (a, b) = (heard(&mut g), heard(&mut g)); assert_eq!((a, b), (1, 0), "Mr Moss and the hat: he said {:?}", g.said()); println!("friends notice a new hat, once each"); }
     let l = |k: usize| g.log.get(k); println!("log: food {} hats {} wings {} home {} signs {} rockets {} touched {} mirror {} played {} short {} pages {} worth {}", l(49), l(53), l(54), l(55), l(56), l(57), l(58), l(59), l(60), l(61), l(62), l(63));
 }

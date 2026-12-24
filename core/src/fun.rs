@@ -21,7 +21,7 @@ pub struct Fun {
     cap: usize, cap_t: f32, chain: u8,
     pub duel: [u8; 5], pub round: u8, told: &'static str, pub told_t: f32,
     /// The Keeper has said what they would like today. `show`: 1 to 6 a coin, 11 to 18 a curio, held up for all to see.
-    pub asked: bool, pub away: f32, pub show: u8, pub show_t: f32, pub chat: u8,
+    pub asked: bool, pub away: f32, pub show: u8, pub show_t: f32, pub chat: u8, /** A Mope has said today what ails it. */ sighed: bool,
     /// Steering the whale, and the cloud puffs already caught.
     pub swing: f32, pub lift: f32, pub puffs: u16,
     /// A chest that runs: where it is, how long it runs on, and how often it has run.
@@ -34,7 +34,7 @@ pub struct Fun {
 #[cfg(feature = "count")] impl Fun { pub fn dash_t(&self) -> f32 { self.dash_t } }
 impl Fun { /// Everyone home: no mopes about for now.
     pub(super) fn mopes_home(&mut self) { self.mopes = [NO; 3]; }
-    pub const fn new() -> Fun { Fun { mopes: [NO; 3], wait: 16., cheered: 0, run: 0, gate: 0, clock: 0., best: [0; 2], cap: 9, cap_t: 0., chain: 0, duel: [0; 5], round: 0, told: "", told_t: 0., asked: false, away: 0., show: 0, show_t: 0., chat: 0, swing: 0., lift: 0., puffs: 0, dash: v3(0., 0., 0.), dash_t: 0., dashes: 0, dash_k: 9, wish_n: 0, wish_t: 45., swim: 0., rings: [(v3(0., 0., 0.), 9.); 6], ring_i: 0, ring_t: 0. } } }
+    pub const fn new() -> Fun { Fun { mopes: [NO; 3], wait: 16., cheered: 0, run: 0, gate: 0, clock: 0., best: [0; 2], cap: 9, cap_t: 0., chain: 0, duel: [0; 5], round: 0, told: "", told_t: 0., asked: false, away: 0., show: 0, show_t: 0., chat: 0, sighed: false, swing: 0., lift: 0., puffs: 0, dash: v3(0., 0., 0.), dash_t: 0., dashes: 0, dash_k: 9, wish_n: 0, wish_t: 45., swim: 0., rings: [(v3(0., 0., 0.), 9.); 6], ring_i: 0, ring_t: 0. } } }
 
 /// The sky whale's round, at the angle `a`: how far from the middle, and how high the cloud puffs hang. It climbs to pass the shoulder of Highcrag.
 pub(super) fn whale_path(a: f32) -> (f32, f32) { let d = wrap_angle(a - 1.405); (40., 9. + 5.6 * expn(d * d * 9.)) }
@@ -145,7 +145,7 @@ impl Game {
             if r > 24. || m.age > 70. { m.on = false; }
             if m.on && !m.met && !calm && !self.mount && self.fun.away < 20. && r < 1.4 && abs(d.y) < 1.1 {
                 // It only wants company: it stops beside the pet and sighs, once. It never takes anything.
-                m.met = true; self.synth.play(Tone::Blip, 300., -110., 0.5, 0.14); let q = m.p + v3(0., 0.9, 0.); self.part(q, v3(0., 0.5, 0.), NOTE_COL[m.tune[0] as usize], 1.2, 0.);
+                m.met = true; if self.fun.cheered == 0 && !self.fun.sighed { self.fun.sighed = true; self.mope_sighs(); } self.synth.play(Tone::Blip, 300., -110., 0.5, 0.14); let q = m.p + v3(0., 0.9, 0.); self.part(q, v3(0., 0.5, 0.), NOTE_COL[m.tune[0] as usize], 1.2, 0.);
                 // Said until a few have been cheered up, and never over someone who is talking. After that the note over its head is enough.
                 if self.fun.cheered < 3 { self.then(if self.can(ENDED) { "Good night? Play the note it shows!" } else { "It looks sad. Play the note it shows!" }); }
             }
@@ -169,7 +169,7 @@ impl Game {
         if m.at >= m.n {
             m.at = 0; m.glad = 1.3; /* A good long rest after each one that has been cheered up. */ self.fun.wait = self.fun.wait.max(60.); self.fun.cheered = (self.fun.cheered + 1).min(63); let won = if self.can(ENDED) { 2 } else { 1 + m.n }; self.earn(won);
             self.love(0.06, 1.); self.burst(c, 22, rgb(0xffe08a), 2.); self.chord(&[1, 2, 4], 2.);
-            let k = self.fun.cheered; if self.can(ENDED) { self.say_n("Good night to you too! ", won as u32, " bells"); } else if k == 5 || k == 15 || k == 30 { self.earn(10); self.say_n("", k as u32, " Mopes cheered! 10 extra bells"); } else { self.say_n("Cheered up! It gave you ", won as u32, if won == 1 { " bell" } else { " bells" }); } self.wish(0);
+            let k = self.fun.cheered; if self.can(ENDED) { self.say_n("Good night to you too! ", won as u32, " bells"); } else if k == 5 || k == 15 || k == 30 { self.earn(10); self.say_n("", k as u32, " Mopes cheered! 10 extra bells"); } else { self.say_n("Cheered up! It gave you ", won as u32, if won == 1 { " bell" } else { " bells" }); } self.wish(0); if k == 1 && !self.can(ENDED) { self.mope_laughs(); }
         } else if m.at > 0 { self.burst(c, 5, NOTE_COL[n], 1.); }
         self.fun.mopes[near.1] = m;
     }
@@ -178,7 +178,7 @@ impl Game {
     pub(super) fn mope_smiles(&mut self, i: usize) { let m = &mut self.fun.mopes[i]; if m.on && m.glad <= 0. { m.at = 0; m.glad = 1.3; let c = m.p + v3(0., 0.7, 0.); self.burst(c, 8, rgb(0xffe08a), 1.6); } }
     // ---- the Great Mope ----
     pub(super) fn duel_start(&mut self) {
-        self.set(Act::Duel); self.fun.round = 0; self.duel_tune(); self.day = 0.62; self.fade = 0.8; self.say("The Great Mope wakes! Copy its tune", ""); self.msg_t = 4.; self.synth.play(Tone::Whale, 110., -40., 2.4, 0.4);
+        self.set(Act::Duel); self.fun.round = 0; self.duel_tune(); self.day = 0.62; self.fade = 0.8; self.say("The Great Mope stirs. Copy its tune!", ""); self.msg_t = 4.; self.synth.play(Tone::Whale, 110., -40., 2.4, 0.4);
         let d = TOWER - self.pos; self.yaw = atan2(d.x, d.z); self.cam_yaw = self.yaw;
     }
     pub(super) fn duel_len(&self) -> usize { 2 }
@@ -237,7 +237,7 @@ impl Game {
         if self.curios < 8 { let (x, z) = finds::ring(self.curios as usize); return (Some(v3(x, 0., z)), "Dig for treasure: warm, hot!"); }
         if let Some(at) = self.tale_next() { return (Some(at), "Someone far away needs a friend"); }
         if self.sparks != 0xf_ffff { return (None, "Lost sparks are hiding. See TAB"); }
-        if (self.favour as usize) < finds::FAVOURS.len() { return (None, "A favour for the Keeper: see TAB"); }
+        if (self.favour as usize) < finds::FAVOURS.len() { return (None, "A favor for the Keeper: see TAB"); }
         (None, "You are a champion! Explore and play")
     }
     /// The nearest golden bell that will ring.

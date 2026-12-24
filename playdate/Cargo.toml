@@ -1,0 +1,24 @@
+[package]
+name = "lumkin-playdate"
+version = "0.1.0"
+edition = "2021"
+
+[workspace]
+
+[lib]
+name = "lumkin"
+crate-type = ["staticlib"]
+
+[features]
+# The speed test: fixed scenes instead of play. See tools/pd-time.sh.
+bench = []
+
+[dependencies]
+lumkin-core = { path = "../core", features = ["mono"] }
+
+[profile.release]
+# Small code: the chip keeps only 4 KB of it close by. Measured 10 to 15% faster than 3, and sound twice as fast.
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"

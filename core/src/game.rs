@@ -1,5 +1,5 @@
 //! Game rules: hatching, caring for the Lumkin, songs, moonseeds and the whale ride.
-use crate::finds::{self, CHESTS, COINS, CURIOS, FAVOURS, FIND_THEM, FOLK, FOODS, GIFTS, GIFT_IS, HABITS, HOLES, QUESTS, SPARKS, Want};
+use crate::finds::{self, CHESTS, COINS, CURIOS, FAVOURS, FIND_THEM, FOLK, FOODS, GIFTS, HABITS, HOLES, QUESTS, SPARKS, Want};
 use crate::icons::{put, Icon, COIN, EMBLEM, FAINT, FOUND, GAP, PLAIN};
 use crate::homes::{self, HOUSES};
 use crate::audio::*;
@@ -30,6 +30,7 @@ const NP: usize = 70;
 #[path = "thistle.rs"] pub mod thistle;
 #[path = "fen.rs"] pub mod fen;
 #[path = "shard.rs"] pub mod shard;
+#[path = "talk.rs"] pub mod talk; use talk::*;
 #[cfg(feature = "count")] #[path = "cast.rs"] pub mod cast;
 use fun::*;
 use shop::*;
@@ -68,7 +69,7 @@ pub struct Game {
     pub day: f32, feather: f32, whale_t: f32, whale_a: f32, evolve: f32,
     /// Open page: 0 none, 1 map of the whole land, 2 songbook, 3 treasures, 4 missions, 5 the map close up.
     page: u8,
-    /// Curios dug up (count), sparks caught (bits), and the Keeper's favour: its number, and whether it is done.
+    /// Curios dug up (count), sparks caught (bits), and the Keeper's favor: its number, and whether it is done.
     /// Missions: which one (also how many coins are found), and its step: 0 not asked, 1 asked, 2 ready to hand in, 3 chest known.
     quest: u8, qs: u8,
     /// 0 outdoors, else one more than the house we are in. `cut` moves the camera at once.
@@ -78,7 +79,7 @@ pub struct Game {
     curios: u8, sparks: u32, favour: u8, done: bool, hunting: bool, warmth: f32, lit: bool, lit_t: f32,
     pub wide: wide::Wide, pub tales: Tales, pub path: Path, ways: ground::Ways, end: ending::End,
     fun: Fun, goods: Goods, cam_yaw: f32, cam: V3, cam_look: V3, parts: [Part; NP], /** Which parts still fly, a bit each: most of the time few do, and looking at them all costs more than moving those. */ alive: u128, pi: usize, flowers: [Flower; 40], fi: usize, /** Seconds for which there may be flowers. */ bloom: f32,
-    msg: [u8; 40], msg_n: usize, msg_t: f32, fade: f32, save_t: f32, dirty: bool, safe: V3, resume: bool, pub tris: u32,
+    talk: Talk, msg: [u8; 40], msg_n: usize, msg_t: f32, fade: f32, save_t: f32, dirty: bool, safe: V3, resume: bool, pub tris: u32,
     mount: bool, steed: V3, steed_yaw: f32, steed_to: V3, /** Where Gale last stood clear of everything, with the fountain and the bridge as they were. */ steed_ok: (V3, f32, bool), steed_speed: f32, steed_walk: f32, bells: u8, scarf: u8, bell: [f32; 12],
     /// Optional cycle counter and the cost of each drawing stage, for tuning on the device.
     /// Sound is off until the player presses M; the choice is saved.
@@ -116,7 +117,7 @@ impl Game {
             day: 0.1, feather: 0., whale_t: 0., whale_a: 0., evolve: 0., page: 0, room: 0, cut: false, quest: 0, qs: 0, days: 0, gift: 0, grow: 0., pal: V3::default(), detail: if MONO { 0.55 } else { 1. }, over: -1., curios: 0, sparks: 0, favour: 0, done: false, hunting: false, warmth: 0., lit: false, lit_t: 0.,
             wide: wide::Wide::new(), tales: Tales::new(), path: Path::new(), ways: ground::Ways::new(), end: ending::End::new(), fun: Fun::new(), goods: Goods::new(), cam_yaw: 0.6, cam: v3(0., 6., -12.), cam_look: V3::default(), parts: [Part { p: V3::default(), v: V3::default(), c: V3::default(), life: 0., g: 0. }; NP], alive: 0, pi: 0,
             flowers: [Flower { p: V3::default(), age: -1., k: 0 }; 40], fi: 0, bloom: 0.,
-            msg: [0; 40], msg_n: 0, msg_t: 0., fade: 1., save_t: 0., dirty: false, safe: v3(-2.6, 0.5, 2.6), resume: false, tris: 0,
+            talk: Talk::new(), msg: [0; 40], msg_n: 0, msg_t: 0., fade: 1., save_t: 0., dirty: false, safe: v3(-2.6, 0.5, 2.6), resume: false, tris: 0,
             mount: false, steed: v3(2.2, 0., 11.4), steed_yaw: 2.4, steed_to: v3(2.2, 0., 11.4), steed_ok: (V3 { x: 0., y: -99., z: 0. }, 0., false), steed_speed: 0., steed_walk: 0., bells: 0, scarf: 0, bell: [1.; 12], mute: !MONO, loud: if MONO { 8 } else { LOUD }, loud_t: 0., kept: 0, kept_t: 0., log: log::Log::new(), tutor: tutor::Tutor::NEW, battery: 255, weary: false, weary_told: false, fps: 30., show_fps: true, turn: 0, clock: || 0, prof: [0; 8],
         );
         g.pos.y = g.world.floor(g.pos.x, g.pos.z);
@@ -273,7 +274,7 @@ impl Game {
     /// The low battery is told once a charge, at a moment when nothing else is being said or done.
     fn power(&mut self) {
         let b = self.battery; self.weary = b <= if self.weary { 19 } else { 15 }; if (50..=100).contains(&b) { self.weary_told = false; }
-        if self.weary && !self.weary_told && self.scene == Scene::Play && self.scene_t > 5. && self.act == Act::Free && self.page == 0 && self.fun.run == 0 && self.msg_t <= 0. { self.weary_told = true; self.say("Battery low! Please charge me soon!", ""); self.msg_t = 6.; }
+        if self.weary && !self.weary_told && self.scene == Scene::Play && self.scene_t > 5. && self.act == Act::Free && self.page == 0 && self.fun.run == 0 && !self.saying() { self.weary_told = true; self.say("Battery low! Please charge me soon!", ""); self.msg_t = 6.; }
     }
     /// Test hook: jump to a state (used by the simulator and remote checks).
     pub fn setup(&mut self, stage: u8, learned: u8, seeds: u8, day: f32, x: f32, z: f32) { self.stage = stage; self.learned = learned; self.seeds = seeds; self.day = day; self.glow = [0., 1., 23., 61.][stage as usize & 3]; self.path = Path::new(); self.path.can = ALL & !ENDED; self.path.open = 0xfe; self.pos = v3(x, self.world.floor(x, z), z); self.vel = V3::default(); self.scene = Scene::Play; self.room = 0; self.scene_t = 20.; self.name = *b"MOMO    "; self.name_n = 4; self.fade = 0.; self.world.refresh(); if self.firm() { self.safe = self.pos; } self.wide.settle(self.pos); }
@@ -297,13 +298,13 @@ impl Game {
     pub(crate) fn act_code(&self) -> u8 { match self.act { Act::Free => 0, Act::Shop => 1, Act::Dig => 2, Act::Eat => 3, Act::Sleep => 4, Act::Dance => 5, Act::Learn(_) => 6, Act::Ride => 7, Act::Duel => 8, Act::Cocoon => 9, Act::Lull => 10, Act::Swing => 11 } }
     fn go(&mut self, s: Scene) { self.scene = s; self.scene_t = 0.; self.fade = 0.8; }
 
-    fn start_over(&mut self) { self.fun = Fun::new(); self.tutor = tutor::Tutor::NEW; self.goods = Goods::new(); self.world.basin = 0.; self.wide = wide::Wide::new(); self.tales = Tales::new(); self.path = Path::new(); self.world.refresh(); self.pos = v3(-2.6, self.world.floor(-2.6, 2.6), 2.6); self.safe = self.pos + v3(0., 0.5, 0.); self.vel = V3::default(); self.mount = false; self.steed = v3(2.2, 0., 11.4); self.steed_to = self.steed;
+    fn start_over(&mut self) { self.talk = Talk::new(); self.fun = Fun::new(); self.tutor = tutor::Tutor::NEW; self.goods = Goods::new(); self.world.basin = 0.; self.wide = wide::Wide::new(); self.tales = Tales::new(); self.path = Path::new(); self.world.refresh(); self.pos = v3(-2.6, self.world.floor(-2.6, 2.6), 2.6); self.safe = self.pos + v3(0., 0.5, 0.); self.vel = V3::default(); self.mount = false; self.steed = v3(2.2, 0., 11.4); self.steed_to = self.steed;
         self.name = *b"LUMKIN  "; self.name_n = 0; self.warm = 0.; self.stage = 0; self.learned = 0; self.seeds = 0; self.bells = 0; self.scarf = 0; self.tummy = 0.7; self.joy = 0.7; self.energy = 0.9; self.glow = 0.;
         self.curios = 0; self.sparks = 0; self.favour = 0; self.done = false; self.hunting = false; self.lit = false; self.room = 0; self.quest = 0; self.qs = 0; self.days = 0; self.gift = 0; self.grow = 0.; self.fruit = [1.; BUSHES.len()]; self.bell = [1.; 12];
         self.world.season = 0; self.world.prev = 0; self.resume = false; self.dirty = false; self.over = -1.; self.day = 0.02; self.go(Scene::Egg);
     }
     /// Back to the title screen; any key goes on from here.
-    pub fn to_title(&mut self) { self.fun.away = 0.; self.set(Act::Free); self.page = 0; self.fun.run = 0; self.whale_t = 0.; self.resume = true; self.over = -1.; self.go(Scene::Title); }
+    pub fn to_title(&mut self) { self.talk.close(); self.fun.away = 0.; self.set(Act::Free); self.page = 0; self.fun.run = 0; self.whale_t = 0.; self.resume = true; self.over = -1.; self.go(Scene::Title); }
     /// For the Playdate, whose frames can take longer than `update` may be told at once: how long the last frame really was, in seconds, and how much of that was work (0: not known).
     pub fn frame_was(&mut self, secs: f32, work: f32) {
         // Frames in the last half second or so. Each counts for as long as it lasted, or a few quick ones would hide a slow one.
@@ -318,6 +319,8 @@ impl Game {
         if self.fun.away > 181. && self.room == 0 && self.act != Act::Duel || self.fun.away > 240. { self.to_title(); return; }
         self.save_t += dt; self.act_t += dt; self.day += dt / DAY_LEN;
         if self.day >= 1. { self.fun.wish_n = 0; self.fun.wish_t = 14.; self.fun.asked = false; self.day -= 1.; self.days = (self.days + 1) % 21; self.dirty = true; self.new_day(); if self.days % 7 == 0 { self.gift = 0; self.grow = 0.; self.say("A new week! Find the new surprise", ""); } }
+        // Somebody is speaking: this press of E is for them.
+        let heard = self.talk_step(dt, i, act, back, i.notes & !p.notes != 0); let (act, back) = (act && !heard, back && !heard);
         let still = Input { x: 0., y: 0., jump: false, ..*i }; let hold = self.holding(); let i = if hold { &still } else { i }; let (jump, act) = (jump && !hold, act && !hold);
         let rest = self.act == Act::Sleep;
         self.tummy = (self.tummy - dt / 700.).max(0.); self.joy = (self.joy - dt / 600.).max(0.);
@@ -330,14 +333,14 @@ impl Game {
             let was = self.evolve; self.evolve -= dt; self.yaw += dt * 9.;
             let a = self.t * 7.; let q = self.pos + v3(cos(a), 0.2 + (4. - self.evolve) * 0.4, sin(a)); let c = self.wing(); self.part(q, v3(0., 0.8, 0.), c, 1.0, 0.);
             if was > 1.5 && self.evolve <= 1.5 { self.stage = self.stage.max(2); let q = self.pos; self.burst(q + v3(0., 0.8, 0.), 36, rgb(0xfff0b0), 2.4); self.dirty = true;
-                self.say("Little wings! Press Z twice", ""); }
+                self.little_wings(); }
             return;
         }
         self.lit_t = (self.lit_t - dt).max(0.); self.goods(dt);
         if self.lit_t > 0. && self.rng.f() < dt * 5. { let c = SONG_COL[(self.rng.next() % 5) as usize]; let q = v3(TOWER.x + self.rng.range(-2., 2.), self.world.floor(TOWER.x, TOWER.z) + self.rng.range(5., 7.), TOWER.z + self.rng.range(-2., 2.)); self.burst(q, 14, c, 1.7); }
         if self.act != Act::Cocoon && self.act != Act::Lull && (menu || back && self.page > 0) { self.page = if back { 0 } else { [1, 5, 3, 4, 6, 2, 0][self.page as usize % 7] }; self.synth.play(Tone::Blip, 700., 0., 0.06, 0.2); }
         // Notes always play; the last six are matched against songs.
-        let fresh = i.notes & !p.notes;
+        let fresh = if heard { 0 } else { i.notes & !p.notes };
         for n in 0..5 { if fresh >> n & 1 == 1 { self.note(n); } } self.tutoring(dt, i);
         self.hist_t += dt; if self.hist_t > 3.5 && self.act != Act::Free { } else if self.hist_t > 3.5 { self.hist = [255; 6]; }
         if self.whale_t > 0. { self.whale_t -= dt; self.whale_a += dt * 0.17; if self.whale_t <= 0. && self.act == Act::Ride { self.dismount(); } }
@@ -346,12 +349,14 @@ impl Game {
             Act::Free => {
                 if act { match self.near() {
                     Near::Bush(b) if self.fun.run > 0 => self.snack(b),
+                    // Nobody tells a long story to somebody in a hurry: the box has no place in a race, and what it says would count as told.
+                    Near::Folk(_) | Near::Keeper | Near::Spot(_) if self.fun.run > 0 => self.tell("Go, go! Talk to me after the race!"),
                     Near::Bush(b) => { self.fruit[b as usize] = 0.; self.set(Act::Eat); let c = BUSHES[b as usize]; self.yaw = atan2(c.x - self.pos.x, c.z - self.pos.z); }
                     Near::Nest => self.sleep(),
                     Near::Stone(s) => { self.set(Act::Learn(s)); self.learn_i = 0; }
                     Near::Keep(k) => self.keep_open(k as usize),
-                    Near::Spot(k) => { let chat = (PLACES[k as usize].hint)(self).map_or(false, |h| h.starts_with("E: talk")); let r = PLACES[k as usize].region; let was = self.done(r); /* The coat comes before any marvelling: nobody may have to ask twice for what the story needs. */ if r == THISTLE && chat && self.crumb_near() && self.crumb_knits() || self.greet_land(r, chat) { return; } (PLACES[k as usize].act)(self); if chat && was && self.quiet_after() { self.remind(10 + r); self.then(if self.may_end() && !self.can(ENDED) { "Go on ahead! I am right behind you" } else { CLUES[r] }); } }
-                    Near::Whale => { self.set(Act::Ride); self.happy = 4.; self.synth.play(Tone::Whale, 180., 90., 2.2, 0.4); self.love(0.4, 6.); self.say("Steer into the cloud puffs!", ""); }
+                    Near::Spot(k) => { let chat = (PLACES[k as usize].hint)(self).map_or(false, |h| h.starts_with("E: talk")); let r = PLACES[k as usize].region; let was = self.done(r); /* The coat comes before any marvelling: nobody may have to ask twice for what the story needs. */ if r == THISTLE && chat && self.crumb_near() && self.crumb_knits() || self.greet_land(r, chat) { return; } (PLACES[k as usize].act)(self); if chat && was && self.quiet_after() && !(r == WOOD && wood::busy(self)) { self.remind(10 + r); self.clue_again(r); } }
+                    Near::Whale => { self.set(Act::Ride); self.happy = 4.; self.synth.play(Tone::Whale, 180., 90., 2.2, 0.4); self.love(0.4, 6.); self.whale_aboard(); }
                     Near::Story(k) => self.tower_act(k), Near::Nut => self.nut_take(),
                     Near::Crank => { let c = self.crank_at(); self.face(c); self.open_way(GLASS); }
                     Near::Steed if !self.can(GALE) => self.meet_gale(),
@@ -364,10 +369,7 @@ impl Game {
                     Near::Chest(k) => self.open(k), Near::Mirror => self.look_in(), Near::Piece(k) => self.touch(k as usize), Near::Site(k) => self.site(k as usize), Near::Rockets => self.light_fuse(),
                     Near::Hole(k) => { let q = self.pos; self.burst(q, 10, rgb(0x8a6a48), 1.5); let n = HOLES[(k as usize + 1) % 3]; self.pos = v3(n.x, self.world.floor(n.x, n.z) + 0.3, n.z); self.vel = v3(0., 5., 0.); self.grounded = false; self.happy = 1.5; let q = self.pos; self.burst(q, 14, rgb(0x8a6a48), 1.8); self.synth.play(Tone::Blip, 300., 1400., 0.3, 0.25); }
                     Near::Keeper => { self.log.add(log::TALK + 3, 1); let y = atan2(KEEPER.x - self.pos.x, KEEPER.z - self.pos.z); self.yaw = y;
-                        if self.greet(3) || self.keeper_tells() {} else if self.quest < 6 && self.qs == 1 && QUESTS[self.quest as usize].1 == Want::Meet(3) { self.reveal(); } else if !self.hunting { self.hunting = true; self.dirty = true; self.say("The light is gone. I looked everywhere!", ""); self.msg_t = 4.6; self.then("Our lamp said good night to everyone"); self.then("Now nobody out there can sleep!"); self.then("Help me look? Here is a map: TAB"); for n in [1usize, 2, 4] { self.synth.play(Tone::Chime, SCALE[n], 0., 1., 0.2); } }
-                        else if self.done { self.done = false; self.fun.asked = false; self.favour += 1; self.earn(5); self.love(0.3, 5.); self.say("Thank you! 5 bells for you", ""); let q = self.pos + v3(0., 1., 0.); self.burst(q, 20, rgb(0xffe08a), 1.6); for n in [2usize, 3, 4] { self.synth.play(Tone::Chime, SCALE[n], 0., 1.2, 0.2); } }
-                        else if self.bells >= 10 && (self.fun.asked || self.favour as usize >= FAVOURS.len()) { self.bells -= 10; self.scarf = self.scarf % 6 + 1; self.love(0.2, 3.); self.say("A new scarf for you!", ""); let q = self.pos + v3(0., 1., 0.); self.burst(q, 18, SCARF[self.scarf as usize - 1], 1.6); for n in [2usize, 3, 4] { self.synth.play(Tone::Chime, SCALE[n], 0., 1.2, 0.2); } }
-                        else { self.fun.asked = true; self.remind(3); self.say(FAVOURS.get(self.favour as usize).copied().unwrap_or("Bring me 10 golden bells!"), ""); self.msg_t = 5.; self.synth.play(Tone::Chime, 440., 0., 0.6, 0.2); } }
+                        self.keeper_talks(); }
                     Near::None if self.holding() => {}
                     Near::None if self.path.nut == 1 => self.e_on_nothing(),
                     Near::None if self.mount => self.hop_off(),
@@ -383,7 +385,9 @@ impl Game {
                 if self.act_t > 1.7 { self.wish(4); self.tummy = (self.tummy + 0.34).min(1.); self.love(0.06, 3.); self.set(Act::Free); }
             }
             // Left and right turn the pages; up, down or E walk away.
-            Act::Shop => { self.physics(dt); let flip = abs(i.x) > 0.5 && abs(i.x) > abs(i.y); if flip && abs(p.x) <= 0.5 { self.turn_page(i.x); } if self.goods.page > 0 { self.fit_yaw(dt); } if back || act && self.act_t > 0.3 || i.y != 0. && !flip || i.x != 0. && self.goods.page == 3 { self.set(Act::Free); } }
+            // The clock of the shelves starts when he has finished, or the E that sent him off would shut them, too.
+            Act::Shop if self.talk_up() => { self.act_t = 0.; self.physics(dt); }
+            Act::Shop => { self.physics(dt); let flip = abs(i.x) > 0.5 && abs(i.x) > abs(i.y); if flip && abs(p.x) <= 0.5 { self.turn_page(i.x); } if self.goods.page > 0 { self.fit_yaw(dt); } if (back || act) && self.act_t > 0.6 || i.y != 0. && !flip || i.x != 0. && self.goods.page == 3 { self.set(Act::Free); } }
             Act::Swing => self.swinging(dt, jump, (back || act) && self.act_t > 0.5),
             Act::Dig => {
                 self.physics(dt); self.yaw += sin(self.act_t * 16.) * dt * 4.;
@@ -445,18 +449,12 @@ impl Game {
     fn week(&self) -> usize { self.days as usize / 7 % 3 }
     fn talk(&mut self, who: u8) {
         self.synth.play(Tone::Chime, 440. + 60. * who as f32, 0., 0.5, 0.2);
-        if self.greet(who) || who == 0 && self.fern_teaches() || who == 1 && self.moss_teaches() { return; } self.remind(who as usize);
-        if self.quest < 6 {
-            let (from, want, ask, clue) = QUESTS[self.quest as usize];
-            if self.qs == 1 && want == Want::Meet(who) || self.qs == 2 && who == from { self.reveal(); return; }
-            if self.qs < 2 && who == from && !(who == 2 && self.qs == 1) { self.qs = 1; self.dirty = true; self.say(ask, ""); self.msg_t = 6.; return; }
-            if who != 2 { self.say(if self.qs == 3 { clue } else { FIND_THEM[from as usize] }, ""); self.msg_t = 5.; return; }
-        } else if who != 2 { self.fun.chat = (self.fun.chat + 1) % 4; self.say(if self.lit { ["The lamp is lovely! Well done!", "Do Mopes like jokes, I wonder?", "I saw something shiny last night", "How fast can Gale go?"] } else { ["You found every coin! Well done!", "Springcaps! Three bounces in a row!", "Mopes just need a kind tune", "The lamp has been dark so long..."] }[self.fun.chat as usize], ""); self.msg_t = 5.; return; }
-        self.set(Act::Shop); self.pip_says();
+        if self.greet(who) || who == 0 && self.fern_teaches() || who == 1 && self.moss_teaches() { return; } 
+        match who { 0 => self.fern_talks(), 1 => self.moss_talks(), _ => if !self.pip_asks() { self.set(Act::Shop); self.pip_says(); } }
     }
     /// The mission is done: its chest goes on the map.
     fn reveal(&mut self) {
-        self.qs = 3; self.say(QUESTS[self.quest as usize].3, ""); self.msg_t = 6.; self.love(0.15, 2.);
+        self.qs = 3; match self.quest { q @ (0 | 3 | 5) => self.speak(Who::Fern, fern::FOUND[q as usize]), 2 => self.speak(Who::Keeper, keeper::PIPS_CHEST), q => self.speak(Who::Moss, moss::FOUND[q as usize % 6]) } self.love(0.15, 2.);
         for n in [1usize, 2, 4] { self.synth.play(Tone::Chime, SCALE[n], 0., 1.1, 0.2); }
     }
     fn buy(&mut self, n: usize) {
@@ -478,7 +476,7 @@ impl Game {
     fn weekly(&mut self, dt: f32, up: bool) {
         let w = self.week(); let at = GIFTS[w]; let (dx, dz) = (self.pos.x - at.x, self.pos.z - at.z); let d = dx * dx + dz * dz;
         let base = if d < 2.6 { self.world.floor(at.x, at.z) } else { 0. };
-        if self.gift == 0 { if d < 1.2 && self.act == Act::Free { self.gift = 1; self.grow = 0.; self.pal = v3(at.x, base, at.z); self.love(0.2, 3.); self.say(GIFT_IS[w], ""); self.msg_t = 6.; let q = v3(at.x, base + 0.5, at.z); self.burst(q, 24, rgb(0xc8a0ff), 1.8); self.synth.play(Tone::Chime, SCALE[4], 0., 1.2, 0.2); } return; }
+        if self.gift == 0 { if d < 1.2 && self.act == Act::Free { self.gift = 1; self.grow = 0.; self.pal = v3(at.x, base, at.z); self.love(0.2, 3.); self.gift_told(w); let q = v3(at.x, base + 0.5, at.z); self.burst(q, 24, rgb(0xc8a0ff), 1.8); self.synth.play(Tone::Chime, SCALE[4], 0., 1.2, 0.2); } return; }
         self.grow = (self.grow + dt * if w == 1 { 1. / 40. } else { 0.1 }).min(1.);
         if w == 0 && self.grow >= 1. && d < 2.6 && self.act == Act::Free && !self.mount {
             if up && self.pos.y < base + 7.2 { self.vel.y = 3.4; self.grounded = false; self.pos.x -= dx * dt * 3.; self.pos.z -= dz * dt * 3.; }
@@ -486,7 +484,7 @@ impl Game {
         }
         if w == 1 {
             let a = self.t * 0.9; let to = self.pos + if self.gift == 2 { v3(cos(a), 1.3 + 0.15 * sin(self.t * 3.), sin(a)) } else { v3(-sin(self.yaw), 0.25, -cos(self.yaw)) }; self.pal = self.pal + (to - self.pal) * (dt * 3.).min(1.);
-            if self.gift == 1 && self.grow >= 1. { self.gift = 2; self.love(0.3, 4.); self.say("It hatched! A tiny friend for you", ""); self.msg_t = 5.; let q = self.pal; self.burst(q, 24, rgb(0x8fd8c8), 1.8); }
+            if self.gift == 1 && self.grow >= 1. { self.gift = 2; self.love(0.3, 4.); self.egg_hatched(); let q = self.pal; self.burst(q, 24, rgb(0x8fd8c8), 1.8); }
         }
     }
     fn finds(&mut self, dt: f32) {
@@ -513,16 +511,16 @@ impl Game {
         let ok = self.hunting && !self.done && match self.favour {
             0 => self.mount && near(RING, 4.5), 1 => self.world.season == 3, 2 => near(LAKE, 9.) && self.flowers.iter().any(|f| f.age >= 0. && f.age < 1.),
             3 => self.sparks.count_ones() >= 5, 4 => near(TOWER, 1.1) && self.grounded && self.pos.y > self.world.floor(TOWER.x, TOWER.z) + 3.5, 5 => self.curios >= 3, 6 => self.act == Act::Ride, _ => false };
-        if ok { self.done = true; self.dirty = true; self.say("Favour done! Tell the Keeper", ""); self.synth.play(Tone::Chime, SCALE[3], 0., 0.9, 0.2); }
+        if ok { self.done = true; self.dirty = true; self.say("Favor done! Tell the Keeper", ""); self.synth.play(Tone::Chime, SCALE[3], 0., 0.9, 0.2); }
     }
     fn hop_off(&mut self) {
         // Not in the middle of a leap over open sky: Gale would be left standing on nothing.
         if !self.mount || self.world.ground(self.pos.x, self.pos.z).is_none() { return; }
         self.mount = false; self.steed = self.pos; self.steed_to = self.pos; self.steed_yaw = self.yaw; self.vel.y = 3.; self.grounded = false; let s = self.hop_side(v3(cos(self.yaw), 0., -sin(self.yaw)) * 0.9); let mut q = self.pos + s + v3(0., 0.5, 0.); self.world.collide(&mut q); self.pos = q;
     }
-    fn dismount(&mut self) { self.set(Act::Free); if self.stage == 3 && !self.can(FLY) { self.learn(FLY | GLIDE); self.say("Hold Z! The whale taught you to FLY", ""); self.msg_t = 6.; } else if self.stage < 3 { self.say("Grow big wings, and I teach you to fly!", ""); self.msg_t = 5.; } self.feather = 14.; self.grounded = false; self.vel = v3(-self.pos.x, 0., -self.pos.z).norm() * 5.; self.vel.y = 4.; self.flap = 1.; }
+    fn dismount(&mut self) { self.set(Act::Free); if self.stage == 3 && !self.can(FLY) { self.learn(FLY | GLIDE); self.whale_teaches(true); } else if self.stage < 3 { self.whale_teaches(false); } self.feather = 14.; self.grounded = false; self.vel = v3(-self.pos.x, 0., -self.pos.z).norm() * 5.; self.vel.y = 4.; self.flap = 1.; }
     fn sleep(&mut self) { if self.room == 3 { self.pos = homes::BED + v3(0., 0.5, -0.1); self.vel = V3::default(); self.yaw = 0.3; } self.set(Act::Sleep); self.synth.play(Tone::Chime, 330., 0., 2., 0.2); }
-    /// The colour of the wings, and so of the lamp, the silk and the sunrise too: "it shines in YOUR colours". It follows the season until a colour is chosen;
+    /// The colour of the wings, and so of the lamp, the silk and the sunrise too: "it shines in YOUR colors". It follows the season until a colour is chosen;
     /// with all seven moonseeds the season's colours all shimmer together, and a chosen colour keeps some of that shimmer.
     fn wing(&self) -> V3 { self.wing_at(self.t) }
     fn wing_at(&self, t: f32) -> V3 {
@@ -742,6 +740,7 @@ impl Game {
         // Never look down so steeply that the pet slides off the bottom of the screen.
         if self.scene == Scene::Play && self.room == 0 && self.act != Act::Ride { let (x, z) = (eye.x - look.x, eye.z - look.z); let flat = sqrt(x * x + z * z).max(1.); eye.y = eye.y.min(look.y + flat); if let Some(y) = self.world.ground(eye.x, eye.z) { eye.y = eye.y.max(y + 0.5); } }
         if self.scene == Scene::Play && self.room == 0 { if let Some(e) = self.cliff_over(eye) { eye = e; look = self.pos + v3(0., 0.5, 0.); } }
+        look.y -= self.talk_nod(eye, look);
         let k = if self.scene_t < dt * 1.5 || core::mem::take(&mut self.cut) { 1. } else { (dt * 5.5).min(1.) };
         self.cam = self.cam.lerp(eye, k); self.cam_look = self.cam_look.lerp(look, (k * 1.6).min(1.));
     }
@@ -862,7 +861,7 @@ impl Game {
         if self.world.wave < 1.0 { g.fade((1.0 - self.world.wave) * 0.35, rgb(0xfff8e0)); }
         if self.evolve > 1.2 && self.evolve < 2.0 { g.fade(1.0 - abs(self.evolve - 1.5) * 1.8, rgb(0xffffff)); }
         lap(5);
-        self.hud(&mut g, near); lap(6);
+        self.talk_place(&g); self.hud(&mut g, near); lap(6);
         self.fps_mark(&mut g);
         g.fade(self.fade, rgb(0x0c0a20)); lap(7);
         g.finish(); self.tris = g.tris; self.prof = pr;
@@ -906,7 +905,7 @@ impl Game {
         // The volume: a little speaker and eight steps.
         if !MONO && self.loud_t > 0. && self.scene != Scene::Name { let (x, y) = (73, 20); let on = !self.mute; let c = if on { rgb(0xffe9a8) } else { rgb(0x8a86a0) }; g.panel(x, y, 94, 16); g.rect(x + 6, y + 6, 3, 4, c); g.rect(x + 9, y + 5, 1, 6, c); g.rect(x + 10, y + 4, 1, 8, c); g.rect(x + 11, y + 3, 1, 10, c);
             if on { for k in 0..8 { let h = 3 + k; g.rect(x + 18 + k * 9, y + 13 - h, 6, h, if k < self.loud as i32 { rgb(0xffc85a) } else { rgb(0x4a4468) }); } } else { g.text("sound off", x + 22, y + 5, 1, c); } }
-        if self.show_fps && self.page == 0 { let n = clamp(self.fps + 0.5, 0., 99.) as u8; let b = [b'0' + n / 10, b'0' + n % 10, b'f', b'p', b's']; g.text(core::str::from_utf8(&b).unwrap_or(""), 209, 126, 1, rgb(0x9fd68a)); }
+        if self.show_fps && self.page == 0 && !self.talk_up() { let n = clamp(self.fps + 0.5, 0., 99.) as u8; let b = [b'0' + n / 10, b'0' + n % 10, b'f', b'p', b's']; g.text(core::str::from_utf8(&b).unwrap_or(""), 209, 126, 1, rgb(0x9fd68a)); }
     }
     #[inline(never)]
     fn indoors(&mut self, g: &mut Gfx, night: f32, sky: V3) {
@@ -922,7 +921,7 @@ impl Game {
         #[cfg(not(feature = "mono"))] lumkin(g, M::trans(self.pos).ry(self.yaw), &self.pose(0.));
         g.who_end();
         lap(4); for q in self.parts.iter().filter(|q| q.life > 0.) { Self::mote(g, q, 2); }
-        self.hud(g, self.near()); self.fps_mark(g); lap(6); g.fade(self.fade, rgb(0x0c0a20)); self.prof = pr;
+        self.talk_place(g); self.hud(g, self.near()); self.fps_mark(g); lap(6); g.fade(self.fade, rgb(0x0c0a20)); self.prof = pr;
     }
     /// Hungry or sleepy: said now and then, never all the time, and never in place of something to do.
     fn wants(&self) -> &'static str { let k = self.t * 0.03; if self.act != Act::Free || k - floor(k) > 0.2 { "" } else if self.tummy < 0.2 { "hungry! find a berry bush" } else if self.energy < 0.2 { "sleepy... find the nest" } else { "" } }
@@ -961,10 +960,11 @@ impl Game {
                 if self.seeds > 0 { let b = [b'0' + self.seeds.count_ones() as u8, b'/', b'7']; if !put(g, 211, 7, Icon::SEED, PLAIN) { g.dot2d(209, 5, gold); } g.text(core::str::from_utf8(&b).unwrap_or(""), 218, 4, 1, gold); }
                 if self.bells > 0 { if !put(g, 110, 7, Icon::BELL, PLAIN) { g.rect(107, 5, 4, 2, gold); g.rect(106, 7, 6, 3, gold); g.rect(105, 10, 8, 1, gold); g.rect(108, 11, 2, 1, gold); } Self::num(g, self.bells, if self.bells > 99 { 133 } else { 127 }, 4, gold); }
                 if !crate::gfx::MONO { self.cell(g, 167, 4); }
-                if self.page == 2 { self.songbook(g); return; } if self.page == 3 { self.shelf(g); return; } if self.page == 4 { self.missions(g); return; } if self.page == 6 { self.tale_page(g); return; } if self.act == Act::Shop { self.shop(g); self.message(g); return; }
+                if self.page == 2 { self.songbook(g); return; } if self.page == 3 { self.shelf(g); return; } if self.page == 4 { self.missions(g); return; } if self.page == 6 { self.tale_page(g); return; } if self.act == Act::Shop && !self.talk_up() { self.shop(g); self.message(g); return; }
                 if let Act::Learn(s) = self.act { self.lesson(g, &SONGS[s as usize], self.act_t < 3.4, (self.act_t - 0.4) / 0.5, SONG_COL[s as usize]); return; }
                 if self.act == Act::Duel { self.message(g); let n = self.duel_len(); self.lesson(g, &self.fun.duel[..n], self.act_t < self.duel_turn(), (self.act_t - 1.6) / 0.55, rgb(0xc0a8ff)); return; }
                 if self.room == 0 { self.leads(g); self.hud_fun(g); }
+                if self.talk_up() { if !self.talk_high() { self.message(g); } self.talk_box(g); return; }
                 let hint = self.hint_line(near);
                 if let (Act::Free, Near::Site(k)) = (self.act, near) { if !self.built(k as usize) && self.page == 0 { self.site_line(g, k as usize, hint); self.message(g); return; } }
                 if self.tutor_hud(g) { }
@@ -1094,7 +1094,7 @@ impl Game {
         let n = self.sparks.count_ones() as u8; let b = [b'0' + n / 10, b'0' + n % 10]; g.text("Lost sparks:", 12, 83, 1, gold); g.text(core::str::from_utf8(&b[(n < 10) as usize..]).unwrap_or(""), 90, 83, 1, white); g.text("of 20", 108, 83, 1, dim);
         // One clue at a time, for a spark that is still out there.
         if let Some(k) = (0..4).map(|i| (i + (self.t * 0.25) as usize) % 4).find(|h| (0..5).any(|j| self.sparks >> (j * 4 + h) & 1 == 0)) { g.text("One ", 12, 94, 1, dim); g.text(HABITS[k], 36, 94, 1, rgb(0xffc070)); }
-        g.text("Keeper's favour:", 12, 108, 1, gold);
+        g.text("Keeper's favor:", 12, 108, 1, gold);
         g.text(if !self.hunting { "go and say hello to the Keeper" } else if self.done { "done! go and tell the Keeper" } else { FAVOURS.get(self.favour as usize).copied().unwrap_or("all done. Thank you!") }, 12, 119, 1, white);
     }
     fn songbook(&self, g: &mut Gfx) {

@@ -1,6 +1,8 @@
 //! Glassmere: Ollo the ferry newt has lost three paper lamps to a gust. The pet swims to each one, it lights up and paddles along behind
 //! like a duckling, and at the landing on the isle all three are hung up. From then on the raft sails, and lamps ring the isle at night.
 use super::*; use super::tales::*;
+// The words themselves are in `story/story.json`, under "lines", as glass.NAME.
+use crate::story::said::glass::{ASK, ASK_ICE, TOUCH, BOB, COUNTED, POST_BY, THANKS, ALL_WELL, LAMP, NIGHT, ICE, COLD_UP, NUTS, WHALE, FISH, ROWING, WICK_WAVES, REEDS, PLUM};
 const K: usize = GLASS;
 pub const PLACE: Place = Place { region: K, r: REGIONS[K].r, collide, draw, update, hint, act, mark, goal, ..NOTHING };
 
@@ -15,8 +17,10 @@ const STRING: f32 = 0.85; const CROSS: f32 = 5.5; const DECK: f32 = WATER + 0.19
 // What the shared state means here. `got`: bits 0 to 2, lamps alight; bits 4 to 6, lamps hung up.
 // Until all are hung: `at` is the first lamp behind the pet (its y is the string to the second), `t` and `u` are the directions from the first to
 // the second and on to the third, and `n` says which lamp is where, two bits each. Later: `t` is where the raft is, from 0 at the shore to 1 at
-// the isle, and `n` has where it is bound (bit 0), whether the pet is aboard (bit 1), and above that what Ollo says next.
+// the isle, and `n` has where it is bound (bit 0) and whether the pet is aboard (bit 1).
 const ABOARD: u8 = 2;
+
+// ---- what Ollo says: long rocking sentences with "and", like oar strokes, and then a very short one ----
 
 /// The nearest point to this one that is well out on the lake, clear of the shore and of the isle.
 fn afloat(p: V3) -> V3 {
@@ -52,10 +56,14 @@ fn act(g: &mut Game) {
     if !g.by(OLLO, 2.0) { if let Some(k) = boards(g) { let s = &mut g.tales; s.n[K] = s.n[K] & !1 | (1 - k as u8) | ABOARD; g.squash = 0.2; g.happy = 2.; g.synth.play(Tone::Blip, 260., 500., 0.16, 0.2); } return; }
     g.face(OLLO); let ice = g.world.season == 3;
     match g.tales.step[K] {
-        NEW => g.tale_ask(K, if ice { "My 3 lamps slid off on the ice! Help?" } else { "Wind took my 3 lamps! Swim to them?" }),
-        ASKED => g.tell(if next(g).is_none() { "Lead them to the post on the isle!" } else { "Touch a lamp and it will follow you" }),
-        READY => g.tale_end(K, "So pretty! Ride my raft when you like"),
-        _ => { let n = g.tales.n[K]; g.tales.n[K] = n & 3 | (n >> 2).wrapping_add(1) % 3 << 2; g.tell(["Even the fish come to see the lamps", "Cross at night. That is the best time!", "I wove my hat from lake reeds"][(n >> 2) as usize % 3]); }
+        NEW => { g.tale_ask(K, ""); g.msg_t = 0.; g.speak(Who::Ollo, if ice { ASK_ICE } else { ASK }); }
+        READY => { g.msg_t = 0.; g.speak(Who::Ollo, THANKS); g.tale_end(K, ""); }
+        s => {
+            let (asked, done, all) = (s == ASKED, s == DONE, next(g).is_none()); let night = g.day > 0.54 && g.day < 0.95; let ended = g.can(path::ENDED); let grown = done && g.stage == 3;
+            g.chat(Who::Ollo, &[(asked && all, COUNTED), (asked && all, POST_BY), (asked && !all, TOUCH), (asked && !all, BOB),
+                (done && ended, ALL_WELL), (done && g.lit && !ended, LAMP), (grown && !g.can(path::COAT), COLD_UP), (grown && g.closed(DUNES), NUTS), (done && night, NIGHT), (done && ice, ICE),
+                (done, FISH), (done, WICK_WAVES), (done, ROWING), (done, PLUM), (done, REEDS), (done, WHALE)]);
+        }
     }
 }
 fn goal(g: &Game) -> Option<(V3, &'static str)> {

@@ -1,12 +1,14 @@
 //! Thistledown: Crumb the baker mole has three hot buns for the three round houses about the green. They steam on the pet's back, and each has to
 //! reach a door while it is warm; once they cool, Crumb has fresh ones at once. Afterwards a party table on the green holds a bun every day.
 use super::*; use super::tales::*; use crate::sculpt;
+// The words themselves are in `story/story.json`, under "lines", as thistle.NAME.
+use crate::story::said::thistle::{ASK, COLD, FRESH, GO, THANKS, ALL_WELL, LAMP, MOTH, ROOMY, NIGHT, SNOW, SAPLING, TREE, KITE, FLOUR, PLASTER, HUNGRY, MOUTHFUL, M_LAMP, M_NIGHT, M_BUN, M_DOOR, M_NOON, M_WAKE, T_LAMP, T_NIGHT, T_DANCE, T_DAWN, T_FLUFF, T_SOUP, B_NUTS, B_GATE, B_DOUGH, B_KIND, B_BUN, B_SHAWL};
 const K: usize = THISTLE;
 pub const PLACE: Place = Place { region: K, r: REGIONS[K].r, collide, stand, draw, update, hint, act, mark, goal, ..NOTHING };
 
 /// Crumb, his clay oven, and the table on the green.
 pub(super) const CRUMB: V3 = v3(-29.8, 0., 46.8); const OVEN: V3 = v3(-30.1, 0., 48.8); const TABLE: V3 = v3(-36.6, 0., 44.8);
-/// The round houses, their doors towards the green, and who lives there: Mallow, Tuft and Bodkin. Then what colour the petals of each roof are.
+/// The round houses, their doors towards the green, and who lives there: Mallow, Thimble and Bodkin. Then what colour the petals of each roof are.
 const HOME: [V3; 3] = [v3(-44., 0., 40.), v3(-36.5, 0., 52.), v3(-34., 0., 32.)]; pub(super) const FOLKS: [V3; 3] = [v3(-42.13, 0., 39.56), v3(-36.85, 0., 50.11), v3(-33.2, 0., 33.75)];
 const PETAL: [V3; 3] = [rgb(0xe0b04c), rgb(0xb48ac4), rgb(0xd27a72)];
 /// Seconds the buns stay warm; when they begin to feel cool; how long neighbours are merry; how long a bun flies to its new owner.
@@ -14,13 +16,35 @@ const WARM: f32 = 60.; const COOL: f32 = 15.; const MERRY: f32 = 3.; const FLY: 
 
 // What the shared state means here. `got`: bits 0 to 2, who has a bun; above that, the day (from 1) on which the party bun was last eaten.
 // `t`: seconds of warmth left in the buns on the pet's back. `u`: seconds of merriment left, `at` where the last bun came from.
-// `n`: bits 0 and 1, who took that bun (3 when all are laughing about cold ones); above that, what is said next.
+// `n`: bits 0 and 1, who took that bun (3 when all are laughing about cold ones).
+
+// ---- what Crumb says: he smells everything, sees next to nothing, and measures by the pinch ----
+
+// ---- the round houses: Mallow is already leaving, Thimble is nearly asleep, Bodkin never said a word ----
+const WHO: [Who; 3] = [Who::Mallow, Who::Thimble, Who::Bodkin];
+/// In passing, with the other buns cooling: short, so it goes in the small line, and that stays up while one runs on.
+const GIVEN: [&str; 3] = ["Mallow: Still steaming! Must dash!", "Thimble: Warm as an eiderdown...", "Bodkin: What bun? I see no bun. Mmm!"];
 fn left(g: &Game) -> usize { 3 - (g.tales.got[K] & 7).count_ones() as usize }
 fn has(g: &Game, k: usize) -> bool { g.tales.got[K] >> k & 1 == 1 }
 fn carries(g: &Game) -> bool { g.tales.step[K] == ASKED }
 fn hot(g: &Game) -> bool { carries(g) && g.tales.t[K] > 0. }
 fn feast(g: &Game) -> bool { g.tales.step[K] == DONE && g.tales.got[K] >> 3 != g.days + 1 }
-fn talk(g: &mut Game, lines: [&'static str; 3]) { let n = g.tales.n[K]; g.tales.n[K] = n & 3 | ((n >> 2) + 1) % 3 << 2; g.tell(lines[(n >> 2) as usize % 3]); }
+/// E, beside Crumb. `had`: how warm the buns were before he put new ones on the pet's back.
+fn crumb_talks(g: &mut Game, had: f32) {
+    let asked = carries(g); let done = !asked; let (cold, night) = (asked && had <= 0., g.day > 0.54 && g.day < 0.95); let grown = g.stage == 3 && g.can(path::TRIED);
+    g.chat(Who::Crumb, &[(cold, COLD[0]), (cold, COLD[1]), (asked && !cold && had < WARM - 8., FRESH), (asked && !cold, GO[0]), (asked && !cold, GO[1]),
+        (done && g.can(path::ENDED), ALL_WELL), (done && g.lit && !g.can(path::ENDED), LAMP), (done && g.wants_cocoon(), MOTH), (done && g.can(path::COAT), ROOMY),
+        (done && night, NIGHT), (done && g.world.season == 3, SNOW), (done, if grown { TREE } else { SAPLING }), (done, if g.days & 1 == 0 { KITE } else { FLOUR }), (done, PLASTER)]);
+}
+/// E, beside one of the round houses, when no bun is waiting to be handed over.
+fn folk_talks(g: &mut Game, k: usize) {
+    let step = g.tales.step[K]; let new = step == NEW; let done = step == DONE; let full = !new && !done; let night = g.day > 0.54 && g.day < 0.95; let lit = done && g.lit;
+    let l: [(bool, Speech); 6] = match k {
+        0 => [(lit, M_LAMP), (done && night, M_NIGHT), (done, M_BUN), (done, M_DOOR), (done, M_NOON), (done, M_WAKE)],
+        1 => [(lit, T_LAMP), (done && night, T_NIGHT), (done, T_DANCE), (done, T_FLUFF), (done, T_SOUP), (done, T_DAWN)],
+        _ => [(done && g.stage == 3 && g.closed(DUNES), B_NUTS), (lit && g.closed(SHARD), B_GATE), (done, B_DOUGH), (done, B_SHAWL), (done, B_KIND), (done && !feast(g), B_BUN)] };
+    g.chat(WHO[k], &[l[0], l[1], l[2], l[3], l[4], l[5], (new, HUNGRY[k][0]), (new, HUNGRY[k][1]), (full, MOUTHFUL[k])]);
+}
 /// The height of a petal roof above the ground, `d` metres from its middle.
 fn slope(d: f32) -> f32 { 2.5 - 0.68 * d }
 
@@ -45,11 +69,11 @@ fn act(g: &mut Game) {
     if g.by(CRUMB, 2.1) {
         g.face(CRUMB);
         match step {
-            NEW => { load(g); g.tale_ask(K, "3 hot buns! One for each round house?"); }
+            NEW => { load(g); g.tale_ask(K, ""); g.msg_t = 0.; g.speak(Who::Crumb, ASK); }
             // Fresh ones whenever they are asked for: nobody has to run with buns that are nearly cold.
-            ASKED => { let line = if !hot(g) { "No worry! Here, all hot again!" } else if g.tales.t[K] < WARM - 8. { "Here, fresh from the oven! Run!" } else { "Off you go! Look for petal roofs" }; load(g); g.tell(line); }
-            READY => { g.tale_end(K, "Hooray! A party table for all of us!"); g.tales.u[K] = MERRY; g.tales.n[K] = 3; let q = v3(TABLE.x, g.world.floor(TABLE.x, TABLE.z) + 1.2, TABLE.z); for c in PETAL { g.burst(q, 10, c, 2.2); } }
-            _ => talk(g, ["The table has a new bun every day!", "Hot buns make warm friends", "My nose always knows when they are done"]),
+            ASKED => { let had = g.tales.t[K]; load(g); crumb_talks(g, had); }
+            READY => { g.msg_t = 0.; g.speak(Who::Crumb, THANKS); g.tale_end(K, ""); g.tales.u[K] = MERRY; g.tales.n[K] = 3; let q = v3(TABLE.x, g.world.floor(TABLE.x, TABLE.z) + 1.2, TABLE.z); for c in PETAL { g.burst(q, 10, c, 2.2); } }
+            _ => crumb_talks(g, 0.),
         } return;
     }
     if let Some(k) = (0..3).find(|k| g.by(FOLKS[*k], 2.1)) {
@@ -57,11 +81,11 @@ fn act(g: &mut Game) {
         if step == ASKED && !has(g, k) {
             if !hot(g) { g.tales.u[K] = MERRY; g.tales.n[K] |= 3; g.tell("Hihi, a cold one! Crumb has hot buns"); return; }
             let q = back(g).t + v3(0., 0.2, 0.); let s = &mut g.tales; s.at[K] = q; s.u[K] = MERRY; s.n[K] = s.n[K] & !3 | k as u8; g.tale_got(K, k as u8, q, PETAL[k]); g.squash = 0.15;
-            if left(g) == 0 { g.tales.t[K] = 0.; g.tale_ready(K, "Everyone has a bun! Go tell Crumb"); } else { g.tell(["Ooh, still steaming! Thank you!", "It smells like a sunny morning!", "Hot hot hot! Just how I like it!"][k]); } return;
+            if left(g) == 0 { g.tales.t[K] = 0.; g.tale_ready(K, GIVEN[k]); g.then("Everyone has a bun! Go tell Crumb"); } else { g.tell(GIVEN[k]); } return;
         }
-        match step { NEW => g.tell(["Sniff... buns? Crumb is by the windmill", "Crumb the baker needs quick paws!", "My tummy hums. Is Crumb baking?"][k]), DONE => talk(g, ["What a lovely party!", "Come and dance with us!", "Crumb says you run like the wind"]), _ => g.tell("Mmmh! Mmmh-mmh! (mouth full)") } return;
+        folk_talks(g, k); return;
     }
-    if feast(g) && !g.mount && g.by(TABLE, 2.1) { g.face(TABLE); g.tales.got[K] = 7 | (g.days + 1) << 3; g.set(Act::Eat); g.tell("Yum! Tomorrow there is a new one"); }
+    if feast(g) && !g.mount && g.by(TABLE, 2.1) { g.face(TABLE); g.tales.got[K] = 7 | (g.days + 1) << 3; g.set(Act::Eat); g.tell("Cinnamon! There is a new one tomorrow"); }
 }
 /// As many hot buns as there are neighbours still waiting.
 fn load(g: &mut Game) { g.tales.t[K] = WARM; g.happy = 1.5; g.squash = 0.2; let q = back(g).t + v3(0., 0.3, 0.); g.burst(q, 8, rgb(0xfff4e0), 0.9); for i in 0..left(g) { g.synth.play(Tone::Blip, 300. + 90. * i as f32, -300., 0.1, 0.18); } }
@@ -77,7 +101,8 @@ fn goal(g: &Game) -> Option<(V3, &'static str)> {
 }
 fn update(g: &mut Game, dt: f32) {
     if g.tales.u[K] > 0. { g.tales.u[K] = (g.tales.u[K] - dt).max(0.); }
-    if !hot(g) { return; }
+    // They keep warm by his oven for as long as he is still explaining.
+    if !hot(g) || g.talking() && g.by(CRUMB, 4.) { return; }
     let was = g.tales.t[K]; let now = (was - dt).max(0.); g.tales.t[K] = now;
     if was > COOL && now <= COOL { g.tell("The buns are cooling! Quick, quick!"); }
     if now < COOL && now > 0. && now as i32 != was as i32 { g.synth.play(Tone::Blip, 520., 0., 0.05, 0.12); }
@@ -376,6 +401,8 @@ pub fn try_it(g: &mut Game) -> bool {
         let was = g.tummy; if !feast(g) { return false; } g.press_e(); g.rest(3.); if g.tummy < (was + 0.2).min(0.98) || hint(g) == Some("E: eat a party bun") { return false; }
         // Any keys at all, all over the green.
         for _ in 0..400 { let b = g.rng.next() >> 8; let i = Input { x: [0., 1., -1., 0.][b as usize & 3], y: [1., 1., -1., 0.][b as usize >> 2 & 3], jump: b >> 4 & 3 == 0, action: b >> 6 & 3 == 0, ..Default::default() }; for _ in 0..7 { g.update(1. / 30., &i); if !g.healthy() { return false; } } }
+        // Any keys may have begun a lesson at a humming stone, and nobody walks during one.
+        g.set(Act::Free); g.rest(0.5);
     }
     g.tale(K) == DONE
 }

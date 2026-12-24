@@ -12,3 +12,5 @@ lumkin-core = { path = "../core" }
 [features]
 # Without it the page draws exactly what the Cardputer draws.
 sharp = ["lumkin-core/sharp"]
+# The Playdate's black and white picture, buttons and crank instead of the Cardputer's.
+mono = ["lumkin-core/mono"]

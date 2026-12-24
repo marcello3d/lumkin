@@ -166,7 +166,7 @@ pub fn head(x: i32, y: i32, step: i32, large: bool, lit: bool) {
 }
 /// Says the same thing with the Playdate's buttons.
 /// Some lines have words of their own; in all others only the names of keys change. A name that is just a letter is left alone.
-fn button<'a>(s: &'a [u8], room: &'a mut [u8; 64]) -> &'a [u8] {
+pub fn button<'a>(s: &'a [u8], room: &'a mut [u8; 64]) -> &'a [u8] {
     for (a, b) in WORDS { if a.as_bytes() == s { return b.as_bytes(); } } if s.len() < 4 || s.len() > 56 { return s; }
     let word = |c: u8| c.is_ascii_alphanumeric(); let (mut i, mut n) = (0, 0);
     while i < s.len() && n < 58 {
@@ -180,7 +180,7 @@ static WORDS: &[(&str, &str)] = &[
     ("press any key", "press A or B"),
     ("Hold Z to say goodbye. TAB: no", "Hold A to say goodbye. MENU: no"), ("Tap any keys to keep it warm!", "Tap buttons to keep it warm!"),
     ("OK / ENTER when done", "up/down/right, A done"), ("arrows: walk     Z: jump", "D-pad: walk      A: jump"), ("E: use   ASDFG: music", "B: use  hold B: music"),
-    ("TAB: map and songs", "MENU: map, songs"), ("TAB: songs", "MENU: songs"), ("TAB: close up", "MENU: close up"), ("A favour for the Keeper: see TAB", "A favour for the Keeper: see map"), ("Help me look? Here is a map: TAB", "Help me look? Here is a map: MENU"),
+    ("TAB: map and songs", "MENU: map, songs"), ("TAB: songs", "MENU: songs"), ("TAB: close up", "MENU: close up"), ("A favor for the Keeper: see TAB", "A favor for the Keeper: see map"), ("Help me look? Here is a map: TAB", "Help me look? Here is a map: MENU"),
     ("magic vine: hold Z to climb it", "magic vine: hold A to climb it"), ("hold Z: climb the vine!", "hold A: climb the vine!"),
     ("Find a humming stone, press E", "Find a humming stone, press B"), ("Lost sparks are hiding. See TAB", "Lost sparks are hiding. See map"),
     ("Hold Z to fly!", "Hold A to fly!"), ("Wings! Press Z twice", "Wings! Press A twice"), ("A treasure map! Press TAB", "A treasure map! See MENU"),
@@ -200,7 +200,7 @@ static WORDS: &[(&str, &str)] = &[
     ("Your turn, hums Loo! Play D G F A", "Your turn, hums Loo! B + \x03 A \x04 \x01"),
     ("Hold one key and hum with me", "Hold B + \x01 and hum with me"),
     ("hold one key", "hold B + \x01"),
-    ("And YOU kept it warm, key by key", "And YOU kept it warm, tap by tap"),
+    ("And YOU kept it warm, key by key,", "And YOU kept it warm, tap by tap,"),
     ("arrows: next page", "D-pad: next page"),
     ("E: turn the crank", "turn the crank, or B"),
     ("Turn the crank: bridge down!", "Turn your crank: bridge down!"),

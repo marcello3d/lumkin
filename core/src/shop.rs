@@ -24,9 +24,6 @@ pub const ROCKETS: V3 = v3(12.0, 0., -4.6);
 pub const ROCKET_COST: u8 = 5;
 /// How far out the fountain's rim keeps a walker.
 pub const BASIN: f32 = 1.75;
-const PIP_SAYS: [&str; 4] = ["New hats! Press the right arrow", "Right, right: wings and trails!", "Sky rockets! See the kite hill", "Your house could be so cosy!"];
-/// What friends say about each hat.
-const HAT_SEEN: [[&str; 2]; 5] = [["What a cap! Are you a little tree?", "An acorn cap! Squirrels will be jealous"], ["Lovely specs! Is everything pink now?", "You have flowers for eyes! So pretty"], ["Shh! There is a snail on your head", "Does your snail have a name?"], ["Is it only raining on YOU?", "A cloud of your very own! Lucky you"], ["Fireflies! You sparkle, little one", "They like it on your head, I see"]];
 /// The music box's own tune, two octaves of the five notes; 99 is a rest.
 const TUNE: [u8; 18] = [4, 2, 5, 99, 4, 7, 6, 5, 3, 99, 2, 4, 3, 1, 2, 0, 99, 5];
 const BEAT: f32 = 0.3;
@@ -110,7 +107,6 @@ impl Game {
             self.say(s, ""); self.msg_t = 6.; return;
         }
     }
-    pub(super) fn pip_says(&mut self) { self.goods.page = 0; if self.quest < 6 && self.qs == 1 && matches!(QUESTS[self.quest as usize].1, Want::Food(_)) { return; } self.fun.chat = (self.fun.chat + 1) % 4; self.say(PIP_SAYS[self.fun.chat as usize], ""); self.msg_t = 5.; }
     /// What is to be seen on her: the thing tried on in the shop, otherwise what is worn.
     pub(super) fn hat_on(&self) -> u8 { let g = &self.goods; if g.trying > 0 && g.page == 1 { g.trying } else { g.hat } }
     fn trail_on(&self) -> u8 { let g = &self.goods; if g.trying > 3 && g.page == 2 { g.trying - 3 } else { g.trail } }
@@ -119,7 +115,7 @@ impl Game {
     /// Friends notice a hat, each of them once, when there is nothing more important to say.
     pub(super) fn see_hat(&mut self, who: usize) {
         let k = self.goods.hat as usize; let bit = 1 << (if who > 9 { who - 6 } else { who } & 15); if k == 0 || who == 2 || self.goods.seen & bit != 0 || !self.quiet_after() { return; }
-        self.goods.seen |= bit; self.then(HAT_SEEN[(k - 1).min(4)][self.goods.seen.count_ones() as usize & 1]);
+        self.goods.seen |= bit; self.hat_told(who, k - 1);
     }
     fn trail(&mut self, dt: f32) {
         let v = self.vel.len(); let nap = self.act == Act::Sleep; let go = v > 0.6 || self.fitting() || matches!(self.act, Act::Ride | Act::Swing);
@@ -174,7 +170,7 @@ impl Game {
         let p = &PIECES[k.min(5)]; let mid = p.at + v3(0., 1., 0.);
         if self.goods.cosy.own >> k & 1 == 0 {
             if !self.pay(p.price) { return; } self.goods.cosy.own |= 1 << k; self.log.add(log::HOME, 1); self.log.add(log::WORTH, p.price as u16); if k == 4 { self.goods.cosy.plant = 1; self.goods.watered = false; }
-            self.goods.cosy.at = k as u8; self.goods.cosy.t = 1.; self.burst(mid, 20, p.c, 1.6); self.love(0.15, 1.5); self.chord(&[0, 2, 4], 1.); self.say("How cosy! ", p.name); return;
+            self.goods.cosy.at = k as u8; self.goods.cosy.t = 1.; self.burst(mid, 20, p.c, 1.6); self.love(0.15, 1.5); self.chord(&[0, 2, 4], 1.); self.say("How cozy! ", p.name); return;
         }
         self.log.add(log::TOUCH, 1); self.goods.cosy.at = k as u8; self.goods.cosy.t = [0.8, 1.6, TUNE.len() as f32 * BEAT, 1., 1.4, 2.4][k]; self.joy = (self.joy + 0.02).min(1.); self.happy = 1.5;
         match k {

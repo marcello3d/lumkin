@@ -128,11 +128,11 @@ impl Game {
             // The dark thicket at their feet, while they are shut.
             let (low, high) = (lit(g, c * 0.38), lit(g, c * 0.95));
             if let Some((o, w, lo, hi)) = last { let hh = 1.9 * (1. - u.max(w)); if hh > 0.1 && q.d > 1. {
-                const BUSH: u8 = TEXTURED + crate::tex::LEAF; let mode = if q.d < 22. { BUSH } else { OPAQUE }; let u0 = i as i16 * 700;
-                let foot = |g: &Gfx, p: V3, c: V3, u: i16| g.project(p - UP * 0.25, c).uv(u, 700); let top = |g: &Gfx, f: f32, y: f32, n: u32| { let p = o.p.lerp(q.p, f) + q.o * (0.5 * (hash(j * 4 + n + 2060) - 0.5)); g.project(p + UP * (hh * q.h * (y + 0.24 * hash(j * 4 + n + 2050))), hi.lerp(high, f) * (0.8 + 0.4 * hash(j * 4 + n + 2070))).uv(u0 + (f * 700.) as i16, 0) };
+                const BUSH: u8 = TEXTURED + crate::tex::LEAF; let mode = if q.d < 22. { BUSH } else { OPAQUE }; let u0 = (i as i16).wrapping_mul(700);
+                let foot = |g: &Gfx, p: V3, c: V3, u: i16| g.project(p - UP * 0.25, c).uv(u, 700); let top = |g: &Gfx, f: f32, y: f32, n: u32| { let p = o.p.lerp(q.p, f) + q.o * (0.5 * (hash(j * 4 + n + 2060) - 0.5)); g.project(p + UP * (hh * q.h * (y + 0.24 * hash(j * 4 + n + 2050))), hi.lerp(high, f) * (0.8 + 0.4 * hash(j * 4 + n + 2070))).uv(u0.wrapping_add((f * 700.) as i16), 0) };
                 // Both ends are shared with the neighbours, so that it is one long hedge.
                 let end = |g: &Gfx, s: &Spot, c: V3, j: u32, u: i16| g.project(s.p + UP * (hh * s.h * (0.6 + 0.3 * hash(j + 2055))), c * 0.85).uv(u, 0);
-                let (a, b, l, r) = (foot(g, o.p, lo, u0), foot(g, q.p, low, u0 + 700), end(g, &o, hi, (j + N as u32 - 1) % N as u32, u0), end(g, &q, high, j, u0 + 700));
+                let (a, b, l, r) = (foot(g, o.p, lo, u0), foot(g, q.p, low, u0.wrapping_add(700)), end(g, &o, hi, (j + N as u32 - 1) % N as u32, u0), end(g, &q, high, j, u0.wrapping_add(700)));
                 if q.d < 15. { let (m1, m2) = (top(g, 0.3, 0.86, 1), top(g, 0.7, 0.8, 2)); g.tri_mode(mode, &a, &l, &m1, false); g.tri_mode(mode, &a, &m1, &m2, false); g.tri_mode(mode, &a, &m2, &b, false); g.tri_mode(mode, &b, &m2, &r, false); }
                 else { let m = top(g, 0.5, 0.85, 1); g.tri_mode(mode, &a, &l, &m, false); g.tri_mode(mode, &a, &m, &b, false); g.tri_mode(mode, &b, &m, &r, false); }
             } }

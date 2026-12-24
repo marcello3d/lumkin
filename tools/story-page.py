@@ -74,11 +74,19 @@ def land(l):
     c=cast[l['host']]; way=' and '.join(f'{sk[w]["name"]} (from {sk[w]["teacher"]})' for w in l['way'])
     return f'<article><img src="img/{c["pictures"][0]:02}.jpg" alt="{e(c["name"])}" width="480" height="270" loading="lazy"><div><h3>{e(l["name"])}</h3><p class="soft">Home of {e(c["name"])}</p><dl><dt>In the way</dt><dd>{e(l["gate"])}</dd><dt>Opens with</dt><dd>{e(way)}</dd><dt>The story</dt><dd>{e(". ".join(l["quest"]))}</dd><dt>Clue</dt><dd>“{e(l["clue"])}”</dd><dt>Keepsake</dt><dd>{e(l["keepsake"])}</dd></dl></div></article>'
 row=lambda *a:'<tr>'+''.join(f'<td>{e(x)}</td>' for x in a)+'</tr>'
-missing='' # say here who is still being written
-data=json.dumps(dict(steps=[dict(s,either=s.get('either',[])) for s in D['steps']],cast=D['cast'],lines=[{k:l[k] for k in('who','when','say','status')} for l in D['lines']]),ensure_ascii=False).replace('<','\\u003c')
+# The short calls are written in the code; the story file only lists them, so make sure that it lists what the game says.
+import glob
+code=''.join(open(f).read() for f in glob.glob('core/src/**/*.rs',recursive=True))
+for l in D['lines']:
+    for x in l['say']:
+        if l.get('short') and '"'+x+'"' not in code: raise SystemExit('story.json lists a short call that the game does not say: '+x)
+# The captions of the three scenes are shown with the storyteller's words.
+scene=lambda when,rows:[dict(who='tale',when=when,say=x,status='talk') for x in [[' '.join(t for t in ([r] if isinstance(r,str) else r) if t) for r in rows]] for x in [[t for t in x if t]]]
+said=[dict({k:l[k] for k in('who','when','say')},when=l['when']+(' (on the '+l['only']+')' if 'only' in l else ''),status='call' if l.get('short') else 'talk',**({'id':l['id']} if 'id' in l else {})) for l in D['lines']]+scene('In the cocoon',D['scenes']['cocoon'])+scene('The lamp is lit',D['scenes']['lamp'])+scene('The ending',D['scenes']['show'])
+data=json.dumps(dict(steps=[dict(s,either=s.get('either',[])) for s in D['steps']],cast=D['cast'],lines=said),ensure_ascii=False).replace('<','\\u003c')
 T=open('tools/story-page.html').read()
-for k,v in dict(QUESTION=e(D['question']),ANSWER=e(D['answer']),IDEA=e(D['idea']),KEY=key,GRAPH=graph,LANDS=''.join(map(land,D['lands'])),CHARTS=''.join(map(chart,D['modes'])),DOING=''.join(row(x['name'],x['start']) for x in D['doing']),MISSIONS=''.join(row(m['coin'],cast[m['from']]['name'],m['ask'],m['clue']) for m in D['missions']),SONGS=''.join(row(s['name'],s['help'],' '.join('ASDFG'[n] for n in s['notes'])) for s in D['songs']),MISSING=e(missing),DATA=data).items(): assert f'__{k}__' in T,k; T=T.replace(f'__{k}__',v)
+for k,v in dict(QUESTION=e(D['question']),ANSWER=e(D['answer']),IDEA=e(D['idea']),KEY=key,GRAPH=graph,LANDS=''.join(map(land,D['lands'])),CHARTS=''.join(map(chart,D['modes'])),DOING=''.join(row(x['name'],x['start']) for x in D['doing']),MISSIONS=''.join(row(m['coin'],cast[m['from']]['name'],m['ask'],m['clue']) for m in D['missions']),SONGS=''.join(row(s['name'],s['help'],' '.join('ASDFG'[n] for n in s['notes'])) for s in D['songs']),DATA=data).items(): assert f'__{k}__' in T,k; T=T.replace(f'__{k}__',v)
 open(out+'/index.html','w').write(T)
 for n in sorted({p for c in D['cast'] for p in c['pictures']}): Image.open(f'wip/design/cast/{n:02}-1.png').convert('RGB').save(f'{out}/img/{n:02}.jpg',quality=90)
 Image.open('wip/design/shots/e.png').convert('RGB').save(out+'/img/game.png',optimize=True)
-print(len(T)//1024,'KB,',len(os.listdir(out+'/img')),'pictures;',missing)
+print(len(T)//1024,'KB,',len(os.listdir(out+'/img')),'pictures;',len(said),'moments')

@@ -4,6 +4,8 @@
 //! How `Tales` is used here: `got` tails caught; `n` 0 on its own feet or wings, 1 or 2 lifted by that column, 3 carried on from there;
 //! `u` seconds of that; `at` where the last long glide began; `t` below zero while the tails are sewn on, then the longest glide in metres.
 use super::*; use super::tales::*;
+// The words themselves are in `story/story.json`, under "lines", as crag.NAME.
+use crate::story::said::crag::{ASK, EDGE, RED, FARTHER, RISING, THANKS, ALL_WELL, LAMP, MEASURED, NUTS, GATE, NIGHT, SNOW, EAST, PATCHES, BREAD, WAVES, GOOSE};
 const K: usize = CRAG;
 pub const PLACE: Place = Place { region: K, r: REGIONS[K].r + 3., see: 95., collide, draw, update, hint, act, mark, goal, ..NOTHING };
 const TOP: V3 = REGIONS[K].at; const UP: V3 = v3(0., 1., 0.);
@@ -16,6 +18,8 @@ const TAILS: [V3; 3] = [rgb(0xb8463a), rgb(0xcc963a), rgb(0x2f7f7c)];
 const WINDS: [V3; 2] = [v3(4.4, 0., 32.), v3(5.6, 0., 50.3)]; const WIDE: f32 = 1.35; const REACH: [f32; 2] = [23.5, 28.5];
 /// Which way cloth flies up here: the same way as the pennant on the cairn.
 const LEE: V3 = v3(0.88, -0.03, 0.46);
+
+// ---- what Wick says: like weather, in short gusts, and then one long calm sentence all the way down the mountain ----
 
 fn on(p: V3, w: &World) -> V3 { v3(p.x, w.floor(p.x, p.z), p.z) }
 fn flat(a: V3, b: V3) -> f32 { let (x, z) = (a.x - b.x, a.z - b.z); sqrt(x * x + z * z) }
@@ -74,10 +78,14 @@ fn hint(g: &Game) -> Option<&'static str> { if g.mount || !g.by(WICK, 1.9) { ret
 fn act(g: &mut Game) {
     g.face(WICK);
     match g.tale(K) {
-        NEW => { g.tale_ask(K, "A gust tore off my streamer's tails!"); g.happy = 0.5; if !g.can(path::GLIDE) { g.learn(path::GLIDE); g.happy = 0.5; } g.then("Jump off, and hold Z to glide!"); }
-        ASKED => g.tell(if g.tales.got[K] == 0 { "Jump off, and hold Z to glide!" } else { "Fine flying! Look further down" }),
-        READY => { g.tales.t[K] = -2.4; g.tale_end(K, "It flies! Now jump into my wind!"); let q = on(TOP, &g.world) + v3(0.6, 3.8, 0.3); for c in TAILS { g.burst(q, 10, c, 2.); } }
-        _ => { let n = (g.rng.next() >> 9) as usize % 3; g.tell(["Hop in the wind! Where to today?", "My whiskers say: fine flying weather", "Just look at it dance! Thank you"][n]) }
+        NEW => { g.tale_ask(K, ""); g.happy = 0.5; if !g.can(path::GLIDE) { g.learn(path::GLIDE); g.happy = 0.5; } g.msg_t = 0.; g.speak(Who::Wick, ASK); g.then("Jump off, and hold Z to glide!"); }
+        READY => { g.tales.t[K] = -2.4; g.msg_t = 0.; g.speak(Who::Wick, THANKS); g.tale_end(K, ""); let q = on(TOP, &g.world) + v3(0.6, 3.8, 0.3); for c in TAILS { g.burst(q, 10, c, 2.); } }
+        s => {
+            let (asked, done, none) = (s == ASKED, s == DONE, g.tales.got[K] == 0); let night = g.day > 0.54 && g.day < 0.95; let ended = g.can(path::ENDED);
+            g.chat(Who::Wick, &[(asked && none, EDGE), (asked && none, RED), (asked && !none, FARTHER), (asked, RISING),
+                (done && ended, ALL_WELL), (done && g.lit && !ended, LAMP), (done && g.tales.t[K] > 30., MEASURED), (done && g.stage == 3 && g.closed(DUNES), NUTS), (done && g.lit && g.closed(SHARD), GATE), (done && night, NIGHT), (done && g.world.season == 3, SNOW),
+                (done, EAST), (done, WAVES), (done, PATCHES), (done, BREAD), (done, GOOSE)]);
+        }
     }
 }
 fn goal(g: &Game) -> Option<(V3, &'static str)> {

@@ -30,6 +30,7 @@ device)
   if arm-none-eabi-readelf -r $OUT/pdex.elf | grep -E 'MOVW|MOVT' >/dev/null; then echo "error: addresses the Playdate cannot adjust"; exit 1; fi
   # The Playdate gives a game about 10 KB of stack and freezes without a word when it runs out.
   python3 ../tools/playdate-depth.py $OUT/pdex.elf | cut -c1-60 | tee build/depth.txt
+  [ -s build/depth.txt ] || { echo "error: the stack could not be measured"; exit 1; }
   if awk '$2 > 8000 {exit 1}' build/depth.txt; then :; else echo "error: needs too much stack"; exit 1; fi ;;
 esac; done
 "$SDK/bin/pdc" $OUT $PDX && ls -la $PDX

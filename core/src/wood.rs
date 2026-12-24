@@ -2,15 +2,26 @@
 //! itself away: Titter giggles, Glim glows, Tuft's leaf hat peeks out. All of them hum back at a note, so a tune helps to find them. Titter
 //! runs off once, laughing. Found Nibs hop along behind the pet; at home they dance round the hollow tree, and they will hide again if asked.
 //! How `Tales` is used here: `got` bits 0 to 2 Nibs found, bit 3 the second set of hiding places; `n` who hops first, second and third (two
-//! bits each), then a bit for Titter having run off and one for another round after the story; `u` seconds left of the Nibs' latest run;
+//! bits each), then a bit for Titter having run off and one for another round after the story, and between rounds bit 0 for whether Nana Burr
+//! offers one next time and bit 1 while she does (`at.x` seconds left of that); `u` seconds left of the Nibs' latest run;
 //! `t` ten times the note they are humming, plus the seconds left of it; `at` the end of the line behind the pet (x, z) and its heading (y).
 use super::*; use super::tales::*;
+// The words themselves are in `story/story.json`, under "lines", as wood.NAME.
+use crate::story::said::wood::{ASK, PLAY, SEEK, TWO, THANKS, HOME_AGAIN, OFFER, OFF, ALL_WELL, LAMP, NO_COAT, TOO_SMALL, NUTS, LATE, SNOW, COUNTING, ACORN, GLASSES, SHAWL, STRICT, FOUND, PIPE};
 const K: usize = WOOD;
 pub const PLACE: Place = Place { region: K, r: REGIONS[K].r, see: 62., collide, draw, update, hint, act, note, mark, goal, ..NOTHING };
 const TREE: V3 = REGIONS[K].at; const UP: V3 = v3(0., 1., 0.);
 /// Nana Burr, between the doorway of the hollow tree and its next root, by the path.
 pub(super) const NANA: V3 = v3(-44.9, 0., 5.5);
 const TITTER: usize = 0; const GLIM: usize = 1; const TUFT: usize = 2; const RAN: u8 = 64; const AGAIN: u8 = 128;
+
+// ---- what Nana Burr says: scoldings that turn out to be hugs, and proverbs she has clearly just made up ----
+
+// ---- the Nibs: Titter cannot stop, Glim asks, Tuft collects long words ----
+const NIBS: [Who; 3] = [Who::Titter, Who::Glim, Who::Tuft];
+/// Between rounds: she offers one next time; she is offering one now, and for how long after she has finished.
+const NEXT: u8 = 1; const OPEN: u8 = 2; const OFFERS: f32 = 9.;
+
 /// Two sets of hiding places: Titter's, Glim's, Tuft's, and where Titter runs to. Then the bend in that run, and the trunk that Tuft peeks round.
 const HIDES: [[V3; 4]; 2] = [[v3(-41.3, 0., -3.0), v3(-56.5, 0., 7.0), v3(-50.1, 0., 11.8), v3(-50.1, 0., -2.8)], [v3(-53.9, 0., -7.2), v3(-37.2, 0., 6.8), v3(-42.3, 0., 9.6), v3(-55.4, 0., 0.1)]];
 const BEND: [V3; 2] = [v3(-44.5, 0., 1.), v3(-55.2, 0., -5.)]; const TRUNK: [V3; 2] = [v3(-49.28, 0., 10.98), v3(-42.24, 0., 8.5)];
@@ -23,9 +34,13 @@ fn flat(a: V3, b: V3) -> f32 { let (x, z) = (a.x - b.x, a.z - b.z); sqrt(x * x +
 /// Is a round of hide and seek under way?
 fn hunt(g: &Game) -> bool { matches!(g.tale(K), ASKED | READY) || again(g) }
 fn again(g: &Game) -> bool { g.tale(K) == DONE && g.tales.n[K] & AGAIN != 0 }
+/// Has Nana Burr just offered another round?
+fn offered(g: &Game) -> bool { g.tale(K) == DONE && !again(g) && g.tales.u[K] <= 0. && g.tales.n[K] & OPEN != 0 }
 fn found(g: &Game, k: usize) -> bool { g.tales.got[K] >> k & 1 == 1 }
 fn many(g: &Game) -> usize { (g.tales.got[K] & 7).count_ones() as usize }
 fn ran(g: &Game) -> bool { g.tales.n[K] & RAN != 0 }
+/// She is offering a round of hide and seek, or it is on: then she speaks of nothing else.
+pub(super) fn busy(g: &Game) -> bool { g.tales.n[K] & (OPEN | AGAIN) != 0 }
 fn set(g: &Game) -> usize { (g.tales.got[K] >> 3 & 1) as usize }
 fn hide(g: &Game, k: usize) -> V3 { HIDES[set(g)][if k == TITTER && ran(g) { 3 } else { k }] }
 /// The note being hummed, and the seconds left of it.
@@ -66,10 +81,18 @@ fn nib(g: &Game, k: usize) -> (V3, f32, f32) {
 fn peek(t: f32) -> f32 { let s = t * 0.3; let n = floor(s); let s = s - n; let way = if (n as i32) & 1 == 0 { 1. } else { -1. }; 1.08 * way * smooth(0.1, 0.25, s) * smooth(0.72, 0.62, s) }
 const LAUGH: f32 = 2.6; fn giggle(t: f32) -> f32 { let s = t - LAUGH * floor(t * recip(LAUGH)); if s < 0.9 { 1. } else { 0. } }
 
+/// The same, for the speech box.
+pub(super) fn nib_at(g: &Game, k: usize) -> V3 { nib(g, k).0 }
+
 // ---- the rules ----
 fn collide(w: &World, p: &mut V3) { let (dx, dz) = (p.x - NANA.x, p.z - NANA.z); let d = dx * dx + dz * dz; if d < 0.45 * 0.45 && d > 1e-6 && p.y < w.floor(NANA.x, NANA.z) + 1.2 { let k = 0.45 * inv_sqrt(d); p.x = NANA.x + dx * k; p.z = NANA.z + dz * k; } }
 fn update(g: &mut Game, dt: f32) {
-    let u = g.tales.u[K]; g.tales.u[K] = (u - dt).max(0.); if g.tale(K) == NEW { return; } let away = flat(g.pos, TREE);
+    let u = g.tales.u[K]; g.tales.u[K] = (u - dt).max(0.); if g.tale(K) == NEW { return; }
+    // The Nibs are home again: who came in which order is no longer needed.
+    if g.tale(K) == DONE && !again(g) && u > 0. && u <= dt { g.tales.n[K] = 0; g.tales.at[K] = V3::default(); }
+    // An offer stands until she has been heard out, and a good while after, for the box takes E and covers the hint.
+    if offered(g) { let left = if g.talking() { OFFERS } else { g.tales.at[K].x - dt }; g.tales.at[K].x = left; if left <= 0. || !g.by(NANA, 7.) { g.tales.n[K] &= !OPEN; } }
+    let away = flat(g.pos, TREE);
     if let Some((n, s)) = hum(g) {
         g.tales.t[K] = if s > dt { 10. * n as f32 + s - dt } else { 0. };
         // One after the other they hum: the same note, then one that goes with it, then the first again higher up.
@@ -93,7 +116,7 @@ fn update(g: &mut Game, dt: f32) {
         if k == TITTER && !ran(g) { g.tales.n[K] |= RAN; g.tales.u[K] = RUN; g.tell("Hee hee! Catch me first!"); return; }
         let p = on(hide(g, k), &g.world); if many(g) == 0 { let y = g.yaw; g.tales.at[K] = v3(p.x, y, p.z); }
         g.tales.n[K] = g.tales.n[K] & !(3 << (2 * many(g))) | (k as u8) << (2 * many(g)); g.tale_got(K, k as u8, p + UP * 0.4, COATS[k].lerp(rgb(0xfff4c0), 0.4)); g.tales.u[K] = JOIN;
-        if many(g) < 3 { g.tell(["Titter: You are quick! I'm with you", "Glim: Oh! Did my glow tell on me?", "Tuft: It was my hat, wasn't it?"][k]); } else if g.tale(K) == ASKED { g.tale_ready(K, "All three! Hop home to Nana Burr"); } else { g.tell("All three again! Home to Nana Burr"); }
+        let story = g.tale(K) == ASKED; if many(g) == 3 { if story { g.tale_ready(K, ""); g.msg_t = 0.; } g.then(if story { "All three! Hop home to Nana Burr" } else { "All three again! Home to Nana Burr" }); } g.speak(NIBS[k], FOUND[k][!story as usize]);
         return;
     }
 }
@@ -101,20 +124,28 @@ fn note(g: &mut Game, n: usize) -> bool { if g.tale(K) != NEW { g.tales.t[K] = 1
 
 fn hint(g: &Game) -> Option<&'static str> {
     if g.mount || !g.by(NANA, 1.9) { return None; }
-    Some(if hunt(g) && many(g) == 3 { "E: bring the Nibs home" } else if g.tale(K) == DONE && !again(g) && g.msg_t > 0. && g.tales.u[K] <= 0. { "E: hide and seek again!" } else { "E: talk to Nana Burr" })
+    Some(if hunt(g) && many(g) == 3 { "E: bring the Nibs home" } else if offered(g) { "E: hide and seek again!" } else { "E: talk to Nana Burr" })
 }
 fn act(g: &mut Game) {
     g.face(NANA);
     if hunt(g) && many(g) == 3 {
         g.tales.u[K] = HOME; let q = on(NANA, &g.world) + UP * 1.2; g.burst(q, 14, COATS[GLIM], 1.8);
-        if again(g) { g.tales.n[K] &= !AGAIN; g.earn(2); g.happy = 2.; g.tell("Home again! 2 bells for a fine seeker"); } else { g.tale_end(K, "Home, my Nibs! Now they dance for you"); }
+        if again(g) { g.tales.n[K] &= !AGAIN; g.earn(2); g.happy = 2.; g.speak(Who::Nana, HOME_AGAIN[set(g)]); }
+        else { g.msg_t = 0.; g.speak(Who::Nana, THANKS); g.tale_end(K, ""); }
     } else if hunt(g) {
         // A little help, about one who is still hiding.
-        let n = (g.rng.next() >> 9) as usize; let k = (0..3).map(|i| (n + i) % 3).find(|k| !found(g, *k)).unwrap_or(0);
-        g.tell(if n >> 4 & 1 == 0 { "Play a note! Nibs always hum back" } else { ["Hush... can you hear Titter giggle?", "Glim glows. Look behind the trunks!", "Tuft's leaf hat always peeks out!"][k] });
-    } else if g.tale(K) == NEW { g.tale_ask(K, "My three Nibs hid too well! Seek them?"); g.happy = 0.5; }
-    else if g.msg_t > 0. && g.tales.u[K] <= 0. { g.tales.got[K] = g.tales.got[K] & 8 ^ 8; g.tales.n[K] = AGAIN; g.tales.u[K] = HOME; g.tell("Off they run! One, two, three... seek!"); }
-    else { let n = (g.rng.next() >> 9) as usize % 3; g.tell(["Play a tune! My Nibs will hum along", "These spectacles see a true friend", "Best seeker in all of Deepwood!"][n]); }
+        chat(g);
+    } else if g.tale(K) == NEW { g.tale_ask(K, ""); g.msg_t = 0.; g.speak(Who::Nana, ASK); g.happy = 0.5; }
+    else if offered(g) { g.tales.got[K] = g.tales.got[K] & 8 ^ 8; g.tales.n[K] = AGAIN; g.tales.u[K] = HOME; g.speak(Who::Nana, OFF[set(g)]); }
+    else if g.tales.u[K] <= 0. && g.tales.n[K] & NEXT != 0 { g.tales.n[K] = OPEN; g.tales.at[K] = v3(OFFERS, 0., 0.); g.speak(Who::Nana, OFFER[set(g)]); }
+    // News from her, and one of the three has to say something too.
+    else { chat(g); if g.tales.u[K] <= 0. { g.tales.n[K] = NEXT; } let n = (g.rng.next() >> 9) as usize; let k = n % 3; g.speak_then(NIBS[k], PIPE[k][n / 3 % 3]); }
+}
+fn chat(g: &mut Game) {
+    let done = g.tale(K) == DONE && !again(g); let left = |k: usize| !done && !found(g, k); let night = g.day > 0.54 && g.day < 0.95; let ended = g.can(path::ENDED);
+    g.chat(Who::Nana, &[(!done && many(g) == 2, TWO), (left(TITTER), SEEK[TITTER]), (left(GLIM), SEEK[GLIM]), (left(TUFT), SEEK[TUFT]), (!done, PLAY),
+        (done && ended, ALL_WELL), (done && g.lit && !ended, LAMP), (done && g.closed(CRAG) && !g.can(path::COAT), if g.stage == 3 { NO_COAT } else { TOO_SMALL }), (done && g.stage == 3 && g.closed(DUNES), NUTS), (done && night, LATE), (done && g.world.season == 3, SNOW),
+        (done, COUNTING), (done, SHAWL), (done, ACORN), (done, GLASSES), (done, STRICT)]);
 }
 /// The nearest one still hiding.
 fn next(g: &Game) -> Option<usize> { let mut best = (1e9f32, None); for k in 0..3 { if !found(g, k) { let d = flat(g.pos, hide(g, k)); if d < best.0 { best = (d, Some(k)); } } } best.1 }
@@ -263,7 +294,7 @@ pub fn try_it(g: &mut Game) -> bool {
     // Everyone is in line behind the pet; then home.
     if (0..3).any(|k| flat(nib(g, k).0, g.pos) > 3.5) || !me(g) || g.tale(K) != DONE { return false; }
     // Another round, in other places, for whoever likes it.
-    g.rest(8.); g.press_e(); g.rest(1.); g.press_e(); if !again(g) || many(g) != 0 { return false; } g.rest(3.);
+    g.rest(8.); for _ in 0..3 { if !again(g) { g.press_e(); g.rest(1.); } } if !again(g) || many(g) != 0 { return false; } g.rest(3.);
     if !seek(g, GLIM) || !seek(g, TUFT) { return false; } g.walk_to(v3(-44., 0., -2.), 1., 30.); let c = about(g, TITTER); g.walk_to(c, 0.8, 30.); if !seek(g, TITTER) || !me(g) || again(g) { return false; }
     g.tale(K) == DONE && g.healthy()
 }

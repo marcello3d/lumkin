@@ -1,5 +1,5 @@
 //! Mac simulator: plays in a browser at http://localhost:7878, or renders scripted scenes to PNG with `shots`.
-mod tour; mod ground; mod tune; mod shop;
+mod tour; mod ground; mod tune; mod shop; mod lines; mod rude;
 use lumkin_core::{Game, Input, H, SAVE_LEN, W};
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -61,6 +61,10 @@ fn script(g: &mut Game, dir: &str, s: &str) {
         // hungry:0.2 sets how full the pet is.
         if k == "hungry" { g.setup_hungry(v.parse().unwrap()); continue; }
         if k == "tutor" { println!("tutor: {:?}, songs {}, said '{}'", g.tutor_state(), g.stats().1, g.said()); continue; }
+        // speech:N has somebody say something as long as a box can hold: 0 the Keeper, 1 Miss Fern, 2 Mr Moss, 3 Pip.
+        if k == "speech" { let n = v.parse().unwrap(); g.setup_speech(n, &["What a peculiar evening! The meadow murmurs, the lamp is stubborn, and somebody has borrowed my best hat.", "Hold E, @, and listen. No? Then have a look at the map: TAB."]); continue; }
+        // hear: E until nobody speaks any more.
+        if k == "hear" { g.hear_out(); continue; }
         if k == "duel" { g.setup_duel(); continue; }
         // end:PART,SECONDS,DONE puts the story at its ending (see `setup_end`); film:NAME,FROM,STEP,COUNT saves one picture every STEP seconds of play.
         if k == "end" { let q: Vec<f32> = v.split(',').map(|x| x.parse().unwrap()).collect(); g.setup_end(q[0] as u8, q[1], q.get(2).map_or(0xfe, |d| *d as u8)); g.update(0.01, &Input::default()); continue; }
@@ -126,6 +130,8 @@ fn main() {
         let mut all = vec![]; for (s, mode) in [(1u32, "arrow"), (2, "child"), (3, "off"), (4, "spend"), (5, "child"), (6, "off")] { all.push(std::thread::Builder::new().stack_size(1 << 26).spawn(move || { let mut p = Player::new(s, wake); p.g.mute = false; if mode == "off" { p.power = 900; } p.spender = mode == "spend"; p.hatch(); let ok = if mode == "arrow" { p.to_the_end(400.) } else { p.impatient(400.) }; for _ in 0..9000 { p.tick(Input::default()); } format!("story {s} {mode} {ok} {} {:016x}", p.frames, p.trace) }).unwrap()); }
         for t in all { println!("{}", t.join().unwrap()); } return;
     }
+    if a.get(1).map(|s| s == "lines").unwrap_or(false) { lines::run(a.get(2).is_some_and(|s| s == "all"), |s| Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), s, None))); return; }
+    if a.get(1).map(|s| s == "rude").unwrap_or(false) { rude::run(a.get(2).is_some_and(|s| s == "all"), |s| Box::new(Game::new(Box::leak(Box::new(lumkin_core::land::Grid::ZERO)), s, None))); return; }
     if a.get(1).map(|s| s == "tune").unwrap_or(false) { tune::run(a.get(2).map(|s| s.as_str())); return; }
     // home [all]: what a frame costs at home and on the old isle, with nothing bought or with everything.
     if a.get(1).map(|s| s == "home").unwrap_or(false) { tour::home(|| new_game(7), |g| if a.get(2).is_some_and(|s| s == "all") { g.setup_owned([31, 5, 31, 3, 1, 63, 7, 1, 15, 10, 8]); }); return; }
@@ -210,7 +216,7 @@ fn main() {
         for k in 0..3usize { let c = TUFT_AT[k]; let mut g = new_game(5); g.setup(2, 31, 0, 0.3, c.x, c.z); g.setup_path(can, 0x2c, 0x2c); g.setup_fluff(k as u8); let mut hint = 0; let mut push = 0f32; for i in 0..12 { let a = i as f32 * 0.5236; let (x, z) = (c.x + 1.3 * a.sin(), c.z + 1.3 * a.cos()); let mut q = v3(x, 0., z); g.world.collide(&mut q); push = push.max((q.x - x).hypot(q.z - z)); hint += g.busy_at(x, z) as u32; } say(push < 0.01 && hint == 0, format!("tuft {k}: free all round (pushed {push:.2}, {hint} of 12 spots have something else for E)"));
             let mut g = new_game(5); g.setup(2, 31, 0, 0.3, c.x + 3., c.z + 1.); g.setup_path(can, 0x2c, 0x2c); g.setup_fluff(k as u8); g.setup_ride(true); let near = g.walk_to(c, 1., 12.); for _ in 0..60 { g.update(dt, &none); } let rode = fluff(&g) as usize; g.press_e(); let mut secs = 0.; while fluff(&g) as usize == k && secs < 25. { let (x, z, _) = g.place(); let mut i = if (x - c.x).hypot(z - c.z) > 0.6 { g.steer(c.x, c.z) } else { none }; i.action = true; g.update(dt, &i); secs += dt; } say(near && rode == k && fluff(&g) as usize == k + 1, format!("tuft {k}: not on Gale's back, but after hopping off, in {secs:.1} s")); }
         // At the tower too soon: it says what is missing, and the tune only makes the lamp flicker once more.
-        for (what, n, tummy, energy, want) in [("no fluff", 1u8, 1f32, 1f32, "Three tufts"), ("hungry", 3, 0.3, 1., "Berries"), ("sleepy", 3, 1., 0.3, "nap"), ("ready", 3, 1., 1., "Round")] {
+        for (what, n, tummy, energy, want) in [("no fluff", 1u8, 1f32, 1f32, "nothing to spin"), ("hungry", 3, 0.3, 1., "stomach murmurs"), ("sleepy", 3, 1., 0.3, "eyes fall shut"), ("ready", 3, 1., 1., "Round")] {
             let mut g = new_game(6); g.setup(2, 31, 0, 0.3, -1.5, -3.2); g.setup_path(can, 0x2c, 0x2c); g.setup_fluff(n); g.setup_body(tummy, energy); let near = g.walk_to(lumkin_core::world::TOWER, 2.4, 8.); g.press_e(); let l = g.said().to_string(); say(near && l.contains(want), format!("at the tower, {what}: {l}"));
             if n == 1 { for q in lumkin_core::game::SONGS[2] { for _ in 0..4 { g.update(dt, &Input { notes: 1 << q, ..none }); } for _ in 0..3 { g.update(dt, &none); } } say(g.watched() && stage(&g) == 2 && fluff(&g) == 1, format!("the lamp's tune again: {}", g.said())); } }
         // TAB and the letters warm the cocoon as well, and never put the map in front of it.
