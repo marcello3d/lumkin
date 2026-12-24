@@ -3,7 +3,7 @@
 #![no_main]
 #![feature(asm_experimental_arch)] // for simd.rs
 mod simd;
-use board::{imu::Imu, keys::{self, Keys}, lcd::{self, Lcd, PIXELS}, remote::{Cmd, Remote}, sound::{self, Sound}, store::Store};
+use board::{battery::Battery, imu::Imu, keys::{self, Keys}, lcd::{self, Lcd, PIXELS}, remote::{Cmd, Remote}, sound::{self, Sound}, store::Store};
 use core::{fmt::Write, mem::MaybeUninit, ptr::addr_of_mut, sync::atomic::{AtomicU32, Ordering::Relaxed}};
 use esp_hal::{clock::CpuClock, main, rng::Rng, rtc_cntl::reset_reason, system::{Cpu, CpuControl, Stack}, time::{Duration, Instant}, timer::timg::{MwdtStage, TimerGroup}};
 use lumkin_core::{Game, Input, Queue};
@@ -57,6 +57,8 @@ fn main() -> ! {
     if !kb.ok { let _ = writeln!(usb, "keyboard: no answer, will keep trying"); }
     let (mut imu, r) = Imu::new(&mut bus);
     if let Err(e) = r { let _ = writeln!(usb, "imu: {e:?}, no tilt or shake"); }
+    let mut cell = Battery::new(p.ADC1, p.GPIO10);
+    if cell.is_none() { let _ = writeln!(usb, "battery: no converter"); }
     let (mut store, save) = Store::new(p.FLASH);
     let _ = writeln!(usb, "save: partition {}, game {}", store.ok(), save.is_some());
 
@@ -83,6 +85,7 @@ fn main() -> ! {
         kb.poll(&mut bus, |_, ch| if let Some(ch) = ch { usb.push_char(ch); });
         let (shake, tilt) = imu.poll(&mut bus);
         let far = usb.held(); if far != 0 { game.log.on = false; } // a test over USB is not the player
+        if let Some(c) = &mut cell { game.battery = c.poll(); }
         let input = input(kb.held() | far, usb.next_char(), shake, tilt);
 
         let t = Instant::now();
@@ -120,7 +123,8 @@ fn main() -> ! {
                     1_000_000 / f, 10_000_000 / f % 10, game.tris, board::stack_free(), snd.gaps, lcd::errors(), Instant::now().duration_since_epoch().as_secs());
                 let q = game.prof.map(|c| c / 240);
                 let _ = writeln!(usb, "draw us: sky {} clouds {} land {} scenery {} creatures {} sparkles {} hud {} fade {}, helper paints {}, planner paints {} waits {}, split row {}", q[0], q[1], q[2], q[3], q[4], q[5], q[6], q[7], PAINT.load(Relaxed) / 240, QUEUE.own.load(Relaxed) / 240, QUEUE.wait.load(Relaxed) / 240, QUEUE.rows());
-                let _ = writeln!(usb, "codec {} keyboard {} imu {} {:?} save {}", codec.is_ok(), kb.ok, imu.ok, imu.raw, store.ok());
+                let _ = writeln!(usb, "codec {} keyboard {} imu {} {:?} save {} battery {} mV raw {} level {}", codec.is_ok(), kb.ok, imu.ok, imu.raw, store.ok(),
+                    cell.as_ref().map_or(0, |c| c.mv), cell.as_ref().map_or(0, |c| c.raw), game.battery); // level 255: unknown
             }
             Cmd::Log => {
                 let _ = writeln!(usb, "LOG {}", game.log.w.len());

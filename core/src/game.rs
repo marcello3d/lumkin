@@ -86,6 +86,8 @@ pub struct Game {
     kept: u8, kept_t: f32,
     /// What this player does and skips, kept on the device to help improve the game.
     pub log: log::Log,
+    /// Percent left in the battery, set from outside; 255 is unknown, and then nothing about it shows. Low from 15 down to when it is back at 20.
+    pub battery: u8, weary: bool, /** The player has been told, until it has been charged. */ weary_told: bool,
     /// Smoothed frames per second, shown in the corner until P hides it.
     fps: f32, show_fps: bool, pub clock: fn() -> u32, pub prof: [u32; 8],
 }
@@ -112,7 +114,7 @@ impl Game {
             wide: wide::Wide::new(), tales: Tales::new(), path: Path::new(), ways: ground::Ways::new(), end: ending::End::new(), fun: Fun::new(), goods: Goods::new(), cam_yaw: 0.6, cam: v3(0., 6., -12.), cam_look: V3::default(), parts: [Part { p: V3::default(), v: V3::default(), c: V3::default(), life: 0., g: 0. }; NP], pi: 0,
             flowers: [Flower { p: V3::default(), age: -1., k: 0 }; 40], fi: 0,
             msg: [0; 40], msg_n: 0, msg_t: 0., fade: 1., save_t: 0., dirty: false, safe: v3(-2.6, 0.5, 2.6), resume: false, tris: 0,
-            mount: false, steed: v3(2.2, 0., 11.4), steed_yaw: 2.4, steed_to: v3(2.2, 0., 11.4), steed_speed: 0., steed_walk: 0., bells: 0, scarf: 0, bell: [1.; 12], mute: true, loud: LOUD, loud_t: 0., kept: 0, kept_t: 0., log: log::Log::new(), fps: 30., show_fps: true, clock: || 0, prof: [0; 8],
+            mount: false, steed: v3(2.2, 0., 11.4), steed_yaw: 2.4, steed_to: v3(2.2, 0., 11.4), steed_speed: 0., steed_walk: 0., bells: 0, scarf: 0, bell: [1.; 12], mute: true, loud: LOUD, loud_t: 0., kept: 0, kept_t: 0., log: log::Log::new(), battery: 255, weary: false, weary_told: false, fps: 30., show_fps: true, clock: || 0, prof: [0; 8],
         );
         g.pos.y = g.world.floor(g.pos.x, g.pos.z);
         if let Some(s) = save { g.resume = g.load(s); }
@@ -260,9 +262,14 @@ impl Game {
             }
             Scene::Play => self.play(dt, &i, &p, jump, act, menu, back),
         }
-        self.watch(dt, jump, act);
+        self.watch(dt, jump, act); self.power();
         if self.scene == Scene::Play && self.room == 0 { let p = self.pos; self.wide.step(dt, p); for q in PLACES { (q.update)(self, dt); } self.tales(dt); }
         self.camera(dt, &i);
+    }
+    /// The low battery is told once a charge, at a moment when nothing else is being said or done.
+    fn power(&mut self) {
+        let b = self.battery; self.weary = b <= if self.weary { 19 } else { 15 }; if (50..=100).contains(&b) { self.weary_told = false; }
+        if self.weary && !self.weary_told && self.scene == Scene::Play && self.scene_t > 5. && self.act == Act::Free && self.page == 0 && self.fun.run == 0 && self.msg_t <= 0. { self.weary_told = true; self.say("Battery low! Please charge me soon!", ""); self.msg_t = 6.; }
     }
     /// Test hook: jump to a state (used by the simulator and remote checks).
     pub fn setup(&mut self, stage: u8, learned: u8, seeds: u8, day: f32, x: f32, z: f32) { self.stage = stage; self.learned = learned; self.seeds = seeds; self.day = day; self.glow = [0., 1., 23., 61.][stage as usize & 3]; self.path = Path::new(); self.path.can = ALL & !ENDED; self.path.open = 0xfe; self.pos = v3(x, self.world.floor(x, z), z); self.vel = V3::default(); self.scene = Scene::Play; self.room = 0; self.scene_t = 20.; self.name = *b"MOMO    "; self.name_n = 4; self.fade = 0.; self.world.refresh(); if self.firm() { self.safe = self.pos; } self.wide.settle(self.pos); }
@@ -883,6 +890,7 @@ impl Game {
                 }
                 if self.seeds > 0 { let b = [b'0' + self.seeds.count_ones() as u8, b'/', b'7']; g.dot2d(209, 5, gold); g.text(core::str::from_utf8(&b).unwrap_or(""), 218, 4, 1, gold); }
                 if self.bells > 0 { if crate::gfx::MONO { let k = rgb(0); g.rect(106, 4, 6, 3, k); g.rect(105, 6, 8, 3, k); g.rect(104, 9, 10, 4, k); } g.rect(107, 5, 4, 2, gold); g.rect(106, 7, 6, 3, gold); g.rect(105, 10, 8, 1, gold); g.rect(108, 11, 2, 1, gold); Self::num(g, self.bells, if self.bells > 99 { 133 } else { 127 }, 4, gold); }
+                if !crate::gfx::MONO { self.cell(g, 167, 4); }
                 if self.page == 2 { self.songbook(g); return; } if self.page == 3 { self.shelf(g); return; } if self.page == 4 { self.missions(g); return; } if self.page == 6 { self.tale_page(g); return; } if self.act == Act::Shop { self.shop(g); self.message(g); return; }
                 if let Act::Learn(s) = self.act { self.lesson(g, &SONGS[s as usize], self.act_t < 3.4, (self.act_t - 0.4) / 0.5, SONG_COL[s as usize]); return; }
                 if self.act == Act::Duel { self.message(g); let n = self.duel_len(); self.lesson(g, &self.fun.duel[..n], self.act_t < self.duel_turn(), (self.act_t - 1.6) / 0.55, rgb(0xc0a8ff)); return; }
@@ -901,6 +909,11 @@ impl Game {
                 if self.scene_t < 5. { let n = self.name_str(); let x = 236 - n.len() as i32 * 6; g.text(n, x, if self.seeds > 0 { 15 } else { 4 }, 1, white); }
             }
         }
+    }
+    /// A little battery, 17 by 8 with its shadow: green, or a slowly breathing red when it is low.
+    fn cell(&self, g: &mut Gfx, x: i32, y: i32) {
+        if self.battery > 100 { return; } let (ink, rim) = (rgb(0x241c40), rgb(0xb8b4d8)); let c = if self.weary { rgb(0x702030).lerp(rgb(0xff5a50), 0.5 + 0.5 * sin(self.t * 4.)) } else { rgb(0x9fd68a) }; let rim = if self.weary { c } else { rim };
+        g.rect(x + 1, y + 1, 14, 7, ink); g.rect(x + 15, y + 3, 2, 3, ink); g.rect(x, y, 14, 7, rim); g.rect(x + 14, y + 2, 2, 3, rim); g.rect(x + 1, y + 1, 12, 5, ink); g.rect(x + 2, y + 2, ((self.battery as i32 + 5) / 10).max(1), 3, c);
     }
     fn message(&self, g: &mut Gfx) { let gold = rgb(0xffd878); if self.msg_t > 0. { let s = core::str::from_utf8(&self.msg[..self.msg_n]).unwrap_or(""); let y = 22 - (smooth(0.4, 0., self.msg_t) * 12.) as i32; let w = s.len() as i32 * 6 + 14; g.panel((240 - w) / 2, y - 4, w, 15); g.text_c(s, y, 1, gold); } }
     fn lesson(&self, g: &mut Gfx, song: &[u8], hum: bool, at: f32, col: V3) {
@@ -989,7 +1002,7 @@ impl Game {
     /// Special coins, the current mission and this week's surprise.
     fn missions(&self, g: &mut Gfx) {
         let dim = rgb(0x8884a8); let gold = rgb(0xffd878); let white = rgb(0xfffaf0); let ink = rgb(0x3a3258);
-        g.panel(6, 13, 228, 120); g.text_c("SPECIAL COINS", 17, 1, gold);
+        g.panel(6, 13, 228, 120); g.text_c("SPECIAL COINS", 17, 1, gold); save_hint(g, 17);
         for (k, c) in COINS.iter().enumerate() {
             let x = 20 + k as i32 * 36; let has = k < self.quest as usize; let (a, b) = if has { (gold, c.2) } else { (ink, rgb(0x2a2444)) };
             g.rect(x + 4, 30, 12, 20, a); g.rect(x, 34, 20, 12, a); g.rect(x + 2, 32, 16, 16, a); g.rect(x + 7, 35, 6, 10, b); g.rect(x + 5, 37, 10, 6, b); if has { g.rect(x + 8, 36, 2, 3, white); }
@@ -1004,7 +1017,7 @@ impl Game {
     /// Curios, sparks and the current favour.
     fn shelf(&self, g: &mut Gfx) {
         let dim = rgb(0x8884a8); let gold = rgb(0xffd878); let white = rgb(0xfffaf0);
-        g.panel(6, 13, 228, 120); g.text_c("TREASURES", 16, 1, gold);
+        g.panel(6, 13, 228, 120); g.text_c("TREASURES", 16, 1, gold); save_hint(g, 16);
         for (k, c) in CURIOS.iter().enumerate() {
             let (x, y) = (12 + (k as i32 / 4) * 110, 28 + (k as i32 % 4) * 13);
             if k < self.curios as usize { g.rect(x, y, 9, 9, c.2 * 0.5); g.rect(x + 1, y + 1, 7, 7, c.2); g.rect(x + 3, y + 2, 3, 4, c.3); g.text(c.1, x + 14, y + 1, 1, white); }
@@ -1017,7 +1030,7 @@ impl Game {
         g.text(if !self.hunting { "go and say hello to the Keeper" } else if self.done { "done! go and tell the Keeper" } else { FAVOURS.get(self.favour as usize).copied().unwrap_or("all done. Thank you!") }, 12, 119, 1, white);
     }
     fn songbook(&self, g: &mut Gfx) {
-        g.panel(6, 13, 228, 120); g.text_c("SONGBOOK", 16, 1, rgb(0xffd878));
+        g.panel(6, 13, 228, 120); g.text_c("SONGBOOK", 16, 1, rgb(0xffd878)); save_hint(g, 16);
         for s in 0..5 {
             let y = 27 + s as i32 * 21;
             if self.learned >> s & 1 == 1 {
@@ -1030,6 +1043,8 @@ impl Game {
         }
     }
 }
+/// The save key, in the top corner of each TAB page. The Playdate has no such key and saves by itself.
+pub(crate) fn save_hint(g: &mut Gfx, y: i32) { if !crate::gfx::MONO { g.text("K: save", 187, y, 1, rgb(0xa8a4c8)); } }
 /// Five staff lines `gap` pixels apart, with a small clef curled around the G line.
 fn staff(g: &mut Gfx, x: i32, y: i32, w: i32, gap: i32) {
     let ink = rgb(0xb9b2cf);

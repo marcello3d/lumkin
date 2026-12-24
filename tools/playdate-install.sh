@@ -3,9 +3,13 @@
 cd "$(dirname "$0")/.."
 U=${PLAYDATE_SDK_PATH:-$HOME/Developer/PlaydateSDK}/bin/pdutil
 port() { ls /dev/cu.usbmodemPDU* 2>/dev/null | head -1; }
-[ -n "$(port)" ] || { echo "No Playdate found. Is it unlocked?"; exit 1; }
-"$U" "$(port)" datadisk
-for i in $(seq 1 25); do V=$(find /Volumes -maxdepth 1 -name 'PLAYDATE*' | head -1); [ -n "$V" ] && [ -d "$V/Games" ] && break; sleep 1; done
+disk() { V=$(find /Volumes -maxdepth 1 -name 'PLAYDATE*' | head -1); [ -n "$V" ] && [ -d "$V/Games" ]; }
+# A locked Mac ejects every new disk at once (seen 2026-12-23), so this waits for someone to unlock it.
+locked() { ioreg -n Root -d1 | grep -q '"IOConsoleLocked" = Yes'; }
+if [ "$WAIT" = 1 ]; then for i in $(seq 1 3600); do ! locked && [ -n "$(port)" ] && break; sleep 3; done; sleep 2; fi
+locked && { echo "The Mac's screen is locked: unlock it first"; exit 1; }
+disk || { [ -n "$(port)" ] || { echo "No Playdate found. Is it unlocked?"; exit 1; }; python3 tools/playdate-ask.py datadisk 4 | tail -1; }
+for i in $(seq 1 40); do disk && break; sleep 1; done
 [ -d "$V/Games" ] || { echo "The Playdate did not show up as a disk"; exit 1; }
 mkdir -p wip/playdate-crash; for f in "$V"/crashlog.txt "$V"/errorlog.txt; do [ -f "$f" ] && cp "$f" wip/playdate-crash/; done
 for f in "$V"/Data/*umkin*/steps.txt; do [ -f "$f" ] && { echo "last start:"; cat "$f"; }; done

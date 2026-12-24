@@ -70,7 +70,7 @@ impl Game {
     }
     /// The page about the wide land: a star for each story told, a gem for each chest opened.
     pub(super) fn tale_page(&self, g: &mut Gfx) {
-        let (dim, gold, white) = (rgb(0x8884a8), rgb(0xffd878), rgb(0xfffaf0)); g.panel(6, 13, 228, 120); g.text_c("THE WIDE LAND", 17, 1, gold);
+        let (dim, gold, white) = (rgb(0x8884a8), rgb(0xffd878), rgb(0xfffaf0)); g.panel(6, 13, 228, 120); g.text_c("THE WIDE LAND", 17, 1, gold); crate::game::save_hint(g, 17);
         for k in 1..LANDS { let y = 18 + k as i32 * 13; let been = self.tales.step[k] > NEW || self.tales.chests >> k & 1 == 1 || self.wide.here as usize == k;
             g.text(if been { REGIONS[k].name } else { "? ? ?" }, 14, y, 1, if been { rgb(REGIONS[k].ink) } else { dim });
             g.text(["not met yet", "under way", "go and tell!", "all done"][self.tales.step[k] as usize & 3], 104, y, 1, if self.tales.step[k] == DONE { gold } else { white });

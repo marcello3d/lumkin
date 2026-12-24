@@ -9,10 +9,11 @@ extern void lk_frame(const LkIn *in, uint8_t *frame);
 extern int lk_sound(int16_t *out, int n);
 extern int lk_save(uint8_t *out, int now);
 extern const int lk_save_len;
+extern uint32_t lk_spent[13];
 
 static PlaydateAPI *pd;
 static uint32_t extra;
-void lk_fail(const uint8_t *file, uint32_t line) { pd->system->error("Lumkin stopped at %s line %d", (const char *)file, (int)line); for (;;) pd->system->delay(100); }
+uint32_t lk_now(void) { return (uint32_t)(pd->system->getElapsedTime() * 1e6f); }
 static unsigned began;
 // The first steps of every start go to a small file, so a hang can be placed afterwards.
 static void SAY(const char *what) {
@@ -20,6 +21,10 @@ static void SAY(const char *what) {
     pd->system->logToConsole("%s", t);
     SDFile *f = pd->file->open("steps.txt", what[0] == '-' ? kFileWrite : kFileAppend); if (f) { pd->file->write(f, t, n); pd->file->close(f); }
     pd->system->realloc(t, 0);
+}
+void lk_fail(const uint8_t *file, uint32_t line) {
+    static char t[80]; snprintf(t, sizeof t, "stopped at %s line %d", (const char *)file, (int)line); SAY(t);
+    pd->system->error("Lumkin %s", t); for (;;) pd->system->delay(100);
 }
 static uint8_t save[256];
 
@@ -49,6 +54,22 @@ static void on_egg(void *u) { extra |= 4; }
 
 static int sound(void *ctx, int16_t *l, int16_t *r, int n) { return lk_sound(l, n); }
 
+#ifdef BENCH
+extern int lk_bench(uint32_t k); extern void lk_bench_frame(uint8_t *frame);
+// Draws every test scene ten times and reports where the time went, in microseconds a frame.
+static int update(void *u) {
+    static const char *const NAME[] = { "sky", "clouds", "land", "scenery", "creatures", "sparkles", "hud", "fade", "update", "render", "dots", "sound", "tris" };
+    static int k = -1, n = 10; static uint32_t total; static char w[256];
+    if (n == 10) {
+        if (k >= 0) { int m = snprintf(w, sizeof w, "scene %d: %d", k, (int)(total / 10)); for (int i = 0; i < 13; i++) m += snprintf(w + m, sizeof w - m, " %s %d", NAME[i], (int)(lk_spent[i] / 10)); SAY(w); }
+        k++; if (k > 0 && k < 99 && !lk_bench(k)) { SAY("all done"); k = 99; } else if (k == 0) lk_bench(0);
+        for (int i = 0; i < 13; i++) lk_spent[i] = 0; total = 0; n = 0;
+    }
+    if (k >= 99) { k = 98; n = 0; return 0; }
+    pd->system->resetElapsedTime(); lk_bench_frame(pd->graphics->getFrame()); total += lk_now(); n++;
+    pd->graphics->markUpdatedRows(0, LCD_ROWS - 1); return 1;
+}
+#else
 static int update(void *u) {
     static float times[30]; static int at;
     float dt = pd->system->getElapsedTime(); pd->system->resetElapsedTime();
@@ -62,27 +83,44 @@ static int update(void *u) {
     times[at] = pd->system->getElapsedTime();
     if (++at == 30) {
         float sum = 0, most = 0; for (int i = 0; i < 30; i++) { sum += times[i]; if (times[i] > most) most = times[i]; }
-        static int told; if (told < 6) { char w[48]; told++; snprintf(w, sizeof w, "work %d us, most %d us", (int)(sum / 30 * 1e6f), (int)(most * 1e6f)); SAY(w); }
-        pd->system->logToConsole("work %d us, most %d us, fps %d", (int)(sum / 30 * 1e6f), (int)(most * 1e6f), (int)(pd->display->getFPS() + 0.5f)); at = 0;
+static const char *const NAME[] = { "sky", "clouds", "land", "scenery", "creatures", "sparkles", "hud", "fade", "update", "render", "dots", "sound", "tris" };
+        static char w[256]; int n = snprintf(w, sizeof w, "work %d most %d fps %d:", (int)(sum / 30 * 1e6f), (int)(most * 1e6f), (int)(pd->display->getFPS() + 0.5f));
+        for (int i = 0; i < 13; i++) { n += snprintf(w + n, sizeof w - n, " %s %d", NAME[i], (int)(lk_spent[i] / 30)); lk_spent[i] = 0; }
+        static int told; if (told < 8) { told++; SAY(w); } else pd->system->logToConsole("%s", w); at = 0;
     }
     store(0);
     return 1;
 }
+#endif
 #ifdef _WINDLL
 __declspec(dllexport)
 #endif
 int eventHandler(PlaydateAPI *p, PDSystemEvent event, uint32_t arg) {
     if (event == kEventInit) {
-        pd = p; began = pd->system->getCurrentTimeMilliseconds(); SAY("- begin");
+        pd = p; began = pd->system->getCurrentTimeMilliseconds(); char w[48]; snprintf(w, sizeof w, "- begin, stack near %p", (void *)w); SAY(w);
         pd->display->setRefreshRate(50);
+#ifdef BENCH
+        int ok = 0;
+#else
         int ok = fetch("pet.sav") || fetch("pet.new");
-        lk_start(pd->system->getSecondsSinceEpoch(NULL), ok ? save : NULL); SAY("world made");
+#endif
+        lk_start(
+#ifdef BENCH
+            7,
+#else
+            pd->system->getSecondsSinceEpoch(NULL),
+#endif
+             ok ? save : NULL); SAY(ok ? "world made, pet found" : "world made, new egg");
         pd->system->addMenuItem("map & songs", on_map, NULL);
         pd->system->addMenuItem("sound on/off", on_sound, NULL);
         pd->system->addMenuItem("new egg", on_egg, NULL);
         pd->sound->addSource(sound, NULL, 0);
         pd->system->resetElapsedTime();
         pd->system->setUpdateCallback(update, NULL);
-    } else if (pd && (event == kEventTerminate || event == kEventLock || event == kEventPause || event == kEventLowPower)) store(1);
+    } else if (pd && (event == kEventTerminate || event == kEventLock || event == kEventPause || event == kEventLowPower)) {
+#ifndef BENCH
+        store(1);
+#endif
+    }
     return 0;
 }

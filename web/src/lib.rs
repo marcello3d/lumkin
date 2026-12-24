@@ -29,4 +29,4 @@ fn app() -> &'static mut App { unsafe { (*core::ptr::addr_of_mut!(APP)).as_mut()
 /// The game as it is right now, or null when there is no pet yet.
 #[no_mangle] pub extern "C" fn snapshot() -> *const u8 { let a = app(); match a.g.snapshot() { Some(s) => { a.save = s; a.save.as_ptr() } None => core::ptr::null() } }
 /// A new save if the game made one since the last call, otherwise null.
-#[no_mangle] pub extern "C" fn take_save() -> *const u8 { let a = app(); match a.g.take_save() { Some(s) => { a.save = s; a.save.as_ptr() } None => core::ptr::null() } }
+#[no_mangle] pub extern "C" fn take_save() -> *const u8 { let a = app(); match a.g.take_save() { Some(s) => { a.g.saved(true); a.save = s; a.save.as_ptr() } None => core::ptr::null() } }

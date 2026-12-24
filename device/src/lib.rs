@@ -3,6 +3,7 @@
 use esp_backtrace as _;
 use esp_hal::{Blocking, delay::Delay, i2c::master::{Config, Error, I2c, SoftwareTimeout}, peripherals::{GPIO8, GPIO9, I2C0}, time::{Duration, Rate}};
 
+pub mod battery;
 pub mod fetch;
 pub mod imu;
 pub mod keys;

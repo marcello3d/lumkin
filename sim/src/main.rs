@@ -70,6 +70,8 @@ fn script(g: &mut Game, dir: &str, s: &str) {
         if k == "own" { let q: Vec<u8> = v.split(',').map(|x| x.parse().unwrap()).collect(); g.setup_owned(q.try_into().unwrap()); continue; }
         if k == "stand" { let q: Vec<f32> = v.split(',').map(|x| x.parse().unwrap()).collect(); g.stand(q[0], q[1]); g.update(0.033, &Input::default()); continue; }
         if k == "in" { g.setup_room(v.parse().unwrap()); continue; }
+        // battery:PERCENT, as the Cardputer would set it; 255 is unknown.
+        if k == "battery" { g.battery = v.parse().unwrap(); continue; }
         if k == "is" { println!("{v}: coins, step, surprise, bells = {:?}", g.progress()); continue; }
         let mut i = Input::default();
         for c in k.trim_start_matches("wait").chars() { match c { 'u' => i.y = 1., 'd' => i.y = -1., 'l' => i.x = -1., 'r' => i.x = 1., 'j' => i.jump = true, 'e' => i.action = true, 't' => i.menu = true, '1'..='5' => i.notes = 1 << (c as u8 - b'1'), '[' => i.cam = -1., ']' => i.cam = 1., _ => {} } }
