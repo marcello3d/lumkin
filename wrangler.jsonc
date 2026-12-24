@@ -1,0 +1,13 @@
+{
+  // Lumkin's website: the files in ./site, and nothing else, served at marcello.cellosoft.com/scratch/lumkin.
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "lumkin",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  // Routes go ahead of the homepage, which owns this address as a whole. Without them its own copy answers again.
+  "routes": [
+    { "pattern": "marcello.cellosoft.com/scratch/lumkin", "zone_name": "cellosoft.com" },
+    { "pattern": "marcello.cellosoft.com/scratch/lumkin/*", "zone_name": "cellosoft.com" }
+  ],
+  "assets": { "directory": "./site", "base_path": "/scratch/lumkin" }
+}
